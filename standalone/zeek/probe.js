@@ -28,11 +28,14 @@ function fixture() {
   return Buffer.concat(pcap);
 }
 
-function probe() {
+function probe(binary = '/opt/zeek/bin/zeek') {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(),'firewalla-zeek-'));
   try {
     fs.writeFileSync(path.join(cwd,'probe.pcap'),fixture());
-    execFileSync('/opt/zeek/bin/zeek',['-C','-r','probe.pcap',path.join(__dirname,'local.zeek')],
+    // Replay can advance Zeek's clock far enough to rotate dns.log before we read it.
+    // Override the live policy only for this isolated, two-packet capture.
+    execFileSync(binary,['-C','-r','probe.pcap',path.join(__dirname,'local.zeek'),
+      'Log::default_rotation_interval=0secs'],
       {cwd,timeout:30000,stdio:'inherit'});
     const records = name => fs.readFileSync(path.join(cwd,name+'.log'),'utf8').trim().split('\n').map(JSON.parse);
     assert(records('dns').some(r => r.query === 'flow.test' && r.orig_l2_addr === '02:00:00:00:00:01'));
@@ -51,5 +54,5 @@ function probe() {
   }
 }
 
-module.exports = {fixture};
+module.exports = {fixture,probe};
 if (require.main === module) probe();

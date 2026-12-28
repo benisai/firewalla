@@ -26,6 +26,10 @@ test('automatic interface selection rejects ambiguous uplinks',()=>{
     assert.throws(()=>execFileSync('bash',['-c',script],{stdio:'pipe',env:{...process.env,links}}),/Specify a single interface/);
 });
 
+if (process.env.FIREWALLA_TEST_ZEEK) test('packaged Zeek replay keeps DNS and connection logs together',()=>{
+  require(process.cwd()+'/standalone/zeek/probe').probe(process.env.FIREWALLA_TEST_ZEEK);
+});
+
 test('probe is a bounded offline Ethernet DNS query and response',()=>{
   const pcap = fixture();
   assert.equal(pcap.readUInt32LE(20),1);

@@ -45,7 +45,8 @@ case ${1:-} in
     [[ -z $payload ]] || die 'Already bundled'
     out="$base/../.standalone/install-firewalla-ubuntu.sh"
     mkdir -p "$(dirname "$out")"
-    COPYFILE_DISABLE=1 tar -czf "$work/app.tar.gz" -C "$work/app" .
+    # Keep macOS extended attributes out of the Linux payload.
+    COPYFILE_DISABLE=1 tar --format=ustar -czf "$work/app.tar.gz" -C "$work/app" .
     sed "s/^payload=''.*/payload='$(digest "$work/app.tar.gz")'/" "$self" > "$work/installer"
     echo '# FIREWALLA_PAYLOAD' >> "$work/installer"
     openssl base64 -in "$work/app.tar.gz" >> "$work/installer"

@@ -113,6 +113,7 @@ See the [Phase 4B change note](../CHG-NOTES/2026-12-28-phase-4B-zeek.md) for ins
 - [x] Match LAN clients by interface, IPv4 and MAC. Show the firewall's own traffic separately.
 - [x] Protect the flow snapshot and authenticated API. Add device selection and traffic totals.
 - [x] Extend the installer, startup replay and automated tests. All 30 tests passed on macOS.
+- [x] Reproduce offline DNS log rotation and verify the fix with a real Zeek 9.0.2 replay on macOS.
 - [ ] On Ubuntu, verify Zeek replay, group permissions and live single-NIC traffic.
 - [ ] With an active LAN, verify two clients, direction, long connections and rotation under load.
 
