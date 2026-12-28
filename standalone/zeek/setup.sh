@@ -3,10 +3,8 @@
 choose_interface() {
   local nic=$1
   if [[ $nic == auto ]]; then
-    local -a candidates
-    mapfile -t candidates < <(ip -o link show up | awk -F': ' '{split($2,n,"@"); if(n[1]!="lo")print n[1]}')
-    [[ ${#candidates[@]} == 1 ]] || die 'Specify a single interface with --zeek NAME (see ip -br link)'
-    nic=${candidates[0]}
+    nic=$(ip -o link show up | awk -F': ' '{split($2,n,"@"); if(n[1]!="lo")print n[1]}')
+    [[ -n $nic && $nic != *$'\n'* ]] || die 'Specify a single interface with --zeek NAME (see ip -br link)'
   fi
   [[ $nic =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$ && $nic != lo && $nic != any &&
      -d /sys/class/net/$nic ]] || die "Invalid capture interface: $nic"

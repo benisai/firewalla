@@ -14,6 +14,7 @@
  */
 'use strict';
 
+const flowEndpoints = require('./flowEndpoints');
 const log = require('./logger.js')(__filename);
 
 const rclient = require('../util/redis_manager.js').getRedisClient()
@@ -232,30 +233,7 @@ class FlowTool extends LogQuery {
       f.dpid = Number(flow.dpid);
     }
 
-    f.protocol = flow.pr;
-
-    try {
-      if(flow.lh === flow.sh) {
-        f.port = Number(flow.dp);
-        f.devicePort = Number(flow.sp[0]);
-      } else {
-        f.port = Number(flow.sp[0]);
-        f.devicePort = Number(flow.dp);
-      }
-    } catch(err) {
-    }
-
-    if(flow.lh === flow.sh) {
-      f.ip = flow.dh;
-      f.deviceIP = flow.sh;
-      f.upload = flow.ob;
-      f.download = flow.rb;
-    } else {
-      f.ip = flow.sh;
-      f.deviceIP = flow.dh;
-      f.upload = flow.rb;
-      f.download = flow.ob;
-    }
+    flowEndpoints(flow, f);
 
     if (options.local) {
       f.dstMac = flow.dmac

@@ -15,7 +15,9 @@ const assets = join(__dirname, 'public/dashboard');
 const idle = 30 * 60 * 1000;
 const hour = 3600000;
 
-function createApp({digest, store, now = Date.now}) {
+const flows = require('../standalone/zeek/flows');
+
+function createApp({digest, store, now = Date.now, readFlows = flows.load}) {
   if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid administrator credential');
   const app = express();
   app.disable('x-powered-by');
@@ -96,6 +98,25 @@ function createApp({digest, store, now = Date.now}) {
     }
   });
   app.use('/dashboard',dashboard);
+  app.get('/v1/flows/:target', async (req,res) => {
+    const {zeek,interfaces,devices} = res.locals.snapshot;
+    const target = req.params.target;
+    const device = devices.find(d=>d.mac === target.toUpperCase());
+    if (target !== 'self' && !device) return res.sendStatus(404);
+    const intf = interfaces.find(i=>i.name === zeek?.interface);
+    if (!intf || zeek.state !== 'running' || zeek.flowError)
+      return res.status(503).json({error:'Waiting for active Zeek capture.'});
+    if (device && (intf.type !== 'lan' || device.intf !== intf.uuid))
+      return res.status(409).json({error:'Select the LAN interface for Zeek to see this device.'});
+    try {
+      const batch = await readFlows();
+      if (batch.interface !== intf.name || !Number.isFinite(batch.checkedAt) ||
+          Math.abs(now()-batch.checkedAt)>45000) throw Error('Stale flows');
+      res.json({checkedAt:batch.checkedAt,flows:flows.forDevice(batch,intf,device)});
+    } catch {
+      res.status(503).json({error:'Waiting for a fresh Zeek flow snapshot.'});
+    }
+  });
   app.get('/v1/host/all', (req,res) => res.json({hosts:res.locals.snapshot.devices}));
   app.get('/v1/system/status', (req,res) => {
     const {observedAt,interfaces,links,policies,zeek,errors} = res.locals.snapshot;

@@ -26,7 +26,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in setup.sh capture.js probe.js local.zeek firewalla-zeek.service; do
+  for f in setup.sh capture.js flows.js probe.js local.zeek firewalla-zeek.service; do
     [[ -s "$dest/standalone/zeek/$f" ]] || die "Missing Zeek component $f"
   done
   pin=$(cat "$dest/scripts/NODE_MODULES_REVISION.gold")
@@ -132,6 +132,7 @@ systemctl enable --now redis-server.service
 if (( !upgrade )); then
   [[ -z $(ss -H -ltn 'sport = :8837 or sport = :8838') ]] || die 'Ports 8837 and 8838 must be free'
 fi
+getent group firewalla-flows >/dev/null || groupadd --system firewalla-flows
 install -d -m 0755 /etc/firewalla "$units/firewalla@api.service.d"
 credential=/etc/firewalla/admin.sha256
 if [[ ! -e $credential ]]; then

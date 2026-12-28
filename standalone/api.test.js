@@ -12,10 +12,14 @@ async function fixture(t) {
   const key = randomBytes(32).toString('base64url');
   const digest = createHash('sha256').update(key).digest('hex');
   const names = {};
-  const snapshot = {observedAt:Date.now(),interfaces:[{name:'lan0',type:'lan',subnet:'10.0.0.1/24'}],
-    devices:[{mac,bname:'<b>Phone</b>',ipv4:'10.0.0.8',status:'recent'}],links:[],policies:{rules:2}};
+  const snapshot = {observedAt:Date.now(),interfaces:[{name:'lan0',type:'lan',uuid:'one',ip_address:'10.0.0.1',subnet:'10.0.0.1/24'}],
+    zeek:{state:'running',interface:'lan0'},devices:[{mac,intf:'one',bname:'<b>Phone</b>',ipv4:'10.0.0.8',status:'recent'}],links:[],policies:{rules:2}};
   let now = snapshot.observedAt;
-  const app = createApp({digest,now:()=>now,store:{
+  const batch = {interface:'lan0',checkedAt:now,rows:[{
+    ts:now/1000,du:1,sh:'10.0.0.8',smac:mac,dh:'192.0.2.1',sp:[55555],dp:443,pr:'tcp',
+    host:'flow.test',ob:48,rb:1024
+  }]};
+  const app = createApp({digest,now:()=>now,readFlows:async()=>batch,store:{
     snapshot:async()=>JSON.stringify(snapshot), names:async()=>names,
     rename:async(mac,name)=>{names[mac]=name;}
   }});
@@ -37,7 +41,7 @@ async function fixture(t) {
     assert.match(value,/HttpOnly; SameSite=Strict/);
     cookie = value.split(';')[0];
   }
-  return {url, key, login, request, advance:ms=>{now+=ms;}};
+  return {url, key, login, request, batch, snapshot, advance:ms=>{now+=ms;}};
 }
 
 test('public assets are local, data requires login, cross-origin writes denied', async t => {
@@ -47,7 +51,7 @@ test('public assets are local, data requires login, cross-origin writes denied',
   assert.doesNotMatch(html,/https?:\/\/cdn|10\.0\.0\.8/);
   for (const path of ['/dashboard/css/bootstrap.min.css','/dashboard/css/local.css','/dashboard/js/local.js'])
     assert.equal((await request(path)).status,200);
-  for (const path of ['/dashboard/json/stats.json','/v1/host/all','/v1/system/status'])
+  for (const path of ['/dashboard/json/stats.json','/v1/host/all','/v1/system/status','/v1/flows/self'])
     assert.equal((await request(path)).status,401);
   assert.equal((await request('/v1/session',{key},{origin:'https://example.org'})).status,403);
   assert.equal((await request('/v1/session',{key},{'X-Firewalla':''})).status,403);
@@ -56,6 +60,19 @@ test('public assets are local, data requires login, cross-origin writes denied',
   assert.equal((await request('/v1/session/logout',{})).status,204);
   assert.equal((await request('/v1/host/all')).status,401);
   assert.ok(!Object.keys(require.cache).some(p=>/\/(encipher\/|lib\/Bone\.js|CloudWrapper\.js)/.test(p)));
+});
+
+test('flows require a current snapshot and matching capture interface',async t=>{
+  const {login,request,batch,snapshot} = await fixture(t);
+  await login();
+  const url = '/v1/flows/'+encodeURIComponent(mac);
+  assert.equal((await (await request(url)).json()).flows[0].download,1024);
+  assert.deepEqual((await (await request('/v1/flows/self')).json()).flows,[]);
+  assert.equal((await request('/v1/flows/unknown')).status,404);
+  batch.checkedAt -= 60000;
+  assert.equal((await request(url)).status,503);
+  snapshot.interfaces[0].type = 'wan';
+  assert.equal((await request(url)).status,409);
 });
 
 test('local aliases, preview, stale data and idle expiry', async t => {
@@ -95,12 +112,17 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#devices tr');
   assert.equal(await page.locator('#devices td').first().textContent(),'<b>Phone</b>');
   assert.equal(await page.locator('#devices b').count(),0);
+  await page.getByRole('button',{name:'Flows',exact:true}).click();
+  await page.waitForSelector('#flows tr');
+  assert.match(await page.locator('#flows').textContent(),/flow.test/);
+  assert.match(await page.locator('#flowSummary').textContent(),/48 B sent · 1.0 KiB received/);
   await page.getByText('Draft block').click();
   await page.click('#preview');
   await page.waitForSelector('#download:enabled');
   await page.click('#logout');
   await page.waitForSelector('#key');
   assert.equal(await page.locator('#devices tr').count(),0);
+  assert.equal(await page.locator('#flows tr').count(),0);
 });
 
 test('standalone FireApi launcher uses the generated administrator credential', {timeout:8000}, async t => {

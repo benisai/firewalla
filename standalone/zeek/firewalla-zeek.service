@@ -8,6 +8,7 @@ StartLimitBurst=3
 [Service]
 Type=simple
 DynamicUser=yes
+Group=firewalla-flows
 LogsDirectory=firewalla-zeek
 LogsDirectoryMode=0700
 RuntimeDirectory=firewalla-zeek

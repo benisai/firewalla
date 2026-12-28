@@ -12,7 +12,7 @@ mkdir -p "$out"/{standalone,scripts,alarm,sensor,net2,util,api/{bin,routes,publi
 cp standalone/{admin.js,firewalla-api.conf,main.js,sensors.js,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
 zeek="$out/standalone/zeek"
 mkdir -p "$zeek/hooks"
-cp standalone/zeek/{capture.js,probe.js,setup.sh,local.zeek,firewalla-zeek.service} "$zeek/"
+cp standalone/zeek/{capture.js,flows.js,probe.js,setup.sh,local.zeek,firewalla-zeek.service} "$zeek/"
 hooks=platform/all/hooks/before_bro
 for name in bro-heartbeat bro-long-connection well-known-server-ports; do
   mkdir "$zeek/hooks/$name"
@@ -29,7 +29,7 @@ cp api/public/dashboard/js/local.js "$out/api/public/dashboard/js/"
 cp util/hostNames.js "$out/util/"
 cp alarm/PolicyCore.js "$out/alarm/"
 cp sensor/leaseHost.js "$out/sensor/"
-cp net2/{main.js,networkInfo.js,Constants.js,Iptables.js,isMacAddress.js} "$out/net2/"
+cp net2/{main.js,flowEndpoints.js,networkInfo.js,Constants.js,Iptables.js,isMacAddress.js} "$out/net2/"
 cp scripts/NODE_MODULES_REVISION.gold "$out/scripts/"
 cp "$router/service/bin/main.js" "$out/firerouter/service/bin/"
 for file in core/{standalone,ubuntu,ubuntu-network}.js plugins/{dhcp/render,nat/masquerade}.js etc/dnsmasq.dns.conf.template network/ubuntu.example.json; do

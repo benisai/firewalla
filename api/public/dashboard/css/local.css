@@ -25,6 +25,9 @@ button.primary{color:white;background:#086455;border-color:#086455}
 button:disabled{opacity:.5}
 #logout{background:transparent;color:white;border-color:#567681}
 #status,details p{color:#506775}
+#flowTarget{max-width:100%;padding:7px;border:1px solid #cbd9df;background:white;border-radius:7px}
+#flowSummary{color:#506775;margin:12px 0 0}
+#flows td:nth-child(4){max-width:300px;white-space:normal;overflow-wrap:anywhere}
 .table{margin:18px 0 0;white-space:nowrap}
 .table>tbody>tr>td,.table>thead>tr>th{padding:12px 9px;vertical-align:middle;border-color:#ebf0f3}
 td button{font-size:13px;padding:4px 8px;margin-right:5px}

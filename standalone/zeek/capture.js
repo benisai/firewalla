@@ -50,6 +50,8 @@ function health(file = status, now = Date.now()) {
 function start() {
   const name = select(fs.readFileSync(config,'utf8').trim(),fs.readdirSync('/sys/class/net'));
   const startTime = Date.now();
+  const flows = require('./flows');
+  const reader = flows.reader('.',name,startTime/1000);
   const child = spawn('/opt/zeek/bin/zeek',['-i',name,path.join(__dirname,'local.zeek')],{stdio:'inherit'});
   let stopping = false;
   function stop(code) {
@@ -73,6 +75,11 @@ function start() {
       if (now - Math.max(startTime,heartbeat) > stale) throw Error('Stale Zeek heartbeat');
       const info = {interface:name, checkedAt:now, heartbeat, bytes,
         state:heartbeat >= startTime && now-heartbeat < stale ? 'running' : 'waiting'};
+      try { flows.publish(reader.poll()); }
+      catch (err) {
+        console.error('Zeek flows:',err.message);
+        info.flowError = true;
+      }
       fs.writeFileSync(status+'.new',JSON.stringify(info));
       fs.chmodSync(status+'.new',0o644);
       fs.renameSync(status+'.new',status);
@@ -86,6 +93,7 @@ function start() {
   child.on('error',err=>console.error(err.message));
   child.on('close',()=>{
     clearInterval(timer);
+    reader.close();
     fs.rmSync(status,{force:true});
     if (!stopping) process.exitCode = 1;
   });

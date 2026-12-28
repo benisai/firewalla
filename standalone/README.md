@@ -103,6 +103,17 @@ bash standalone/start.sh main
 - [x] Check installer integrity and run 25 tests on macOS.
 - [ ] On Ubuntu, verify package installation, replay, live conn/DNS/HTTP/TLS logs and heartbeat after reboot.
 - [ ] Check CPU, RAM, rotation, repeat installation and failed-interface recovery on the 2-core VM.
-- [ ] Phase 4C — ingest local flows and display per-device history.
 
 See the [Phase 4B change note](../CHG-NOTES/2026-12-28-phase-4B-zeek.md) for installation and diagnostics.
+
+## Phase 4C — recent flows by device
+
+- [x] Read Zeek connection, long connection, DNS, HTTP and TLS JSON logs locally.
+- [x] Share FlowTool endpoint and byte calculations. Merge cumulative records by UID.
+- [x] Match LAN clients by interface, IPv4 and MAC. Show the firewall's own traffic separately.
+- [x] Protect the flow snapshot and authenticated API. Add device selection and traffic totals.
+- [x] Extend the installer, startup replay and automated tests. All 30 tests passed on macOS.
+- [ ] On Ubuntu, verify Zeek replay, group permissions and live single-NIC traffic.
+- [ ] With an active LAN, verify two clients, direction, long connections and rotation under load.
+
+See the [Phase 4C change note](../CHG-NOTES/2026-12-28-phase-4C-flows.md) for limits and VM checks.

@@ -21,9 +21,9 @@ test('capture excludes loopback, wildcard, options, missing and malformed interf
 });
 
 test('automatic interface selection rejects ambiguous uplinks',()=>{
-  const script = 'source standalone/zeek/setup.sh; die(){ exit 1; }; ip(){ printf "%s" "$1" >/dev/null; printf "%s" "$links"; }; choose_interface auto';
+  const script = 'source standalone/zeek/setup.sh; die(){ echo "$1" >&2; exit 1; }; ip(){ printf "%s" "$links"; }; choose_interface auto';
   for (const links of ['1: lo: flags\n','2: eth0: flags\n3: eth1: flags\n'])
-    assert.throws(()=>execFileSync('bash',['-c',script],{env:{...process.env,links}}));
+    assert.throws(()=>execFileSync('bash',['-c',script],{stdio:'pipe',env:{...process.env,links}}),/Specify a single interface/);
 });
 
 test('probe is a bounded offline Ethernet DNS query and response',()=>{
@@ -78,4 +78,76 @@ test('staged hooks match original Firewalla sources',t=>{
     const files=name.endsWith('.zeek') ? [name] : [name+'/__load__.zeek',name+'/main.zeek'];
     for (const f of files) assert.deepEqual(fs.readFileSync(join(staged,'standalone/zeek/hooks',f)),fs.readFileSync(join(root,f)));
   }
+});
+
+const {reader,forDevice} = require(process.cwd()+'/standalone/zeek/flows');
+function setupFlows(t) {
+  const dir = directory(t);
+  let now = Date.now();
+  const source = reader(dir,'lan0',now/1000-200,()=>now);
+  t.after(()=>source.close());
+  const device = {ipv4:'10.0.0.2',mac:'00:11:22:33:44:AA'};
+  const conn = {uid:'C1',ts:now/1000-120,duration:110,'id.orig_h':device.ipv4,'id.orig_p':4567,
+    'id.resp_h':'192.0.2.1','id.resp_p':443,proto:'tcp',orig_bytes:10,resp_bytes:900,
+    orig_l2_addr:device.mac.toLowerCase()};
+  function add(type,row) {
+    fs.appendFileSync(join(dir,type+'.log'),JSON.stringify(row)+'\n');
+  }
+  return {dir,source,device,conn,add,advance:ms=>{now+=ms;}};
+}
+
+test('long connections, final records and late host details merge by UID',t=>{
+  const {source,conn,add,device,advance} = setupFlows(t);
+  add('conn_long',conn);
+  assert.equal(source.poll().rows[0].ongoing,true);
+  add('conn',{...conn,orig_bytes:25});
+  add('ssl',{uid:conn.uid,ts:conn.ts,server_name:'example.test'});
+  add('http',{uid:'Other',ts:conn.ts,host:'unrelated.test'});
+  const batch = source.poll();
+  const [row] = forDevice(batch,{},device);
+  assert.equal(batch.rows.length,1);
+  assert.deepEqual([row.host,row.ongoing,row.upload,row.download,row.port],['example.test',false,25,900,443]);
+  assert.deepEqual(forDevice(batch,{},{...device,mac:'00:11:22:33:44:BB'}),[]);
+  advance(86401000);
+  assert.deepEqual(source.poll().rows,[]);
+});
+
+test('inbound bytes and ports reverse for the responder and firewall views',t=>{
+  const {source,conn,add} = setupFlows(t);
+  const device = {ipv4:conn['id.resp_h'],mac:'00:11:22:33:44:BB'};
+  add('conn',{...conn,resp_l2_addr:device.mac});
+  const batch = source.poll();
+  const [row] = forDevice(batch,{},device);
+  assert.deepEqual([row.direction,row.upload,row.download,row.devicePort,row.port],['Inbound',900,10,443,4567]);
+  assert.deepEqual(forDevice(batch,{ip_address:device.ipv4}),[row]);
+});
+
+test('reader tolerates partial and invalid lines and drains old files at rotation',t=>{
+  const {dir,source,conn,add} = setupFlows(t);
+  const file = join(dir,'conn.log');
+  fs.writeFileSync(file,'bad\n'+JSON.stringify(conn));
+  assert.equal(source.poll().rows.length,0);
+  fs.appendFileSync(file,'\n');
+  fs.renameSync(file,file+'.old');
+  add('conn',{...conn,uid:'C2'});
+  add('conn',{...conn,uid:'C3',orig_bytes:-1});
+  add('conn',{...conn,uid:'old',ts:conn.ts-600});
+  add('dns',{ts:conn.ts,uid:'C2',query:'flow.test'});
+  assert.equal(source.poll().rows.length,2);
+  assert.equal(source.poll().rows.find(r=>r.host).host,'flow.test');
+});
+
+test('flow snapshot excludes raw HTTP paths and caps the latest device results',async t=>{
+  const {load,publish} = require(process.cwd()+'/standalone/zeek/flows');
+  const {dir,source,conn,add,device} = setupFlows(t);
+  for (let i=0;i<105;i++) add('conn',{...conn,uid:'F'+i,duration:i});
+  add('http',{uid:'F104',ts:conn.ts,host:'www.test',uri:'/private'});
+  const file = join(dir,'flows.json');
+  publish(source.poll(),file);
+  assert.equal(fs.statSync(file).mode & 0o777,0o640);
+  assert.doesNotMatch(fs.readFileSync(file,'utf8'),/private/);
+  const rows = forDevice(await load(file),{},device);
+  assert.equal(rows.length,100);
+  assert.equal(rows[0].host,'www.test');
+  assert.equal(rows.at(-1).duration,5);
 });

@@ -12,7 +12,8 @@ function session(active) {
   if (!active) {
     generation++;
     data = null;
-    for (const id of ['devices','interfaces','cards','output','errors','status']) el(id).replaceChildren();
+    for (const id of ['devices','interfaces','cards','output','errors','status','flows','flowSummary','flowTarget']) el(id).replaceChildren();
+    el('flowTable').hidden = true;
     el('draft').value = '[]';
     el('search').value = el('key').value = '';
     el('editor').open = false;
@@ -39,7 +40,7 @@ function devices() {
       d.lastActiveTimestamp ? new Date(d.lastActiveTimestamp*1000).toLocaleString() : '—']);
     if (d.status === 'recent') tr.cells[3].className = 'recent';
     const actions = tr.insertCell();
-    for (const [label,fn] of [['Rename',rename],['Draft block',draft]]) {
+    for (const [label,fn] of [['Flows',showFlows],['Rename',rename],['Draft block',draft]]) {
       const b = document.createElement('button');
       b.textContent = label;
       b.onclick = () => fn(d);
@@ -49,6 +50,46 @@ function devices() {
   if (!el('devices').children.length)
     row('devices',[q ? 'No matching devices' : 'No LAN devices observed']).cells[0].colSpan = 6;
 }
+function showFlows(device) {
+  el('flowTarget').value = device.mac;
+  refreshFlows();
+  el('flowPanel').scrollIntoView({block:'start'});
+}
+let flowRequest = 0;
+async function refreshFlows() {
+  const target = el('flowTarget').value;
+  const seq = ++flowRequest, current = generation;
+  const summary = el('flowSummary');
+  el('flows').replaceChildren();
+  el('flowTable').hidden = true;
+  if (data?.zeek?.state !== 'running') {
+    summary.textContent = 'Start Zeek capture to see recent connections.';
+    return;
+  }
+  summary.textContent = 'Loading connections…';
+  const res = await api('/v1/flows/'+encodeURIComponent(target)).catch(()=>null);
+  const result = await res?.json().catch(()=>null);
+  if (seq !== flowRequest || current !== generation) return;
+  if (res?.status === 401) return session(false);
+  if (!res?.ok || !result?.flows) {
+    summary.textContent = result?.error || 'Unable to load flows.';
+    return;
+  }
+  let sent = 0, received = 0;
+  for (const f of result.flows) {
+    sent += f.upload;
+    received += f.download;
+    const ip = f.ip.includes(':') ? '['+f.ip+']' : f.ip;
+    row('flows',[new Date(f.ts*1000).toLocaleString(),f.direction,ip+':'+f.port,f.host,
+      [f.protocol,f.service].filter(Boolean).join(' · '),bytes(f.upload),bytes(f.download),
+      f.duration.toFixed(1)+' s'+(f.ongoing ? ' · active' : '')]);
+  }
+  el('flowTable').hidden = !result.flows.length;
+  summary.textContent = result.flows.length ?
+    'Latest '+result.flows.length+' connections · '+bytes(sent)+' sent · '+bytes(received)+' received' :
+    'No matching connections yet on '+data.zeek.interface+'. Short connections appear after they close.';
+}
+el('flowTarget').onchange = refreshFlows;
 function render() {
   el('snapshot').hidden = false;
   el('status').textContent = 'Updated ' + new Date(data.observedAt).toLocaleTimeString() + ' · Refreshes every 15 seconds';
@@ -69,6 +110,11 @@ function render() {
     el('cards').append(card);
   }
   devices();
+  const select = el('flowTarget'), selected = select.value;
+  select.replaceChildren(new Option('This firewall','self'));
+  for (const d of data.devices) select.add(new Option(d.name+' · '+d.ip,d.mac));
+  if (data.devices.some(d=>d.mac === selected)) select.value = selected;
+  refreshFlows();
   el('interfaces').replaceChildren();
   for (const i of data.interfaces) {
     const link = data.links?.find(l=>l.name===i.name);

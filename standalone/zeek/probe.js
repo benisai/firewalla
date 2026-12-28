@@ -38,7 +38,14 @@ function probe() {
     assert(records('dns').some(r => r.query === 'flow.test' && r.orig_l2_addr === '02:00:00:00:00:01'));
     assert(records('conn').some(r => r['id.orig_h'] === '192.0.2.1' && r['id.resp_p'] === 53));
     assert(records('heartbeat').length);
-    console.log('Zeek offline DNS, MAC, connection and heartbeat replay passed');
+    const flows = require('./flows');
+    const reader = flows.reader(cwd,'probe',0,()=>1700000001000);
+    try {
+      const device = {ipv4:'192.0.2.1',mac:'02:00:00:00:00:01'};
+      const rows = flows.forDevice(reader.poll(),{},device);
+      assert(rows.some(r=>r.host === 'flow.test' && r.port === 53 && r.direction === 'Outbound'));
+    } finally { reader.close(); }
+    console.log('Zeek offline DNS, MAC, connection, flow and heartbeat replay passed');
   } finally {
     fs.rmSync(cwd,{recursive:true,force:true});
   }

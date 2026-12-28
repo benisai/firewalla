@@ -18,4 +18,9 @@ redef Log::default_rotation_interval = 15 min;
 event zeek_init() &priority=-10
     {
     Log::set_buf(Heartbeat::LOG, F);
+    Log::set_buf(Conn::LOG, F);
+    Log::set_buf(LongConnection::LOG, F);
+    Log::set_buf(DNS::LOG, F);
+    Log::set_buf(HTTP::LOG, F);
+    Log::set_buf(SSL::LOG, F);
     }
