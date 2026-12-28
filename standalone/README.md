@@ -19,8 +19,9 @@ this installation. The default is 127.0.0.1:6379.
 Use `firewalla` as the VM hostname. The installer leaves your chosen hostname unchanged.
 
 Copy [install-firewalla-ubuntu.sh](../install-firewalla-ubuntu.sh) to a fresh Ubuntu Server
-22.04 or 24.04 amd64 VM and run `sudo bash install-firewalla-ubuntu.sh`. Internet
+22.04, 24.04 or 26.04 LTS amd64 VM and run `sudo bash install-firewalla-ubuntu.sh`. Internet
 access is required for Ubuntu packages, the pinned dependencies and Node 24.
+Enable Ubuntu Universe for redis-server and redis-tools.
 Save the administrator key displayed on first install. The installer starts
 the observation services and dashboard. Routing stays off.
 
@@ -89,4 +90,5 @@ bash standalone/start.sh main
 - [x] Provision the administrator key and systemd services without enabling routing.
 - [x] Add readiness checks, application rollback and credential preservation.
 - [x] Verify bundle integrity checks and run packaged service tests on macOS.
-- [ ] Test first install, repeat install, rollback and reboot on Ubuntu amd64.
+- [x] Check installer package availability and Redis service naming for Ubuntu 26.04 amd64.
+- [ ] Test first install, repeat install, rollback and reboot on Ubuntu 26.04 amd64.

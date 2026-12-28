@@ -54,7 +54,10 @@ esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
 source /etc/os-release
-[[ $ID == ubuntu && ( $VERSION_ID == 22.04 || $VERSION_ID == 24.04 ) ]] || die 'Target Ubuntu Server 22.04 or 24.04'
+case "$ID:${VERSION_ID:-}" in
+  ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) ;;
+  *) die 'Target Ubuntu Server 22.04, 24.04 or 26.04 LTS' ;;
+esac
 [[ -d /run/systemd/system && $EUID == 0 ]] || die 'Run with sudo on a systemd host'
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 unset NODE_OPTIONS NODE_PATH
@@ -81,6 +84,10 @@ install -d /opt
 work=$(mktemp -d /opt/.firewalla-install.XXXXXXXX)
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
+for package in redis-server redis-tools; do
+  LC_ALL=C apt-cache policy "$package" | awk '/Candidate:/ && $2 != "(none)" {found=1} END {exit !found}' ||
+    die "No installation candidate for $package. Check connectivity and enable Ubuntu Universe, then retry."
+done
 apt-get install -y --no-install-recommends ca-certificates curl git openssl xz-utils \
   redis-server redis-tools iproute2 iptables dnsmasq-base netplan.io procps
 sources "$work/app"
