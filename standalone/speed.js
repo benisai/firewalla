@@ -61,6 +61,7 @@ function speed(call,now=Date.now) {
     return {online:!!online,stage,results:parseResults(rows)};
   }
   async function queue() {
+    if (await call('get','firewalla:standalone:lan-test')) return 409;
     if (!await call('get',alive)) return 503;
     if (Number(await call('zcount',history,now()/1000-day,'+inf'))>=MAX_DAILY_MANUAL_TESTS) return 429;
     return await call('set',job,'Queued','EX',30,'NX') ? 202 : 409;
@@ -93,8 +94,12 @@ function start() {
   client.on('error',log);
   const call = (cmd,...args)=>promisify(client[cmd].bind(client))(...args);
   const worker = speed(call);
+  const lan = require('./lan').lan(call);
   async function loop() {
-    try { await worker.tick(); } catch (err) { log(err); }
+    try {
+      await lan.tick();
+      if (!await call('get','firewalla:standalone:lan-test')) await worker.tick();
+    } catch (err) { log(err); }
     setTimeout(loop,2000);
   }
   client.once('ready',()=>{

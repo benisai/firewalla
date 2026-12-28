@@ -42,6 +42,20 @@
         </table></div>
       </details>
     </section>
+    <section class="panel" id="lanPanel">
+      <div class="bar"><h2>LAN speed</h2><button id="runLan" class="primary" disabled>Create test link</button></div>
+      <p class="speedNote">Test a browser directly against the firewall, outside the SSH tunnel. A private HTTP link opens port 8839 for up to 90 seconds. Use only on a trusted network.</p>
+      <p id="lanStatus" role="status"></p>
+      <a id="lanLink" target="_blank" rel="noopener noreferrer" hidden>Open LAN speed test ↗</a>
+      <button id="closeLan" hidden>Close link</button>
+      <div id="lanMetrics" hidden>
+        <div><span>Download</span><strong id="lanDown"></strong> Mbps</div>
+        <div><span>Upload</span><strong id="lanUp"></strong> Mbps</div>
+        <div><span>Latency</span><strong id="lanLatency"></strong> ms</div>
+        <div><span>Jitter</span><strong id="lanJitter"></strong> ms</div>
+      </div>
+      <p class="speedNote" id="lanLast"></p>
+    </section>
     <section class="panel" id="qualityPanel">
       <div class="bar"><h2>Internet quality</h2><strong class="recent" id="qualityState"></strong></div>
       <p id="qualityInfo" role="status">Loading monitor…</p>

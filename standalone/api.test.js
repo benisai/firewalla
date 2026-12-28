@@ -22,6 +22,8 @@ async function fixture(t) {
   let config = {enabled:false,target:'1.1.1.1',minutes:5};
   const results = [];
   const app = createApp({digest,now:()=>now,readFlows:async()=>batch,store:{
+    lan:{read:async()=>({nic:{name:'lan0',ip:'10.0.0.1'},last:{name:'lan0',at:now,download:420,upload:275,latency:2,jitter:1}}),
+      cancel:async()=>{},queue:async()=>202},
     speed:{read:async()=>({online:true,results}),queue:async()=>{
       results.push({timestamp:now/1000,success:true,result:{download:312.5,upload:41,latency:10}});
       return 202;
@@ -59,7 +61,7 @@ test('public assets are local, data requires login, cross-origin writes denied',
   assert.doesNotMatch(html,/https?:\/\/cdn|10\.0\.0\.8/);
   for (const path of ['/dashboard/css/bootstrap.min.css','/dashboard/css/local.css','/dashboard/js/local.js'])
     assert.equal((await request(path)).status,200);
-  for (const path of ['/dashboard/json/stats.json','/v1/host/all','/v1/system/status','/v1/speed','/v1/quality','/v1/flows/self'])
+  for (const path of ['/dashboard/json/stats.json','/v1/host/all','/v1/system/status','/v1/lan-test','/v1/speed','/v1/quality','/v1/flows/self'])
     assert.equal((await request(path)).status,401);
   assert.equal((await request('/v1/session',{key},{origin:'https://example.org'})).status,403);
   assert.equal((await request('/v1/session',{key},{'X-Firewalla':''})).status,403);
@@ -122,6 +124,8 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.fill('#key',key);
   await page.click('#login button');
   await page.waitForSelector('#devices tr');
+  await page.waitForSelector('#lanMetrics:not([hidden])');
+  assert.equal(await page.locator('#lanDown').textContent(),'420');
   await page.click('#runSpeed');
   await page.waitForSelector('#speedMetrics:not([hidden])');
   assert.equal(await page.locator('#speedDown').textContent(),'312.5');
@@ -218,4 +222,13 @@ test('speed tests require login and an explicit request',async t=>{
   assert.equal((await request('/v1/speed',{})).status,400);
   assert.equal((await request('/v1/speed',{run:true})).status,202);
   assert.equal((await (await request('/v1/speed')).json()).results.length,1);
+});
+
+test('LAN test links require an authenticated explicit request',async t=>{
+  const {login,request} = await fixture(t);
+  assert.equal((await request('/v1/lan-test',{run:true})).status,401);
+  await login();
+  assert.equal((await request('/v1/lan-test',{})).status,400);
+  assert.equal((await request('/v1/lan-test',{run:true})).status,202);
+  assert.equal((await request('/v1/lan-test',{cancel:true})).status,204);
 });

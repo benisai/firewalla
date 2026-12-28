@@ -45,8 +45,9 @@ pre:empty{display:none}
 #qualityEvents{max-height:200px;overflow:auto;margin-top:10px}
 #qualityHistory summary{font-size:16px}
 .speedNote,#speedStatus{color:#506775;margin:12px 0}
-#speedMetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
-#speedMetrics div{background:#f3f8f8;color:#506775;padding:12px 16px;border-radius:8px}
-#speedMetrics span{display:block;font-weight:600}
-#speedMetrics strong{color:#086455;font-size:25px;font-variant-numeric:tabular-nums}
+:is(#speedMetrics,#lanMetrics){display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+:is(#speedMetrics,#lanMetrics) div{background:#f3f8f8;color:#506775;padding:12px 16px;border-radius:8px}
+:is(#speedMetrics,#lanMetrics) span{display:block;font-weight:600}
+:is(#speedMetrics,#lanMetrics) strong{color:#086455;font-size:25px;font-variant-numeric:tabular-nums}
 #speedHistory summary{font-size:16px}
+#lanLink{display:inline-block;margin:0 0 14px;font-weight:600;color:#086455}

@@ -83,6 +83,19 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load, histo
     res.set('Set-Cookie','firewalla_session=; Max-Age=0; ' + ttl).sendStatus(204);
   });
   app.post('/v1/session/keepalive', (req,res) => res.sendStatus(204));
+  app.get('/v1/lan-test',async (req,res)=>{
+    try { res.json(await store.lan.read()); }
+    catch { res.sendStatus(503); }
+  });
+  app.post('/v1/lan-test',async (req,res)=>{
+    if (req.body?.cancel === true) {
+      try { await store.lan.cancel(); return res.sendStatus(204); }
+      catch { return res.sendStatus(503); }
+    }
+    if (req.body?.run !== true) return res.sendStatus(400);
+    try { res.sendStatus(await store.lan.queue()); }
+    catch { res.sendStatus(503); }
+  });
   app.get('/v1/speed',async (req,res)=>{
     try { res.json(await store.speed.read()); }
     catch { res.sendStatus(503); }
@@ -198,6 +211,7 @@ async function start() {
   const names = 'firewalla:standalone:names';
   const history = openHistory(process.env.STATE_DIRECTORY ? join(process.env.STATE_DIRECTORY,'flows.sqlite') : ':memory:');
   const app = createApp({digest,history,store:{
+    lan:require('../standalone/lan').lan(call),
     speed:speed(call),
     quality:quality(call),
     snapshot:()=>call('get','firewalla:standalone:network'),

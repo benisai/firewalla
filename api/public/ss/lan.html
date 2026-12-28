@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Firewalla · LAN speed</title>
+<link rel="stylesheet" href="lan.css">
+<script defer src="speedtest.js"></script>
+<script defer src="lan.js"></script>
+</head>
+<body>
+<main>
+<strong>FIREWALLA</strong>
+<h1>LAN speed</h1>
+<p>Test this device’s connection to the firewall. The test uses local traffic only and may briefly slow your network.</p>
+<div>
+<section>Download<b id="down">—</b> Mbps</section>
+<section>Upload<b id="up">—</b> Mbps</section>
+<section>Latency<b id="latency">—</b> ms</section>
+<section>Jitter<b id="jitter">—</b> ms</section>
+</div>
+<p id="state" role="status">Start before the temporary link expires.</p>
+<button id="run">Start LAN test</button>
+<footer>HTML5 Speedtest by Federico Dossena · LGPLv3</footer>
+</main>
+</body>
+</html>

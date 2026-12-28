@@ -14,6 +14,7 @@ function session(active) {
     flowPage = 0;
     clearQuality();
     clearSpeed();
+    clearLan();
     data = null;
     for (const id of ['devices','interfaces','cards','output','errors','status','flows','flowSummary','flowTarget']) el(id).replaceChildren();
     el('flowTable').hidden = true;
@@ -102,6 +103,7 @@ function render() {
   el('snapshot').hidden = false;
   refreshQuality();
   refreshSpeed();
+  refreshLan();
   el('status').textContent = 'Updated ' + new Date(data.observedAt).toLocaleTimeString() + ' · Refreshes every 15 seconds';
   if (data.zeek) {
     const z = data.zeek;
@@ -338,7 +340,11 @@ async function refreshSpeed(run = false) {
       status.textContent = 'Daily limit reached. Try again later.';
       return;
     }
-    if (!start?.ok && start?.status !== 409) {
+    if (start?.status === 409) {
+      status.textContent = 'Another speed test is active. Wait for it to finish.';
+      return;
+    }
+    if (!start?.ok) {
       status.textContent = 'Could not start a test. Check the speed worker.';
       return;
     }
@@ -375,3 +381,67 @@ async function refreshSpeed(run = false) {
   if (stage) speedTimer = setTimeout(()=>refreshSpeed(),1500);
 }
 el('runSpeed').onclick = ()=>refreshSpeed(true);
+
+let lanSeq = 0, lanTimer;
+function clearLan() {
+  lanSeq++;
+  clearTimeout(lanTimer);
+  el('closeLan').hidden = el('lanMetrics').hidden = el('lanLink').hidden = el('runLan').disabled = true;
+  el('lanLink').removeAttribute('href');
+  for (const id of ['lanStatus','lanLast','lanDown','lanUp','lanLatency','lanJitter']) el(id).replaceChildren();
+}
+async function refreshLan(create=false) {
+  const seq = ++lanSeq;
+  clearTimeout(lanTimer);
+  const status = el('lanStatus');
+  if (create) {
+    el('runLan').disabled = true;
+    const response = await api('/v1/lan-test',{run:true}).catch(()=>null);
+    if (seq!==lanSeq) return;
+    if (response?.status===401) return session(false);
+    if (!response?.ok && response?.status!==409) {
+      status.textContent = 'Could not start the LAN test. Check the speed worker.';
+      return;
+    }
+  }
+  const res = await api('/v1/lan-test').catch(()=>null);
+  const info = await res?.json().catch(()=>null);
+  if (seq!==lanSeq || el('dashboard').hidden) return;
+  if (res?.status===401) return session(false);
+  if (!info || !res.ok) {
+    clearLan();
+    status.textContent = 'LAN test unavailable.';
+    return;
+  }
+  const {nic,url,pending,last,error} = info;
+  el('runLan').disabled = pending || !nic;
+  el('closeLan').hidden = !pending;
+  el('lanLink').hidden = !url;
+  if (url) el('lanLink').href = url;
+  else el('lanLink').removeAttribute('href');
+  status.textContent = error || (url ? 'Open the link on the device you want to test. Keep it private.' :
+    pending ? 'Preparing test link…' : !nic ? 'Requires a private LAN or a single private unassigned interface.' :
+    create ? 'Another speed test may be active.' : 'Ready on '+nic.name+' · '+nic.ip);
+  el('lanMetrics').hidden = !last;
+  el('lanLast').textContent = last ? 'Last browser test on '+last.name+' · '+new Date(last.at).toLocaleString() : '';
+  if (last) {
+    el('lanDown').textContent = last.download;
+    el('lanUp').textContent = last.upload;
+    el('lanLatency').textContent = last.latency;
+    el('lanJitter').textContent = last.jitter;
+  }
+  if (pending) lanTimer = setTimeout(()=>refreshLan(),1500);
+}
+el('runLan').onclick = ()=>refreshLan(true);
+el('closeLan').onclick = async ()=>{
+  const seq = ++lanSeq;
+  clearTimeout(lanTimer);
+  const res = await api('/v1/lan-test',{cancel:true}).catch(()=>null);
+  if (seq!==lanSeq) return;
+  if (res?.status===401) return session(false);
+  if (!res?.ok) {
+    el('lanStatus').textContent = 'Unable to close the link. It will expire automatically.';
+    return;
+  }
+  refreshLan();
+};

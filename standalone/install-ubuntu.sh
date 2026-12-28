@@ -26,6 +26,9 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
+  for f in standalone/lan.js api/routes/ss.js api/public/ss/{lan.html,lan.js,lan.css,speedtest.js,speedtest_worker.js}; do
+    [[ -s "$dest/$f" ]] || die "Missing LAN test file $f"
+  done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
     [[ -s "$dest/standalone/zeek/$f" ]] || die "Missing Zeek component $f"
   done
