@@ -19,7 +19,10 @@ async function fixture(t) {
     ts:now/1000,du:1,sh:'10.0.0.8',smac:mac,dh:'192.0.2.1',sp:[55555],dp:443,pr:'tcp',
     host:'flow.test',ob:48,rb:1024
   }]};
+  let config = {enabled:false,target:'1.1.1.1',minutes:5};
   const app = createApp({digest,now:()=>now,readFlows:async()=>batch,store:{
+    quality:{read:async()=>({now,config,online:true,samples:config.enabled ?
+      [{at:now,latency:112,variation:4,loss:10}] : []}),update:async value=>{config=value;}},
     snapshot:async()=>JSON.stringify(snapshot), names:async()=>names,
     rename:async(mac,name)=>{names[mac]=name;}
   }});
@@ -51,7 +54,7 @@ test('public assets are local, data requires login, cross-origin writes denied',
   assert.doesNotMatch(html,/https?:\/\/cdn|10\.0\.0\.8/);
   for (const path of ['/dashboard/css/bootstrap.min.css','/dashboard/css/local.css','/dashboard/js/local.js'])
     assert.equal((await request(path)).status,200);
-  for (const path of ['/dashboard/json/stats.json','/v1/host/all','/v1/system/status','/v1/flows/self'])
+  for (const path of ['/dashboard/json/stats.json','/v1/host/all','/v1/system/status','/v1/quality','/v1/flows/self'])
     assert.equal((await request(path)).status,401);
   assert.equal((await request('/v1/session',{key},{origin:'https://example.org'})).status,403);
   assert.equal((await request('/v1/session',{key},{'X-Firewalla':''})).status,403);
@@ -114,6 +117,12 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.fill('#key',key);
   await page.click('#login button');
   await page.waitForSelector('#devices tr');
+  await page.click('#qualitySave');
+  await page.waitForSelector('#qualityHistory:not([hidden])');
+  assert.match(await page.locator('#qualityStats').textContent(),/112 ms median/);
+  assert.match(await page.locator('#eventSummary').textContent(),/events .1./);
+  await page.click('#qualityStop');
+  await page.waitForSelector('#qualityState:text("Paused")');
   assert.equal(await page.locator('#devices td').first().textContent(),'<b>Phone</b>');
   assert.equal(await page.locator('#devices b').count(),0);
   await page.getByRole('button',{name:'Flows',exact:true}).click();
@@ -177,4 +186,17 @@ test('background capture stores SSH and HTTPS for an unassigned VM regardless of
   assert.equal(result.flows.length,2);
   assert.equal(result.flows.find(f=>f.host==='ubuntu.com').download,209090);
   assert.equal(result.flows.find(f=>f.devicePort===22).upload,4788);
+});
+
+test('only approved ping targets and intervals can be saved and flow pages extend to 5000',async t=>{
+  const {login,request} = await fixture(t);
+  const cfg = {target:'8.8.8.8',minutes:1,enabled:true};
+  assert.equal((await request('/v1/quality',cfg)).status,401);
+  await login();
+  assert.equal((await request('/v1/quality',{...cfg,target:'127.0.0.1'})).status,400);
+  assert.equal((await request('/v1/quality',{...cfg,minutes:0})).status,400);
+  assert.equal((await request('/v1/quality',cfg)).status,204);
+  assert.deepEqual((await (await request('/v1/quality')).json()).config,cfg);
+  assert.equal((await request('/v1/flows/self/4999')).status,200);
+  assert.equal((await request('/v1/flows/self/5000')).status,400);
 });

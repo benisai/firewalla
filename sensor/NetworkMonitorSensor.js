@@ -39,6 +39,7 @@ const KEY_PREFIX_RAW = `${KEY_PREFIX}:raw`;
 const KEY_PREFIX_STAT = `${KEY_PREFIX}:stat`;
 const FEATURE_NETWORK_MONITOR = "network_monitor";
 const POLICY_KEYNAME = 'network_monitor';
+const pingStats = require('./pingStats');
 const MONITOR_PING = "ping";
 const MONITOR_DNS = "dns";
 const MONITOR_HTTP = "http";
@@ -379,11 +380,7 @@ class NetworkMonitorSensor extends Sensor {
       }
       const args = ["ping", "-i", String(cfg.sampleTick), ...(rtid ? ["-m", String(rtid)] : []), "-c", String(cfg.sampleCount), "-W", "1", "-4", "-n", "--", target];
       const result = await this.runProbe("sudo", args);
-      const data = [];
-      for (const line of (result && result.stdout || "").split("\n")) {
-        const m = !line.includes("DUP!") && line.match(/time=([\d.]+)/);
-        if (m) data.push(parseFloat(m[1]));
-      }
+      const data = pingStats.replies(result && result.stdout);
       return { "status": "OK", "data": await this.recordSampleDataInRedis(MONITOR_PING, target, timeSlot, data, cfg, opts)};
     } catch (err) {
       log.error("failed to sample PING:",err.message);
@@ -744,11 +741,7 @@ class NetworkMonitorSensor extends Sensor {
   }
 
   getMeanMdev(flist) {
-    if (flist.length === 0 ) return [0,0];
-    const mean = flist.reduce((sum,x) => sum+x, 0)/flist.length;
-    const variance = flist.reduce( (variance,curr) => variance + (curr - mean)*(curr - mean),0 )/flist.length;
-    const mdev = Math.sqrt(variance);
-    return [ mean, mdev ];
+    return pingStats.getMeanMdev(flist);
   }
 
   async checkRTT(monitorType, target, cfg, mean, intfObj) {

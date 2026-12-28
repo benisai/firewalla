@@ -115,9 +115,20 @@ See the [Phase 4B change note](../CHG-NOTES/2026-12-28-phase-4B-zeek.md) for ins
 - [x] Extend the installer, startup replay and automated tests. All 30 tests passed on macOS.
 - [x] Reproduce offline DNS log rotation and verify the fix with a real Zeek 9.0.2 replay on macOS.
 - [x] Confirm Ubuntu Zeek startup, heartbeat, live logs and runtime flow snapshot on one NIC.
-- [x] Store up to 50,000 device and firewall records locally for 24 hours, including across restarts.
+- [x] Store up to 500,000 device and firewall records locally for 24 hours, including across restarts.
 - [x] Test firewall IP matching, LAN MAC checks, history expiry, reopening SQLite and mobile pagination (32 tests).
-- [ ] Confirm the upgraded VM shows traffic under This firewall and retains history after restart.
+- [x] Confirm the upgraded VM shows flows. Verify 500,000-row retention and access through page 5,000 locally.
+- [ ] Confirm saved history after a VM restart.
 - [ ] With an active LAN, verify two clients, direction, long connections and rotation under load.
 
 See the [Phase 4C change note](../CHG-NOTES/2026-12-28-phase-4C-flows.md) for limits and VM checks.
+## Phase 4D — Internet quality
+
+- [x] Reuse NetworkMonitorSensor ping parsing and latency statistics in a separate standalone worker.
+- [x] Add authenticated target selection, scheduling, pause and 24-hour Redis history.
+- [x] Show latency, packet loss, response time variation and quality events on the dashboard.
+- [x] Bundle iputils-ping installation and check the monitor heartbeat during startup.
+- [ ] Verify live ping permissions, sample timing and charts on Ubuntu.
+- [ ] Future work includes LAN throughput, Internet speed tests and per-WAN monitoring.
+
+See the [monitoring change note](../CHG-NOTES/2026-12-28-phase-4D-quality.md).

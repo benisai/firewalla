@@ -12,6 +12,7 @@ function session(active) {
   if (!active) {
     generation++;
     flowPage = 0;
+    clearQuality();
     data = null;
     for (const id of ['devices','interfaces','cards','output','errors','status','flows','flowSummary','flowTarget']) el(id).replaceChildren();
     el('flowTable').hidden = true;
@@ -98,6 +99,7 @@ el('older').onclick = () => { flowPage++; refreshFlows(); };
 el('newer').onclick = () => { flowPage--; refreshFlows(); };
 function render() {
   el('snapshot').hidden = false;
+  refreshQuality();
   el('status').textContent = 'Updated ' + new Date(data.observedAt).toLocaleTimeString() + ' · Refreshes every 15 seconds';
   if (data.zeek) {
     const z = data.zeek;
@@ -214,3 +216,100 @@ for (const event of ['keydown','pointerdown']) document.addEventListener(event,(
 });
 refresh();
 setInterval(()=>{ if (!el('dashboard').hidden) refresh(); },15000);
+
+let qualityDirty = false, qualitySeq = 0;
+function clearQuality() {
+  qualitySeq++;
+  qualityDirty = false;
+  el('qualitySettings').reset();
+  el('qualitySave').disabled = true;
+  el('qualityHistory').hidden = el('qualityStop').hidden = true;
+  for (const id of ['qualityState','qualityInfo','qualityEvents','qualityStats','eventSummary','latencyScale'])
+    el(id).replaceChildren();
+  for (const id of ['lossChart','latencyChart']) el(id).width = 1;
+}
+function plot(id,samples,field,top,color,now) {
+  const canvas = el(id);
+  const width = Math.max(240,canvas.clientWidth);
+  canvas.width = width*2;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(2,2);
+  ctx.fillStyle = '#dce6eb';
+  for (let i=1;i<8;i++) ctx.fillRect(width*i/8,0,1,80);
+  // Draw individual readings so paused periods and errors remain blank.
+  ctx.fillStyle = color;
+  for (const s of samples) {
+    if (!Number.isFinite(s[field])) continue;
+    const x = Math.min(width-3,(1-(now-s.at)/86400000)*width);
+    const h = 2+76*s[field]/top;
+    ctx.fillRect(x,80-h,3,h);
+  }
+}
+async function refreshQuality() {
+  const seq = ++qualitySeq;
+  const res = await api('/v1/quality').catch(()=>null);
+  const info = await res?.json().catch(()=>null);
+  if (seq !== qualitySeq || el('dashboard').hidden) return;
+  if (res?.status===401) return session(false);
+  if (!res?.ok || !info) {
+    clearQuality();
+    el('qualityInfo').textContent = 'Monitor unavailable. Retrying automatically.';
+    return;
+  }
+  const {config,online,samples} = info;
+  if (!qualityDirty) {
+    el('pingTarget').value = config.target;
+    el('pingInterval').value = config.minutes;
+  }
+  el('qualitySave').disabled = false;
+  el('qualitySave').textContent = config.enabled ? 'Save settings' : 'Enable monitoring';
+  el('qualityStop').hidden = !config.enabled;
+  el('qualityState').textContent = !online ? 'Worker unavailable' : config.enabled ? 'Monitoring' : 'Paused';
+  el('qualityInfo').textContent = config.enabled ?
+    '10 pings to '+config.target+' every '+config.minutes+' min. Missing replies alone do not prove an outage.' :
+    'Enable to send 10 pings per check over the default route. Results stay local for 24 hours.';
+  el('qualityHistory').hidden = !samples.length;
+  if (!samples.length) return;
+  const last = samples.at(-1);
+  const time = at=>new Date(at).toLocaleTimeString();
+  el('qualityStats').textContent = config.target+' · '+time(last.at)+' · '+(last.error ?
+    'Probe failed. Check the monitor service log.' :
+    (last.latency === null ? 'No replies' : last.latency+' ms median · '+last.variation+' ms deviation')+
+    ' · '+last.loss+'% loss');
+  const top = Math.max(10,Math.ceil(Math.max(...samples.map(s=>s.latency || 0))/10)*10);
+  el('latencyScale').textContent = '0–'+top+' ms';
+  plot('latencyChart',samples,'latency',top,'#087868',info.now);
+  plot('lossChart',samples,'loss',100,'#b65129',info.now);
+  const events = el('qualityEvents');
+  events.replaceChildren();
+  for (const s of [...samples].reverse()) {
+    const issues = [];
+    if (s.error) issues.push('Probe failed');
+    if (s.loss > 0) issues.push(s.loss+'% loss');
+    if (s.latency >= 100) issues.push('High latency ('+s.latency+' ms)');
+    if (!issues.length) continue;
+    const li = document.createElement('li');
+    li.textContent = time(s.at)+' · '+issues.join(' · ');
+    events.append(li);
+  }
+  el('eventSummary').textContent = 'Quality events ('+events.children.length+')';
+}
+el('qualitySettings').onchange = ()=>{ qualityDirty = true; };
+async function setQuality(enabled) {
+  const seq = ++qualitySeq;
+  el('qualitySave').disabled = true;
+  const res = await api('/v1/quality',{enabled,target:el('pingTarget').value,
+    minutes:Number(el('pingInterval').value)}).catch(()=>null);
+  if (seq !== qualitySeq || el('dashboard').hidden) return;
+  if (res?.status===401) return session(false);
+  if (!res?.ok) {
+    el('qualityInfo').textContent = 'Could not save monitoring settings.';
+    el('qualitySave').disabled = false;
+    return;
+  }
+  qualityDirty = false;
+  refreshQuality();
+}
+el('qualitySettings').onsubmit = e=>{ e.preventDefault(); setQuality(true); };
+el('qualityStop').onclick = ()=>setQuality(false);

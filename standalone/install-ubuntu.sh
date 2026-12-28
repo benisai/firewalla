@@ -32,7 +32,7 @@ sources() {
   pin=$(cat "$dest/scripts/NODE_MODULES_REVISION.gold")
   [[ $pin =~ ^[0-9a-f]{40}$ && ! -e "$dest/.standalone/$pin" && -f $dest/standalone/dependencies.sh ]] ||
     die 'Invalid dependency staging directory'
-  for f in api/bin/www net2/main.js firerouter/service/bin/main.js; do
+  for f in api/bin/www net2/main.js firerouter/service/bin/main.js standalone/monitor.js; do
     grep -q 'process.env.FIREWALLA_STANDALONE' "$dest/$f" || die "Missing standalone support in $f"
   done
 }
@@ -73,7 +73,8 @@ umask 022
 app=/opt/firewalla
 units=/etc/systemd/system
 services=(firewalla@router.service firewalla@main.service firewalla@api.service)
-files=(firewalla@.service firewalla-zeek.service firewalla-network.service firewalla@api.service.d/credentials.conf)
+monitorConf=firewalla@monitor.service.d/quality.conf
+files=("$monitorConf" firewalla@.service firewalla-zeek.service firewalla-network.service firewalla@api.service.d/credentials.conf)
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 if systemctl is-active --quiet firewalla-network.service || systemctl is-enabled --quiet firewalla-network.service 2>/dev/null; then
@@ -83,6 +84,9 @@ upgrade=0
 if [[ -e $app || -L $app ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed ]] || die "Unmanaged installation at $app"
   upgrade=1
+  if [[ -e $units/$monitorConf || -L $units/$monitorConf ]]; then
+    cmp -s "$app/standalone/monitor.conf" "$units/$monitorConf" || die "Unmanaged $monitorConf"
+  fi
   if [[ -e $units/firewalla-zeek.service || -L $units/firewalla-zeek.service ]]; then
     cmp -s "$app/standalone/zeek/firewalla-zeek.service" "$units/firewalla-zeek.service" ||
       die 'Existing unmanaged or modified firewalla-zeek.service'
@@ -101,7 +105,7 @@ for package in redis-server redis-tools; do
     die "No installation candidate for $package. Check connectivity and enable Ubuntu Universe, then retry."
 done
 apt-get install -y --no-install-recommends ca-certificates curl git openssl xz-utils \
-  redis-server redis-tools iproute2 iptables dnsmasq-base netplan.io procps
+  redis-server redis-tools iputils-ping iproute2 iptables dnsmasq-base netplan.io procps
 sources "$work/app"
 new=$work/app
 source "$new/standalone/zeek/setup.sh"
@@ -153,6 +157,11 @@ install_units() {
   else
     rm -f "$units/firewalla-zeek.service"
   fi
+  if [[ -f "$app/standalone/monitor.conf" ]]; then
+    install -D -m 0644 "$app/standalone/monitor.conf" "$units/$monitorConf"
+  else
+    rm -f "$units/$monitorConf"
+  fi
   systemctl daemon-reload
 }
 rollback() {
@@ -160,12 +169,13 @@ rollback() {
   trap - EXIT
   set +e
   echo 'Startup failed. Restoring previous service installation.' >&2
-  systemctl disable --now "${services[@]}"
+  systemctl disable --now "${services[@]}" firewalla@monitor.service
   if [[ -d $app ]]; then mv "$app" "$work/failed" || exit 1; fi
   if (( upgrade )); then
     mv "$work/previous" "$app" || exit 1
     install_units
     systemctl enable --now "${services[@]}"
+    if [[ -f "$app/standalone/monitor.conf" ]]; then systemctl enable --now firewalla@monitor.service; fi
   else
     for file in "${files[@]}"; do rm -f -- "$units/$file"; done
     systemctl daemon-reload
@@ -174,6 +184,7 @@ rollback() {
   exit "$status"
 }
 if (( upgrade )); then
+  if [[ -f "$app/standalone/monitor.conf" ]]; then systemctl stop firewalla@monitor.service; fi
   systemctl stop "${services[@]}"
   mv "$app" "$work/previous"
 fi
@@ -181,13 +192,15 @@ trap rollback EXIT
 mv "$new" "$app"
 install_units
 started=$(date +%s)
-systemctl enable --now "${services[@]}"
+systemctl enable --now "${services[@]}" firewalla@monitor.service
 ready() {
-  local service
-  for service in "${services[@]}"; do systemctl is-active --quiet "$service" || return 1; done
+  local service heartbeat
+  for service in "${services[@]}" firewalla@monitor.service; do systemctl is-active --quiet "$service" || return 1; done
   curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8837/v1/config/interfaces >/dev/null || return 1
   curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8838/dashboard/ >/dev/null || return 1
   [[ $(curl -q --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8838/v1/system/status) == 401 ]] || return 1
+  heartbeat=$(redis-cli --raw GET firewalla:standalone:quality:alive) || return 1
+  [[ $heartbeat =~ ^[0-9]{13}$ ]] && (( heartbeat >= started*1000 )) || return 1
   redis-cli --raw GET firewalla:standalone:network | "$app/bin/node" -e '
     const snap = JSON.parse(require("fs").readFileSync(0,"utf8") || "null");
     if (!(snap?.observedAt >= Number(process.argv[1])*1000 && snap.interfaces?.length)) process.exit(1)

@@ -18,7 +18,8 @@ const hour = 3600000;
 
 const flows = require('../standalone/zeek/flows');
 
-const {openHistory} = require('../standalone/zeek/history');
+const {quality,settings} = require('../standalone/monitor');
+const {openHistory,maxPages} = require('../standalone/zeek/history');
 
 function createApp({digest, store, now = Date.now, readFlows = flows.load, history = openHistory(':memory:')}) {
   if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid administrator credential');
@@ -81,6 +82,17 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load, histo
     res.set('Set-Cookie','firewalla_session=; Max-Age=0; ' + ttl).sendStatus(204);
   });
   app.post('/v1/session/keepalive', (req,res) => res.sendStatus(204));
+  app.get('/v1/quality',async (req,res)=>{
+    try { res.json(await store.quality.read()); }
+    catch { res.sendStatus(503); }
+  });
+  app.post('/v1/quality',async (req,res)=>{
+    let config;
+    try { config = settings(req.body); }
+    catch { return res.sendStatus(400); }
+    try { await store.quality.update(config); res.sendStatus(204); }
+    catch { res.sendStatus(503); }
+  });
   app.post('/v1/policy/preview', (req,res) => {
     try { res.json(compile(req.body)); }
     catch (err) { res.status(400).json({error:err.message}); }
@@ -133,7 +145,7 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load, histo
     const device = data.devices.find(d=>d.mac === target);
     if (target !== 'self' && !device && !data.pastDevices.includes(target)) return res.sendStatus(404);
     const index = Number(req.params.page ?? 0);
-    if (!Number.isInteger(index) || index<0 || index>=500) return res.sendStatus(400);
+    if (!Number.isInteger(index) || index<0 || index>=maxPages) return res.sendStatus(400);
     let live;
     try { live = await archive(data); }
     catch (err) { console.error('Flow history:',err.message); }
@@ -176,6 +188,7 @@ async function start() {
   const names = 'firewalla:standalone:names';
   const history = openHistory(process.env.STATE_DIRECTORY ? join(process.env.STATE_DIRECTORY,'flows.sqlite') : ':memory:');
   const app = createApp({digest,history,store:{
+    quality:quality(call),
     snapshot:()=>call('get','firewalla:standalone:network'),
     names:()=>call('hgetall',names),
     rename:(mac,name)=>name ? call('hset',names,mac,name) : call('hdel',names,mac)

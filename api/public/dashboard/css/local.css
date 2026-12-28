@@ -37,3 +37,10 @@ textarea{width:100%;font:14px monospace;margin-bottom:12px}
 pre,details p{margin:14px 0;white-space:pre-wrap}
 pre:empty{display:none}
 @media(max-width:650px){header span{display:none}#cards{gap:6px}#cards>div{padding:10px}#cards strong{font-size:18px}#cards span{font-size:10px}h1{font-size:23px}.panel{padding:14px}#search{width:100%}}
+#qualitySettings select{padding:6px;border:1px solid #cbd9df;background:white;border-radius:7px;font:inherit}
+#qualitySettings label{margin:0;font-weight:500}
+#qualityInfo,#qualityHistory .bar{color:#506775;margin:12px 0}
+#qualityHistory canvas{display:block;width:100%;height:80px;border-bottom:1px solid #cbd9df;background:#f5f8fa}
+#qualityStats{border-top:1px solid #e0e8ed;margin-top:18px;padding:18px 0 6px;font-weight:600}
+#qualityEvents{max-height:200px;overflow:auto;margin-top:10px}
+#qualityHistory summary{font-size:16px}

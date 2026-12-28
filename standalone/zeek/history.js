@@ -5,9 +5,10 @@ const {project} = require('./flows');
 
 const day = 86400;
 const pageSize = 100;
+const capacity = 500000;
 
 // Store attributed endpoints, never raw HTTP requests or unrelated multicast traffic.
-function openHistory(file, limit = 50000) {
+function openHistory(file, limit = capacity) {
   const db = new DatabaseSync(file);
   db.exec(`
     CREATE TABLE IF NOT EXISTS history(
@@ -71,9 +72,18 @@ function openHistory(file, limit = 50000) {
       return flow;
     })};
   }
-  const list = db.prepare("SELECT DISTINCT target FROM history WHERE target != 'self' AND activity>=?");
-  const targets = now => list.all(now/1000-day).map(row=>row.target);
+  // Seek to the next device in the index instead of scanning half a million flows per refresh.
+  const nextTarget = db.prepare('SELECT target,activity FROM history WHERE target>? ORDER BY target,activity DESC LIMIT 1');
+  function targets(now) {
+    const result = [];
+    let key = '';
+    for (let row; (row = nextTarget.get(key));) {
+      key = row.target;
+      if (key !== 'self' && row.activity >= now/1000-day) result.push(key);
+    }
+    return result;
+  }
   return {ingest,prune,page,targets,close:()=>db.close()};
 }
 
-module.exports = {openHistory};
+module.exports = {openHistory,capacity,maxPages:Math.ceil(capacity/pageSize)};
