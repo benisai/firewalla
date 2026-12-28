@@ -28,7 +28,7 @@
     <div id="cards"></div>
     <section class="panel" id="speedPanel">
       <div class="bar"><h2>Internet speed</h2><button id="runSpeed" class="primary" disabled>Run speed test</button></div>
-      <p class="speedNote">Tests the firewall’s default route against Cloudflare. Each run transfers about 48 MB and may briefly slow other traffic.</p>
+      <p class="speedNote">Ubuntu tests its default route against Cloudflare. Each run transfers about 48 MB and may briefly slow other traffic.</p>
       <div id="speedMetrics" hidden>
         <div><span>Download</span><strong id="speedDown"></strong> Mbps</div>
         <div><span>Upload</span><strong id="speedUp"></strong> Mbps</div>
@@ -43,16 +43,17 @@
       </details>
     </section>
     <section class="panel" id="lanPanel">
-      <div class="bar"><h2>LAN speed</h2><button id="runLan" class="primary" disabled>Create test link</button></div>
-      <p class="speedNote">Test a browser directly against the firewall, outside the SSH tunnel. A private HTTP link opens port 8839 for up to 90 seconds. Use only on a trusted network.</p>
+      <div class="bar"><h2>LAN speed</h2>
+        <input id="lanPeer" placeholder="Peer IPv4 address" aria-label="LAN iperf3 peer IPv4 address" maxlength="15">
+        <button id="runLan" class="primary" disabled>Run LAN test</button>
+      </div>
+      <p class="speedNote">Run <code>iperf3 -s</code> on another device on this subnet. Ubuntu measures both directions using TCP 5201.</p>
       <p id="lanStatus" role="status"></p>
-      <a id="lanLink" target="_blank" rel="noopener noreferrer" hidden>Open LAN speed test ↗</a>
-      <button id="closeLan" hidden>Close link</button>
       <div id="lanMetrics" hidden>
         <div><span>Download</span><strong id="lanDown"></strong> Mbps</div>
         <div><span>Upload</span><strong id="lanUp"></strong> Mbps</div>
         <div><span>Latency</span><strong id="lanLatency"></strong> ms</div>
-        <div><span>Jitter</span><strong id="lanJitter"></strong> ms</div>
+        <div><span>Ping loss</span><strong id="lanLoss"></strong> %</div>
       </div>
       <p class="speedNote" id="lanLast"></p>
     </section>
@@ -60,8 +61,9 @@
       <div class="bar"><h2>Internet quality</h2><strong class="recent" id="qualityState"></strong></div>
       <p id="qualityInfo" role="status">Loading monitor…</p>
       <form id="qualitySettings" class="bar">
-        <label>Ping target <select id="pingTarget"><option>1.1.1.1</option><option>8.8.8.8</option></select></label>
+        <label>Ping and DNS target <select id="pingTarget"><option>1.1.1.1</option><option>8.8.8.8</option></select></label>
         <label>Check every <select id="pingInterval"><option value="1">1 minute</option><option value="5" selected>5 minutes</option><option value="15">15 minutes</option></select></label>
+        <button type="button" id="qualityNow" disabled>Test now</button>
         <button class="primary" id="qualitySave" disabled>Enable monitoring</button>
         <button type="button" id="qualityStop" hidden>Pause</button>
       </form>
@@ -69,6 +71,8 @@
         <div id="qualityStats"></div>
         <div class="bar"><strong>Median latency</strong><span id="latencyScale"></span></div>
         <canvas id="latencyChart" aria-label="Median latency over the last 24 hours"></canvas>
+        <div class="bar"><strong>DNS response time</strong><span id="dnsScale"></span></div>
+        <canvas id="dnsChart" aria-label="Median DNS query time over the last 24 hours"></canvas>
         <div class="bar"><strong>Packet loss</strong><span>0–100%</span></div>
         <canvas id="lossChart" aria-label="Packet loss over the last 24 hours"></canvas>
         <div class="bar"><span>24 hours ago</span><span>Now</span></div>

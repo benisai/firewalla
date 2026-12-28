@@ -50,4 +50,3 @@ pre:empty{display:none}
 :is(#speedMetrics,#lanMetrics) span{display:block;font-weight:600}
 :is(#speedMetrics,#lanMetrics) strong{color:#086455;font-size:25px;font-variant-numeric:tabular-nums}
 #speedHistory summary{font-size:16px}
-#lanLink{display:inline-block;margin:0 0 14px;font-weight:600;color:#086455}

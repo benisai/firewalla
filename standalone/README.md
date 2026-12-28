@@ -143,12 +143,14 @@ See the [monitoring change note](../CHG-NOTES/2026-12-28-phase-4D-quality.md).
 
 See the [speed test change note](../CHG-NOTES/2026-12-28-phase-4E-speed.md).
 
-## Phase 4F — LAN speed tests
+## Phase 4F — Ubuntu-run network tests
 
-- [x] Package the original Firewalla HTML5 speed-test client, worker and transfer routes.
-- [x] Add temporary private test links, cancellation and the latest local result to the dashboard.
-- [x] Limit the listener to an assigned private LAN address or a single unassigned private NIC.
-- [x] Verify the rebuilt installer and 45 tests, including real local transfers in Chrome.
-- [ ] Test direct laptop and phone access to TCP 8839 on Ubuntu and confirm the port closes.
+- [x] Run Internet speed, LAN speed, ping and DNS from the Ubuntu workers. Use the dashboard only for controls and results.
+- [x] Share Firewalla's dig arguments and timing parser. Add DNS response time, failures and a combined **Test now** action.
+- [x] Install bind9-dnsutils and iperf3. Remove browser transfers and the temporary port 8839 listener.
+- [x] Verify 45 packaged tests, including simulated Ubuntu probe responses and dashboard controls.
+- [ ] Confirm live ping and DNS from Ubuntu and run both LAN directions against an iperf3 peer.
 
-See the [LAN test change note](../CHG-NOTES/2026-12-28-phase-4F-lan.md).
+For LAN tests, start `iperf3 -s` on another trusted device on the connected private subnet. Enter that device's IPv4 address in **LAN speed** and click **Run LAN test**. The VM initiates the connections to TCP 5201. No LAN peer is needed for Internet speed, ping or DNS.
+
+See the [Ubuntu tests change note](../CHG-NOTES/2026-12-28-ubuntu-network-tests.md).

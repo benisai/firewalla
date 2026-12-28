@@ -31,4 +31,13 @@ function getMeanMdev(flist) {
     return [ mean, mdev ];
   }
 
-module.exports = {replies,getMeanMdev};
+function dnsArgs(target,name,timeout,bindIP) {
+  return [`@${target}`, ...(bindIP ? ['-b',bindIP] : []), '+tries=1', `+timeout=${timeout}`, name];
+}
+
+function dnsTime(stdout) {
+  const m = (stdout || '').match(/Query time: (\d+)/);
+  return m ? Number(m[1]) : null;
+}
+
+module.exports = {replies,getMeanMdev,dnsArgs,dnsTime};

@@ -88,12 +88,8 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load, histo
     catch { res.sendStatus(503); }
   });
   app.post('/v1/lan-test',async (req,res)=>{
-    if (req.body?.cancel === true) {
-      try { await store.lan.cancel(); return res.sendStatus(204); }
-      catch { return res.sendStatus(503); }
-    }
     if (req.body?.run !== true) return res.sendStatus(400);
-    try { res.sendStatus(await store.lan.queue()); }
+    try { res.sendStatus(await store.lan.queue(req.body.peer)); }
     catch { res.sendStatus(503); }
   });
   app.get('/v1/speed',async (req,res)=>{
@@ -107,6 +103,10 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load, histo
   });
   app.get('/v1/quality',async (req,res)=>{
     try { res.json(await store.quality.read()); }
+    catch { res.sendStatus(503); }
+  });
+  app.post('/v1/quality/run',async (req,res)=>{
+    try { res.sendStatus(await store.quality.queue(req.body?.target)); }
     catch { res.sendStatus(503); }
   });
   app.post('/v1/quality',async (req,res)=>{

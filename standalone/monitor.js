@@ -2,7 +2,7 @@
 
 const {promisify} = require('node:util');
 const exec = promisify(require('node:child_process').execFile);
-const {replies,getMeanMdev} = require('../sensor/pingStats');
+const {replies,getMeanMdev,dnsArgs,dnsTime} = require('../sensor/pingStats');
 const prefix = 'firewalla:standalone:quality:';
 const targets = ['1.1.1.1','8.8.8.8'];
 const defaults = {enabled:false,target:targets[0],minutes:5};
@@ -26,9 +26,8 @@ function stats(stdout) {
     mean:n ? +mean.toFixed(1) : null,variation:n ? +mdev.toFixed(1) : null};
 }
 
-async function probe(target) {
-  if (!targets.includes(target)) throw Error('Unknown target');
-  const args = ['-4','-n','-i','0.5','-c',String(count),'-W','1','--',target];
+async function ping(target,bindIP) {
+  const args = ['-4','-n',...(bindIP ? ['-I',bindIP] : []),'-i','0.5','-c',String(count),'-W','1','--',target];
   try {
     const {stdout} = await exec('/usr/bin/ping',args,{timeout:12000,env:{LC_ALL:'C'}});
     return stats(stdout);
@@ -38,7 +37,32 @@ async function probe(target) {
   }
 }
 
-// The API only stores preferences. A separate restricted worker sends pings.
+async function dns(target,run=exec) {
+  if (!targets.includes(target)) throw Error('Unknown resolver');
+  const times = [];
+  for (let i=0;i<5;i++) {
+    try {
+      const {stdout} = await run('/usr/bin/dig',['-r',...dnsArgs(target,'github.com',1),'A'],
+        {timeout:2500,env:{LC_ALL:'C'}});
+      const ms = dnsTime(stdout);
+      if (ms!==null && /status: NOERROR,/.test(stdout) && /ANSWER: [1-9]/.test(stdout)) times.push(ms);
+    } catch (err) {
+      if (err.code==='ENOENT' || err.code==='EACCES') throw err;
+    }
+  }
+  times.sort((a,b)=>a-b);
+  const n = times.length;
+  return {dnsMs:n ? (times[Math.floor(n/2)]+times[Math.floor((n-1)/2)])/2 : null,dnsFailures:5-n};
+}
+
+async function probe(target) {
+  if (!targets.includes(target)) throw Error('Unknown target');
+  const [icmp,lookup] = await Promise.allSettled([ping(target),dns(target)]);
+  return {...(icmp.status==='fulfilled' ? icmp.value : {error:true}),
+    ...(lookup.status==='fulfilled' ? lookup.value : {dnsError:true})};
+}
+
+// Both manual and scheduled tests run in the Ubuntu worker.
 function quality(call,now=Date.now) {
   async function config() {
     const raw = await call('get',prefix+'config');
@@ -46,12 +70,22 @@ function quality(call,now=Date.now) {
   }
   async function read() {
     const cfg = await config();
-    const [heartbeat,rows] = await Promise.all([call('get',prefix+'alive'),
+    const [heartbeat,manual,rows] = await Promise.all([call('get',prefix+'alive'),
+      call('get',prefix+'manual'),
       call('zrangebyscore',prefix+cfg.target,now()-day,'+inf')]);
-    return {now:now(),config:cfg,online:!!heartbeat,samples:rows.map(r=>JSON.parse(r))};
+    return {now:now(),config:cfg,pending:!!manual,online:!!heartbeat,samples:rows.map(r=>JSON.parse(r))};
   }
   async function update(input) {
     await call('set',prefix+'config',JSON.stringify(settings(input)));
+  }
+  async function queue(target) {
+    if (!targets.includes(target)) return 400;
+    const cfg = await config();
+    if (cfg.enabled && cfg.target!==target) return 409;
+    if (!await call('get',prefix+'alive')) return 503;
+    if (!await call('set',prefix+'manual',target,'EX',45,'NX')) return 409;
+    if (!cfg.enabled && cfg.target!==target) await update({...cfg,target});
+    return 202;
   }
   let lastKey, due = 0;
   async function tick(run=probe) {
@@ -59,21 +93,24 @@ function quality(call,now=Date.now) {
     await call('setex',prefix+'alive',45,String(now()));
     const key = JSON.stringify(cfg);
     if (lastKey !== key) { due = 0; lastKey = key; }
-    if (!cfg.enabled || now()<due) return;
+    const manual = await call('get',prefix+'manual');
+    if (!manual && (!cfg.enabled || now()<due)) return;
+    const target = targets.includes(manual) ? manual : cfg.target;
     const at = now();
-    due = at + cfg.minutes*60000;
+    if (cfg.enabled && at>=due) due = at + cfg.minutes*60000;
     let sample;
-    try { sample = {at,...await run(cfg.target)}; }
+    try { sample = {at,...await run(target)}; }
     catch (err) {
       console.error('Quality probe:',err.message);
       sample = {at,error:true};
     }
-    const history = prefix+cfg.target;
+    const history = prefix+target;
     await call('zadd',history,at,JSON.stringify(sample));
     await call('zremrangebyscore',history,'-inf',at-day);
     await call('expire',history,86400);
+    if (manual) await call('del',prefix+'manual');
   }
-  return {read,update,tick};
+  return {read,update,tick,queue};
 }
 
 function start() {
@@ -88,5 +125,5 @@ function start() {
   }
   client.once('ready',loop);
 }
-module.exports = {quality,stats,settings};
+module.exports = {quality,stats,settings,ping,dns};
 if (require.main === module && process.env.FIREWALLA_STANDALONE === '1') start();

@@ -18,6 +18,7 @@ test('worker sends nothing until enabled, schedules tests and filters expired sa
     switch (cmd) {
       case 'get': return keys.get(key);
       case 'set': return keys.set(key,args[0]);
+      case 'del': return keys.delete(key);
       case 'setex': return keys.set(key,args[1]);
       case 'zadd': return samples.push(args);
       case 'expire': return assert.equal(args[0],86400);
@@ -43,6 +44,12 @@ test('worker sends nothing until enabled, schedules tests and filters expired sa
   await monitor.tick(run);
   assert.equal(probes,2);
   assert.deepEqual((await monitor.read()).samples,[]);
+  assert.equal(await monitor.queue('localhost'),400);
+  assert.equal(await monitor.queue('1.1.1.1'),202);
+  await monitor.tick(run);
+  assert.equal(probes,3);
+  assert.equal((await monitor.read()).pending,false);
+  assert.equal((await monitor.read()).config.enabled,false);
 });
 
 for (const [role,prefix] of [['monitor','quality'],['speed','speed']])
@@ -86,4 +93,19 @@ test('packaged '+role+' worker starts idle and writes its heartbeat to local Red
   const [args] = await once(server,'write');
   assert.equal(args[1],'firewalla:standalone:'+prefix+':alive');
   assert.ok(Number(args[3])>0);
+});
+
+test('DNS uses dig on Ubuntu and counts timeouts and negative answers separately from ping',async()=>{
+  const {dns} = require(process.cwd()+'/standalone/monitor');
+  const replies = ['NOERROR, 12','NOERROR, 0','NOERROR, 4','NXDOMAIN, 2',null];
+  const run = async (file,args)=>{
+    assert.equal(file,'/usr/bin/dig');
+    assert.deepEqual(args,['-r','@1.1.1.1','+tries=1','+timeout=1','github.com','A']);
+    const item = replies.shift();
+    if (!item) throw Error('timeout');
+    const [code,time] = item.split(' ');
+    return {stdout:'status: '+code+' ANSWER: 1\n;; Query time: '+time+' msec'};
+  };
+  assert.deepEqual(await dns('1.1.1.1',run),{dnsMs:4,dnsFailures:2});
+  await assert.rejects(dns('localhost',run),/Unknown resolver/);
 });

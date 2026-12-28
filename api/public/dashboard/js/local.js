@@ -226,11 +226,12 @@ function clearQuality() {
   qualitySeq++;
   qualityDirty = false;
   el('qualitySettings').reset();
+  el('qualityNow').disabled = true;
   el('qualitySave').disabled = true;
   el('qualityHistory').hidden = el('qualityStop').hidden = true;
-  for (const id of ['qualityState','qualityInfo','qualityEvents','qualityStats','eventSummary','latencyScale'])
+  for (const id of ['qualityState','qualityInfo','qualityEvents','qualityStats','eventSummary','latencyScale','dnsScale'])
     el(id).replaceChildren();
-  for (const id of ['lossChart','latencyChart']) el(id).width = 1;
+  for (const id of ['lossChart','latencyChart','dnsChart']) el(id).width = 1;
 }
 function plot(id,samples,field,top,color,now) {
   const canvas = el(id);
@@ -266,13 +267,14 @@ async function refreshQuality() {
     el('pingTarget').value = config.target;
     el('pingInterval').value = config.minutes;
   }
+  el('qualityNow').disabled = !online || info.pending;
   el('qualitySave').disabled = false;
   el('qualitySave').textContent = config.enabled ? 'Save settings' : 'Enable monitoring';
   el('qualityStop').hidden = !config.enabled;
   el('qualityState').textContent = !online ? 'Worker unavailable' : config.enabled ? 'Monitoring' : 'Paused';
-  el('qualityInfo').textContent = config.enabled ?
-    '10 pings to '+config.target+' every '+config.minutes+' min. Missing replies alone do not prove an outage.' :
-    'Enable to send 10 pings per check over the default route. Results stay local for 24 hours.';
+  el('qualityInfo').textContent = info.pending ? 'Ubuntu is testing ping and DNS…' :
+    'Ubuntu sends 10 pings and 5 DNS queries for github.com per check.'+
+    (config.enabled ? ' Every '+config.minutes+' min via '+config.target+'.' : ' Test now runs once.');
   el('qualityHistory').hidden = !samples.length;
   if (!samples.length) return;
   const last = samples.at(-1);
@@ -281,6 +283,12 @@ async function refreshQuality() {
     'Probe failed. Check the monitor service log.' :
     (last.latency === null ? 'No replies' : last.latency+' ms median · '+last.variation+' ms deviation')+
     ' · '+last.loss+'% loss');
+  if (last.dnsError) el('qualityStats').textContent += ' · DNS probe unavailable';
+  if (last.dnsFailures !== undefined) el('qualityStats').textContent += ' · DNS '+
+    (last.dnsMs === null ? 'failed' : last.dnsMs+' ms')+' ('+(5-last.dnsFailures)+'/5 replies)';
+  const dnsTop = Math.max(10,Math.ceil(Math.max(...samples.map(s=>s.dnsMs || 0))/10)*10);
+  el('dnsScale').textContent = '0–'+dnsTop+' ms';
+  plot('dnsChart',samples,'dnsMs',dnsTop,'#3863a2',info.now);
   const top = Math.max(10,Math.ceil(Math.max(...samples.map(s=>s.latency || 0))/10)*10);
   el('latencyScale').textContent = '0–'+top+' ms';
   plot('latencyChart',samples,'latency',top,'#087868',info.now);
@@ -289,7 +297,9 @@ async function refreshQuality() {
   events.replaceChildren();
   for (const s of [...samples].reverse()) {
     const issues = [];
-    if (s.error) issues.push('Probe failed');
+    if (s.error) issues.push('Ping probe failed');
+    if (s.dnsError) issues.push('DNS probe unavailable');
+    if (s.dnsFailures) issues.push(s.dnsFailures+'/5 DNS queries failed');
     if (s.loss > 0) issues.push(s.loss+'% loss');
     if (s.latency >= 100) issues.push('High latency ('+s.latency+' ms)');
     if (!issues.length) continue;
@@ -299,6 +309,19 @@ async function refreshQuality() {
   }
   el('eventSummary').textContent = 'Quality events ('+events.children.length+')';
 }
+el('qualityNow').onclick = async ()=>{
+  const seq = ++qualitySeq;
+  el('qualityNow').disabled = true;
+  const res = await api('/v1/quality/run',{target:el('pingTarget').value}).catch(()=>null);
+  if (seq!==qualitySeq || el('dashboard').hidden) return;
+  if (res?.status===401) return session(false);
+  if (!res?.ok) {
+    el('qualityInfo').textContent = res?.status===409 ? 'Wait for the current test or save the new target first.' : 'Monitor unavailable.';
+    el('qualityNow').disabled = false;
+    return;
+  }
+  refreshQuality();
+};
 el('qualitySettings').onchange = ()=>{ qualityDirty = true; };
 async function setQuality(enabled) {
   const seq = ++qualitySeq;
@@ -386,9 +409,9 @@ let lanSeq = 0, lanTimer;
 function clearLan() {
   lanSeq++;
   clearTimeout(lanTimer);
-  el('closeLan').hidden = el('lanMetrics').hidden = el('lanLink').hidden = el('runLan').disabled = true;
-  el('lanLink').removeAttribute('href');
-  for (const id of ['lanStatus','lanLast','lanDown','lanUp','lanLatency','lanJitter']) el(id).replaceChildren();
+  el('lanMetrics').hidden = el('runLan').disabled = true;
+  el('lanPeer').value = '';
+  for (const id of ['lanStatus','lanLast','lanDown','lanUp','lanLatency','lanLoss']) el(id).replaceChildren();
 }
 async function refreshLan(create=false) {
   const seq = ++lanSeq;
@@ -396,11 +419,13 @@ async function refreshLan(create=false) {
   const status = el('lanStatus');
   if (create) {
     el('runLan').disabled = true;
-    const response = await api('/v1/lan-test',{run:true}).catch(()=>null);
+    const response = await api('/v1/lan-test',{run:true,peer:el('lanPeer').value.trim()}).catch(()=>null);
     if (seq!==lanSeq) return;
     if (response?.status===401) return session(false);
-    if (!response?.ok && response?.status!==409) {
-      status.textContent = 'Could not start the LAN test. Check the speed worker.';
+    if (!response?.ok) {
+      el('runLan').disabled = false;
+      status.textContent = response?.status===400 ? 'Enter another private IPv4 address on this subnet.' :
+        response?.status===409 ? 'Another test is running.' : 'Check the speed worker.';
       return;
     }
   }
@@ -413,35 +438,19 @@ async function refreshLan(create=false) {
     status.textContent = 'LAN test unavailable.';
     return;
   }
-  const {nic,url,pending,last,error} = info;
+  const {nic,pending,last,error} = info;
   el('runLan').disabled = pending || !nic;
-  el('closeLan').hidden = !pending;
-  el('lanLink').hidden = !url;
-  if (url) el('lanLink').href = url;
-  else el('lanLink').removeAttribute('href');
-  status.textContent = error || (url ? 'Open the link on the device you want to test. Keep it private.' :
-    pending ? 'Preparing test link…' : !nic ? 'Requires a private LAN or a single private unassigned interface.' :
-    create ? 'Another speed test may be active.' : 'Ready on '+nic.name+' · '+nic.ip);
+  el('lanPeer').disabled = pending || !nic;
+  status.textContent = error || (pending ? 'Ubuntu is testing the LAN…' : !nic ?
+    'Requires a private LAN or a single private unassigned interface.' : 'Ready on '+nic.name+' · '+nic.cidr);
   el('lanMetrics').hidden = !last;
-  el('lanLast').textContent = last ? 'Last browser test on '+last.name+' · '+new Date(last.at).toLocaleString() : '';
+  el('lanLast').textContent = last ? 'Ubuntu to '+last.peer+' · '+new Date(last.at).toLocaleString() : '';
   if (last) {
     el('lanDown').textContent = last.download;
     el('lanUp').textContent = last.upload;
-    el('lanLatency').textContent = last.latency;
-    el('lanJitter').textContent = last.jitter;
+    el('lanLatency').textContent = last.latency ?? '—';
+    el('lanLoss').textContent = last.loss ?? '—';
   }
   if (pending) lanTimer = setTimeout(()=>refreshLan(),1500);
 }
 el('runLan').onclick = ()=>refreshLan(true);
-el('closeLan').onclick = async ()=>{
-  const seq = ++lanSeq;
-  clearTimeout(lanTimer);
-  const res = await api('/v1/lan-test',{cancel:true}).catch(()=>null);
-  if (seq!==lanSeq) return;
-  if (res?.status===401) return session(false);
-  if (!res?.ok) {
-    el('lanStatus').textContent = 'Unable to close the link. It will expire automatically.';
-    return;
-  }
-  refreshLan();
-};

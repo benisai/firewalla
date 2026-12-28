@@ -26,8 +26,8 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in standalone/lan.js api/routes/ss.js api/public/ss/{lan.html,lan.js,lan.css,speedtest.js,speedtest_worker.js}; do
-    [[ -s "$dest/$f" ]] || die "Missing LAN test file $f"
+  for f in standalone/lan.js standalone/monitor.js sensor/pingStats.js; do
+    [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
     [[ -s "$dest/standalone/zeek/$f" ]] || die "Missing Zeek component $f"
@@ -111,8 +111,12 @@ for package in redis-server redis-tools; do
   LC_ALL=C apt-cache policy "$package" | awk '/Candidate:/ && $2 != "(none)" {found=1} END {exit !found}' ||
     die "No installation candidate for $package. Check connectivity and enable Ubuntu Universe, then retry."
 done
+# Keep the firewall a client. Preserve any existing iperf3 installation.
+if ! dpkg-query -W -f='${Status}' iperf3 2>/dev/null | grep -qx 'install ok installed'; then
+  echo 'iperf3 iperf3/start_daemon boolean false' | debconf-set-selections
+fi
 apt-get install -y --no-install-recommends ca-certificates curl git openssl xz-utils \
-  redis-server redis-tools iputils-ping iproute2 iptables dnsmasq-base netplan.io procps
+  redis-server redis-tools iputils-ping bind9-dnsutils iperf3 iproute2 iptables dnsmasq-base netplan.io procps
 sources "$work/app"
 new=$work/app
 source "$new/standalone/zeek/setup.sh"

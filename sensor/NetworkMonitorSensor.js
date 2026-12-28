@@ -418,12 +418,10 @@ class NetworkMonitorSensor extends Sensor {
         }
       }
       for (let i=0;i<cfg.sampleCount;i++) {
-        const args = [`@${target}`, ...(bindIP ? ["-b", bindIP] : []), "+tries=1", `+timeout=${cfg.sampleTick}`, cfg.lookupName];
+        const args = pingStats.dnsArgs(target,cfg.lookupName,cfg.sampleTick,bindIP);
         const result = await this.runProbe("dig", args);
-        const m = (result && result.stdout || "").match(/Query time: (\d+)/);
-        if (m) {
-          data.push(parseInt(m[1]));
-        }
+        const ms = pingStats.dnsTime(result && result.stdout);
+        if (ms !== null) data.push(ms);
       }
       return { "status": "OK", "data": await this.recordSampleDataInRedis(MONITOR_DNS, target, timeSlot, data, cfg, opts)};
     } catch (err) {

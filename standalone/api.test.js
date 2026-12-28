@@ -22,14 +22,14 @@ async function fixture(t) {
   let config = {enabled:false,target:'1.1.1.1',minutes:5};
   const results = [];
   const app = createApp({digest,now:()=>now,readFlows:async()=>batch,store:{
-    lan:{read:async()=>({nic:{name:'lan0',ip:'10.0.0.1'},last:{name:'lan0',at:now,download:420,upload:275,latency:2,jitter:1}}),
-      cancel:async()=>{},queue:async()=>202},
+    lan:{read:async()=>({nic:{name:'lan0',ip:'10.0.0.1',cidr:'10.0.0.1/24'},last:{peer:'10.0.0.8',name:'lan0',at:now,download:420,upload:275,latency:2,loss:0}}),
+      queue:async peer=>peer==='10.0.0.8' ? 202 : 400},
     speed:{read:async()=>({online:true,results}),queue:async()=>{
       results.push({timestamp:now/1000,success:true,result:{download:312.5,upload:41,latency:10}});
       return 202;
     }},
-    quality:{read:async()=>({now,config,online:true,samples:config.enabled ?
-      [{at:now,latency:112,variation:4,loss:10}] : []}),update:async value=>{config=value;}},
+    quality:{queue:async target=>target==='1.1.1.1' ? 202 : 400,read:async()=>({now,config,online:true,samples:config.enabled ?
+      [{at:now,latency:112,variation:4,loss:10,dnsMs:13,dnsFailures:0}] : []}),update:async value=>{config=value;}},
     snapshot:async()=>JSON.stringify(snapshot), names:async()=>names,
     rename:async(mac,name)=>{names[mac]=name;}
   }});
@@ -130,9 +130,11 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#speedMetrics:not([hidden])');
   assert.equal(await page.locator('#speedDown').textContent(),'312.5');
   assert.match(await page.locator('#speedRows').textContent(),/312.5/);
+  await page.click('#qualityNow');
+  await page.waitForSelector('#qualityNow:enabled');
   await page.click('#qualitySave');
   await page.waitForSelector('#qualityHistory:not([hidden])');
-  assert.match(await page.locator('#qualityStats').textContent(),/112 ms median/);
+  assert.match(await page.locator('#qualityStats').textContent(),/112 ms median.*DNS 13 ms/);
   assert.match(await page.locator('#eventSummary').textContent(),/events .1./);
   await page.click('#qualityStop');
   await page.waitForSelector('#qualityState:text("Paused")');
@@ -224,11 +226,12 @@ test('speed tests require login and an explicit request',async t=>{
   assert.equal((await (await request('/v1/speed')).json()).results.length,1);
 });
 
-test('LAN test links require an authenticated explicit request',async t=>{
+test('only signed-in users can request Ubuntu LAN or ping and DNS tests',async t=>{
   const {login,request} = await fixture(t);
   assert.equal((await request('/v1/lan-test',{run:true})).status,401);
+  assert.equal((await request('/v1/quality/run',{target:'1.1.1.1'})).status,401);
   await login();
-  assert.equal((await request('/v1/lan-test',{})).status,400);
-  assert.equal((await request('/v1/lan-test',{run:true})).status,202);
-  assert.equal((await request('/v1/lan-test',{cancel:true})).status,204);
+  assert.equal((await request('/v1/lan-test',{run:true})).status,400);
+  assert.equal((await request('/v1/lan-test',{run:true,peer:'10.0.0.8'})).status,202);
+  assert.equal((await request('/v1/quality/run',{target:'1.1.1.1'})).status,202);
 });
