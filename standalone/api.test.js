@@ -41,7 +41,7 @@ async function fixture(t) {
     assert.match(value,/HttpOnly; SameSite=Strict/);
     cookie = value.split(';')[0];
   }
-  return {url, key, login, request, batch, snapshot, advance:ms=>{now+=ms;}};
+  return {url, key, login, request, batch, snapshot, collect:app.locals.collectFlows, advance:ms=>{now+=ms;}};
 }
 
 test('public assets are local, data requires login, cross-origin writes denied', async t => {
@@ -62,7 +62,7 @@ test('public assets are local, data requires login, cross-origin writes denied',
   assert.ok(!Object.keys(require.cache).some(p=>/\/(encipher\/|lib\/Bone\.js|CloudWrapper\.js)/.test(p)));
 });
 
-test('flows require a current snapshot and matching capture interface',async t=>{
+test('previous flows survive stale capture and only new LAN records require matching interfaces',async t=>{
   const {login,request,batch,snapshot} = await fixture(t);
   await login();
   const url = '/v1/flows/'+encodeURIComponent(mac);
@@ -70,9 +70,13 @@ test('flows require a current snapshot and matching capture interface',async t=>
   assert.deepEqual((await (await request('/v1/flows/self')).json()).flows,[]);
   assert.equal((await request('/v1/flows/unknown')).status,404);
   batch.checkedAt -= 60000;
-  assert.equal((await request(url)).status,503);
+  assert.equal((await (await request(url)).json()).live,false);
+  assert.equal((await request('/v1/flows/self')).status,503);
   snapshot.interfaces[0].type = 'wan';
-  assert.equal((await request(url)).status,409);
+  batch.checkedAt = snapshot.observedAt+1;
+  snapshot.devices[0].mac = '02:00:00:00:00:09';
+  assert.equal((await request('/v1/flows/'+snapshot.devices[0].mac)).status,409);
+  assert.equal((await (await request(url)).json()).flows.length,1);
 });
 
 test('local aliases, preview, stale data and idle expiry', async t => {
@@ -101,7 +105,7 @@ test('login throttling expires after a minute', async t => {
 });
 
 if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe device labels, draft and logout', async t => {
-  const {url,key} = await fixture(t);
+  const {url,key,batch} = await fixture(t);
   const browser = await require('playwright').chromium.launch({channel:'chrome',headless:true});
   t.after(()=>browser.close());
   const page = await browser.newPage({viewport:{width:390,height:844}});
@@ -116,6 +120,13 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#flows tr');
   assert.match(await page.locator('#flows').textContent(),/flow.test/);
   assert.match(await page.locator('#flowSummary').textContent(),/48 B sent · 1.0 KiB received/);
+  batch.checkedAt++;
+  batch.rows = Array.from({length:101},(_,i)=>({...batch.rows[0],uid:'U'+i,ts:batch.checkedAt/1000-i}));
+  await page.click('#refresh');
+  await page.click('#older');
+  await page.waitForSelector('#pageNumber:text("Page 2")');
+  await page.click('#newer');
+  await page.waitForSelector('#pageNumber:text("Page 1")');
   await page.getByText('Draft block').click();
   await page.click('#preview');
   await page.waitForSelector('#download:enabled');
@@ -130,19 +141,40 @@ test('standalone FireApi launcher uses the generated administrator credential', 
   const {spawn,execFileSync} = require('node:child_process');
   const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'firewalla-login-'));
   const file = dir + '/admin.sha256';
-  t.after(()=>{fs.rmSync(file,{force:true});fs.rmdirSync(dir);});
+  t.after(()=>{fs.rmSync(dir,{recursive:true,force:true});});
   const key = execFileSync(process.execPath,['standalone/admin.js',file],{encoding:'utf8'}).trim().split('\n').at(-1);
   assert.equal(fs.statSync(file).mode & 0o777,0o600);
   const child = spawn('bash',['standalone/start.sh','api'],{
-    env:{...process.env,CREDENTIALS_DIRECTORY:dir,FIREWALLA_API_PORT:'0',FIREWALLA_REDIS_PORT:'1'},
+    env:{...process.env,CREDENTIALS_DIRECTORY:dir,STATE_DIRECTORY:dir,FIREWALLA_API_PORT:'0',FIREWALLA_REDIS_PORT:'1'},
     stdio:['ignore','pipe','pipe']
   });
   t.after(()=>child.kill());
   const [line] = await once(child.stdout,'data');
+  assert.ok(fs.statSync(dir+'/flows.sqlite').size > 0);
   const base = String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
   const login = await fetch(base+'/v1/session',{method:'POST',body:JSON.stringify({key}),
     headers:{'Content-Type':'application/json','X-Firewalla':'1',Origin:base}});
   assert.equal(login.status,204);
   const res = await fetch(base+'/dashboard/json/stats.json',{headers:{cookie:login.headers.get('set-cookie').split(';')[0]}});
   assert.equal(res.status,503);
+});
+
+test('background capture stores SSH and HTTPS for an unassigned VM regardless of link MAC',async t=>{
+  const {login,request,batch,snapshot,collect} = await fixture(t);
+  const ip = '192.0.2.27';
+  Object.assign(snapshot.interfaces[0],{ip_address:ip,type:'unassigned',mac_address:'00:00:00:00:00:00'});
+  const base = {ts:batch.checkedAt/1000-10,sp:[54394],pr:'tcp',du:1};
+  batch.rows = [
+    {...base,uid:'ssh',sh:'198.51.100.12',dh:ip,dp:22,ob:496,rb:4788,dmac:'02:00:00:00:00:08'},
+    {...base,uid:'tls',sh:ip,dh:'203.0.113.34',dp:443,ob:1930,rb:209090,smac:'02:00:00:00:00:08',host:'ubuntu.com'},
+    {...base,uid:'mdns',sh:'192.0.2.254',dh:'224.0.0.251',dp:5353,ob:8672,rb:0}
+  ];
+  await collect();
+  snapshot.zeek = null;
+  await login();
+  const result = await (await request('/v1/flows/self/0')).json();
+  assert.equal(result.live,false);
+  assert.equal(result.flows.length,2);
+  assert.equal(result.flows.find(f=>f.host==='ubuntu.com').download,209090);
+  assert.equal(result.flows.find(f=>f.devicePort===22).upload,4788);
 });

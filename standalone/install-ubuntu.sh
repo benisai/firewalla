@@ -26,7 +26,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in setup.sh capture.js flows.js probe.js local.zeek firewalla-zeek.service; do
+  for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
     [[ -s "$dest/standalone/zeek/$f" ]] || die "Missing Zeek component $f"
   done
   pin=$(cat "$dest/scripts/NODE_MODULES_REVISION.gold")

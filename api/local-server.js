@@ -4,6 +4,7 @@ const express = require('express');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {once} = require('node:events');
+const {networkInterfaces} = require('node:os');
 const {promisify} = require('node:util');
 const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
 const {getPreferredName} = require('../util/hostNames');
@@ -17,7 +18,9 @@ const hour = 3600000;
 
 const flows = require('../standalone/zeek/flows');
 
-function createApp({digest, store, now = Date.now, readFlows = flows.load}) {
+const {openHistory} = require('../standalone/zeek/history');
+
+function createApp({digest, store, now = Date.now, readFlows = flows.load, history = openHistory(':memory:')}) {
   if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid administrator credential');
   const app = express();
   app.disable('x-powered-by');
@@ -91,31 +94,56 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load}) {
       const devices = data.devices.map(d => ({
         ...d, macAddr:d.mac, ip:d.ipv4, name:getPreferredName({...d,name:names?.[d.mac],dhcpName:d.bname}) || d.mac
       }));
-      res.locals.snapshot = {...data,devices};
+      const pastDevices = history.targets(now()).filter(mac=>!devices.some(d=>d.mac===mac));
+      res.locals.snapshot = {...data,devices,pastDevices};
       next();
     } catch {
       res.status(503).json({error:'Waiting for a recent FireMain snapshot'});
     }
   });
   app.use('/dashboard',dashboard);
-  app.get('/v1/flows/:target', async (req,res) => {
-    const {zeek,interfaces,devices} = res.locals.snapshot;
-    const target = req.params.target;
-    const device = devices.find(d=>d.mac === target.toUpperCase());
-    if (target !== 'self' && !device) return res.sendStatus(404);
+  // Poll even when nobody is signed in. The runtime snapshot disappears on restart.
+  let lastBatch = 0;
+  async function archive({zeek,interfaces,devices,observedAt}) {
     const intf = interfaces.find(i=>i.name === zeek?.interface);
-    if (!intf || zeek.state !== 'running' || zeek.flowError)
-      return res.status(503).json({error:'Waiting for active Zeek capture.'});
-    if (device && (intf.type !== 'lan' || device.intf !== intf.uuid))
-      return res.status(409).json({error:'Select the LAN interface for Zeek to see this device.'});
-    try {
-      const batch = await readFlows();
-      if (batch.interface !== intf.name || !Number.isFinite(batch.checkedAt) ||
-          Math.abs(now()-batch.checkedAt)>45000) throw Error('Stale flows');
-      res.json({checkedAt:batch.checkedAt,flows:flows.forDevice(batch,intf,device)});
-    } catch {
-      res.status(503).json({error:'Waiting for a fresh Zeek flow snapshot.'});
+    if (!intf || zeek?.state !== 'running' || zeek.flowError ||
+        !Number.isFinite(observedAt) || Math.abs(now()-observedAt)>45000) return null;
+    const batch = await readFlows();
+    if (batch.interface !== intf.name || !Number.isFinite(batch.checkedAt) ||
+        Math.abs(now()-batch.checkedAt)>45000) return null;
+    const addresses = new Set([intf.ip_address,...(intf.ip4_addresses||[]),...(intf.ip6_addresses||[])]);
+    // FireRouter's snapshot can lag behind an interface address change.
+    for (const entry of networkInterfaces()[intf.name] || []) addresses.add(entry.address);
+    addresses.delete(null);
+    addresses.delete(undefined);
+    if (batch.checkedAt > lastBatch) {
+      history.ingest(batch,{...intf,addresses},devices,now());
+      lastBatch = batch.checkedAt;
     }
+    return {intf,checkedAt:batch.checkedAt,addresses:[...addresses],records:batch.rows.length};
+  }
+  app.locals.collectFlows = async () => {
+    history.prune(now());
+    const raw = await store.snapshot();
+    if (raw) await archive(JSON.parse(raw));
+  };
+  app.get(['/v1/flows/:target','/v1/flows/:target/:page'], async (req,res) => {
+    const data = res.locals.snapshot;
+    const target = req.params.target === 'self' ? 'self' : req.params.target.toUpperCase();
+    const device = data.devices.find(d=>d.mac === target);
+    if (target !== 'self' && !device && !data.pastDevices.includes(target)) return res.sendStatus(404);
+    const index = Number(req.params.page ?? 0);
+    if (!Number.isInteger(index) || index<0 || index>=500) return res.sendStatus(400);
+    let live;
+    try { live = await archive(data); }
+    catch (err) { console.error('Flow history:',err.message); }
+    const page = history.page(target,index,now());
+    if (!page.flows.length && !index) {
+      if (!live) return res.status(503).json({error:'No stored flows yet. Waiting for fresh Zeek capture.'});
+      if (device && (live.intf.type !== 'lan' || device.intf !== live.intf.uuid))
+        return res.status(409).json({error:'Select the LAN interface for Zeek to see this device.'});
+    }
+    res.json({...page,checkedAt:live?.checkedAt,live:!!live,addresses:live?.addresses,records:live?.records});
   });
   app.get('/v1/host/all', (req,res) => res.json({hosts:res.locals.snapshot.devices}));
   app.get('/v1/system/status', (req,res) => {
@@ -146,13 +174,18 @@ async function start() {
   client.on('error',err=>console.error('Local Redis:',err.message));
   const call = (name,...args) => promisify(client[name].bind(client))(...args);
   const names = 'firewalla:standalone:names';
-  const app = createApp({digest,store:{
+  const history = openHistory(process.env.STATE_DIRECTORY ? join(process.env.STATE_DIRECTORY,'flows.sqlite') : ':memory:');
+  const app = createApp({digest,history,store:{
     snapshot:()=>call('get','firewalla:standalone:network'),
     names:()=>call('hgetall',names),
     rename:(mac,name)=>name ? call('hset',names,mac,name) : call('hdel',names,mac)
   }});
   const server = app.listen(Number(process.env.FIREWALLA_API_PORT || 8838),'127.0.0.1');
   await once(server,'listening');
+  const collect = () => app.locals.collectFlows().catch(err=>console.error('Flow archive:',err.message));
+  const timer = setInterval(collect,15000);
+  server.once('close',()=>{clearInterval(timer);history.close();});
+  collect();
   console.log('FireApi http://127.0.0.1:' + server.address().port + '/dashboard/');
   return server;
 }

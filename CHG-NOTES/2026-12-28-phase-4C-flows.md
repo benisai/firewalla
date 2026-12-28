@@ -23,3 +23,13 @@ Installer integrity and 30 automated tests passed on macOS, including sample Zee
 The VM installed Zeek 8.0.11 and started the dashboard, then the offline test failed opening `dns.log`. Replaying the same packets with Zeek 9.0.2 on macOS reproduced the failure. Zeek renamed the file during rotation. The probe now disables rotation only for that replay. Live logs still rotate every 15 minutes.
 
 The installer uses ustar to omit macOS extended attributes. Verified the rebuilt archive, all 30 standard tests and the additional real Zeek replay test. Rerun the updated installer with `--zeek auto` to validate startup on Ubuntu.
+
+## Follow-up — Persistent history and single-NIC display
+
+Ubuntu confirmed live capture and populated `flows.json`, but **This firewall** showed no matches. The old filter required both the interface IP and a matching link-layer MAC when available. The VM's exact interface metadata was unavailable. FireApi now checks assigned IPs from FireRouter and the local OS. LAN clients still require the matching interface, IPv4 and MAC. An empty view gives the captured record count and addresses being checked.
+
+FireApi polls every 15 seconds without requiring a dashboard session. The systemd installer gives it a private state directory for `/var/lib/firewalla-flows/flows.sqlite`. Node's built-in SQLite keeps the latest 24 hours or 50,000 attributed rows across targets, whichever is smaller. Redis continues to hold current device and interface state. The temporary Zeek snapshot still resets at capture restart. Older rotated logs are not imported.
+
+The dashboard shows 100 rows per page with Newer and Older controls. Totals cover the current page. Saved records remain viewable when capture stops or a client leaves. The API still requires a current FireMain snapshot and login.
+
+The packaged tests cover sign-in, background ingestion, SSH and HTTPS direction, stale capture, retention, reopening the database and browser paging. On Ubuntu, generate HTTPS traffic after upgrading, then check **Recent flows → This firewall** and verify the same completed flows remain after restarting FireApi.

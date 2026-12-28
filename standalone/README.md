@@ -114,7 +114,10 @@ See the [Phase 4B change note](../CHG-NOTES/2026-12-28-phase-4B-zeek.md) for ins
 - [x] Protect the flow snapshot and authenticated API. Add device selection and traffic totals.
 - [x] Extend the installer, startup replay and automated tests. All 30 tests passed on macOS.
 - [x] Reproduce offline DNS log rotation and verify the fix with a real Zeek 9.0.2 replay on macOS.
-- [ ] On Ubuntu, verify Zeek replay, group permissions and live single-NIC traffic.
+- [x] Confirm Ubuntu Zeek startup, heartbeat, live logs and runtime flow snapshot on one NIC.
+- [x] Store up to 50,000 device and firewall records locally for 24 hours, including across restarts.
+- [x] Test firewall IP matching, LAN MAC checks, history expiry, reopening SQLite and mobile pagination (32 tests).
+- [ ] Confirm the upgraded VM shows traffic under This firewall and retains history after restart.
 - [ ] With an active LAN, verify two clients, direction, long connections and rotation under load.
 
 See the [Phase 4C change note](../CHG-NOTES/2026-12-28-phase-4C-flows.md) for limits and VM checks.

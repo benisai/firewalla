@@ -12,7 +12,7 @@ mkdir -p "$out"/{standalone,scripts,alarm,sensor,net2,util,api/{bin,routes,publi
 cp standalone/{admin.js,firewalla-api.conf,main.js,sensors.js,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
 zeek="$out/standalone/zeek"
 mkdir -p "$zeek/hooks"
-cp standalone/zeek/{capture.js,flows.js,probe.js,setup.sh,local.zeek,firewalla-zeek.service} "$zeek/"
+cp standalone/zeek/{capture.js,flows.js,history.js,probe.js,setup.sh,local.zeek,firewalla-zeek.service} "$zeek/"
 hooks=platform/all/hooks/before_bro
 for name in bro-heartbeat bro-long-connection well-known-server-ports; do
   mkdir "$zeek/hooks/$name"

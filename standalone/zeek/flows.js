@@ -93,7 +93,7 @@ function reader(dir, iface, since = Date.now()/1000, now = Date.now) {
         if (c.ts+c.du < checkedAt/1000-86400) {
           connections.delete(uid);
           names.delete(uid);
-        } else rows.push({...c,host:names.get(uid)});
+        } else rows.push({...c,uid,host:names.get(uid)});
       }
       rows.sort((a,b)=>(b.ts+b.du)-(a.ts+a.du));
       return {interface:iface,checkedAt,rows};
@@ -111,23 +111,28 @@ async function load(file = snapshot) {
   return JSON.parse(await fs.promises.readFile(file,'utf8'));
 }
 
-function forDevice(batch, intf, device) {
-  const ips = device ? [device.ipv4] :
-    [intf.ip_address,...(intf.ip4_addresses||[]),...(intf.ip6_addresses||[])];
-  const address = mac(device ? device.mac : intf.mac_address);
+function project(c, intf, device) {
   function matches(ip, hw) {
-    return ips.includes(ip) && (device ? !!address && hw === address : !hw || !address || hw === address);
+    if (device) return device.ipv4 === ip && !!hw && mac(device.mac) === hw;
+    // On routed and virtual links the Ethernet header can identify a different hop.
+    return intf.addresses?.has(ip) || ip === intf.ip_address || intf.ip4_addresses?.includes(ip) ||
+      intf.ip6_addresses?.includes(ip) || intf.subnet?.split('/')[0] === ip;
   }
+  const from = matches(c.sh,c.smac);
+  if (!from && !matches(c.dh,c.dmac)) return null;
+  const endpoint = flowEndpoints({...c,lh:from ? c.sh : c.dh});
+  return {...endpoint,ts:c.ts,duration:c.du,ongoing:c.ongoing,host:c.host,
+    service:c.service,direction:from ? 'Outbound' : 'Inbound'};
+}
+
+function forDevice(batch, intf, device) {
   const flows = [];
   for (const c of batch.rows) {
-    const from = matches(c.sh,c.smac);
-    if (!from && !matches(c.dh,c.dmac)) continue;
-    const endpoint = flowEndpoints({...c,lh:from ? c.sh : c.dh});
-    flows.push({...endpoint,ts:c.ts,duration:c.du,ongoing:c.ongoing,host:c.host,
-      service:c.service,direction:from ? 'Outbound' : 'Inbound'});
+    const flow = project(c,intf,device);
+    if (flow) flows.push(flow);
     if (flows.length === 100) break;
   }
   return flows;
 }
 
-module.exports = {reader,publish,load,forDevice};
+module.exports = {reader,publish,load,forDevice,project};

@@ -11,6 +11,7 @@ function session(active) {
   el('dashboard').hidden = el('logout').hidden = !active;
   if (!active) {
     generation++;
+    flowPage = 0;
     data = null;
     for (const id of ['devices','interfaces','cards','output','errors','status','flows','flowSummary','flowTarget']) el(id).replaceChildren();
     el('flowTable').hidden = true;
@@ -51,23 +52,21 @@ function devices() {
     row('devices',[q ? 'No matching devices' : 'No LAN devices observed']).cells[0].colSpan = 6;
 }
 function showFlows(device) {
+  flowPage = 0;
   el('flowTarget').value = device.mac;
   refreshFlows();
   el('flowPanel').scrollIntoView({block:'start'});
 }
-let flowRequest = 0;
+let flowRequest = 0, flowPage = 0;
 async function refreshFlows() {
   const target = el('flowTarget').value;
   const seq = ++flowRequest, current = generation;
   const summary = el('flowSummary');
   el('flows').replaceChildren();
   el('flowTable').hidden = true;
-  if (data?.zeek?.state !== 'running') {
-    summary.textContent = 'Start Zeek capture to see recent connections.';
-    return;
-  }
+  el('flowPages').hidden = true;
   summary.textContent = 'Loading connections…';
-  const res = await api('/v1/flows/'+encodeURIComponent(target)).catch(()=>null);
+  const res = await api('/v1/flows/'+encodeURIComponent(target)+'/'+flowPage).catch(()=>null);
   const result = await res?.json().catch(()=>null);
   if (seq !== flowRequest || current !== generation) return;
   if (res?.status === 401) return session(false);
@@ -85,11 +84,18 @@ async function refreshFlows() {
       f.duration.toFixed(1)+' s'+(f.ongoing ? ' · active' : '')]);
   }
   el('flowTable').hidden = !result.flows.length;
+  el('flowPages').hidden = !flowPage && !result.more;
+  el('older').disabled = !result.more;
+  el('newer').disabled = flowPage === 0;
+  el('pageNumber').textContent = 'Page '+(flowPage+1);
   summary.textContent = result.flows.length ?
-    'Latest '+result.flows.length+' connections · '+bytes(sent)+' sent · '+bytes(received)+' received' :
-    'No matching connections yet on '+data.zeek.interface+'. Short connections appear after they close.';
+    (result.live ? '' : 'Saved history · ')+result.flows.length+' connections · '+bytes(sent)+' sent · '+bytes(received)+' received' :
+    flowPage ? 'This page has expired. Select Newer.' : 'No matches in '+result.records+' captured connections on '+data.zeek?.interface+
+      ' for '+(target === 'self' ? result.addresses.join(', ') || 'an unaddressed interface' : target)+'.';
 }
-el('flowTarget').onchange = refreshFlows;
+el('flowTarget').onchange = () => { flowPage = 0; refreshFlows(); };
+el('older').onclick = () => { flowPage++; refreshFlows(); };
+el('newer').onclick = () => { flowPage--; refreshFlows(); };
 function render() {
   el('snapshot').hidden = false;
   el('status').textContent = 'Updated ' + new Date(data.observedAt).toLocaleTimeString() + ' · Refreshes every 15 seconds';
@@ -113,7 +119,9 @@ function render() {
   const select = el('flowTarget'), selected = select.value;
   select.replaceChildren(new Option('This firewall','self'));
   for (const d of data.devices) select.add(new Option(d.name+' · '+d.ip,d.mac));
-  if (data.devices.some(d=>d.mac === selected)) select.value = selected;
+  for (const mac of data.pastDevices || []) select.add(new Option(mac+' · saved',mac));
+  if ([...select.options].some(o=>o.value === selected)) select.value = selected;
+  else flowPage = 0;
   refreshFlows();
   el('interfaces').replaceChildren();
   for (const i of data.interfaces) {

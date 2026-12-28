@@ -155,3 +155,25 @@ test('flow snapshot excludes raw HTTP paths and caps the latest device results',
   assert.equal(rows[0].host,'www.test');
   assert.equal(rows.at(-1).duration,5);
 });
+
+test('private history survives reopen, replaces long records, pages and expires',t=>{
+  const {openHistory} = require(process.cwd()+'/standalone/zeek/history');
+  const file = join(directory(t),'flows.sqlite');
+  const now = Date.now();
+  const intf = {name:'ens18',ip_address:'192.0.2.27'};
+  const rows = Array.from({length:103},(_,i)=>({uid:'C'+i,ts:now/1000-500+i,du:1,
+    sh:intf.ip_address,dh:'192.0.2.1',sp:[3456],dp:443,pr:'tcp',ob:10,rb:100,ongoing:true}));
+  const first = openHistory(file,101);
+  first.ingest({rows},intf,[],now);
+  first.ingest({rows:[{...rows[102],du:200,rb:900,ongoing:false}]},intf,[],now);
+  first.close();
+  const db = openHistory(file,101);
+  t.after(()=>db.close());
+  const page = db.page('self',0,now);
+  assert.equal(page.more,true);
+  assert.equal(page.flows.length,100);
+  assert.equal(page.flows[0].download,900);
+  assert.equal(db.page('self',1,now).flows.length,1);
+  db.prune(now+86400000);
+  assert.deepEqual(db.page('self',0,now).flows,[]);
+});
