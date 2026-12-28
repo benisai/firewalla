@@ -55,8 +55,8 @@ esac
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
 source /etc/os-release
 case "$ID:${VERSION_ID:-}" in
-  ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) ;;
-  *) die 'Target Ubuntu Server 22.04, 24.04 or 26.04 LTS' ;;
+  ubuntu:22.04|ubuntu:24.04|ubuntu:26.04|ubuntu:26.10) ;;
+  *) die 'Target Ubuntu Server 22.04, 24.04, 26.04 or 26.10' ;;
 esac
 [[ -d /run/systemd/system && $EUID == 0 ]] || die 'Run with sudo on a systemd host'
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
