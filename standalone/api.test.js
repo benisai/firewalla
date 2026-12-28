@@ -20,7 +20,12 @@ async function fixture(t) {
     host:'flow.test',ob:48,rb:1024
   }]};
   let config = {enabled:false,target:'1.1.1.1',minutes:5};
+  const results = [];
   const app = createApp({digest,now:()=>now,readFlows:async()=>batch,store:{
+    speed:{read:async()=>({online:true,results}),queue:async()=>{
+      results.push({timestamp:now/1000,success:true,result:{download:312.5,upload:41,latency:10}});
+      return 202;
+    }},
     quality:{read:async()=>({now,config,online:true,samples:config.enabled ?
       [{at:now,latency:112,variation:4,loss:10}] : []}),update:async value=>{config=value;}},
     snapshot:async()=>JSON.stringify(snapshot), names:async()=>names,
@@ -54,7 +59,7 @@ test('public assets are local, data requires login, cross-origin writes denied',
   assert.doesNotMatch(html,/https?:\/\/cdn|10\.0\.0\.8/);
   for (const path of ['/dashboard/css/bootstrap.min.css','/dashboard/css/local.css','/dashboard/js/local.js'])
     assert.equal((await request(path)).status,200);
-  for (const path of ['/dashboard/json/stats.json','/v1/host/all','/v1/system/status','/v1/quality','/v1/flows/self'])
+  for (const path of ['/dashboard/json/stats.json','/v1/host/all','/v1/system/status','/v1/speed','/v1/quality','/v1/flows/self'])
     assert.equal((await request(path)).status,401);
   assert.equal((await request('/v1/session',{key},{origin:'https://example.org'})).status,403);
   assert.equal((await request('/v1/session',{key},{'X-Firewalla':''})).status,403);
@@ -117,6 +122,10 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.fill('#key',key);
   await page.click('#login button');
   await page.waitForSelector('#devices tr');
+  await page.click('#runSpeed');
+  await page.waitForSelector('#speedMetrics:not([hidden])');
+  assert.equal(await page.locator('#speedDown').textContent(),'312.5');
+  assert.match(await page.locator('#speedRows').textContent(),/312.5/);
   await page.click('#qualitySave');
   await page.waitForSelector('#qualityHistory:not([hidden])');
   assert.match(await page.locator('#qualityStats').textContent(),/112 ms median/);
@@ -143,6 +152,7 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#key');
   assert.equal(await page.locator('#devices tr').count(),0);
   assert.equal(await page.locator('#flows tr').count(),0);
+  assert.equal(await page.locator('#speedRows tr').count(),0);
 });
 
 test('standalone FireApi launcher uses the generated administrator credential', {timeout:8000}, async t => {
@@ -199,4 +209,13 @@ test('only approved ping targets and intervals can be saved and flow pages exten
   assert.deepEqual((await (await request('/v1/quality')).json()).config,cfg);
   assert.equal((await request('/v1/flows/self/4999')).status,200);
   assert.equal((await request('/v1/flows/self/5000')).status,400);
+});
+
+test('speed tests require login and an explicit request',async t=>{
+  const {login,request} = await fixture(t);
+  assert.equal((await request('/v1/speed',{run:true})).status,401);
+  await login();
+  assert.equal((await request('/v1/speed',{})).status,400);
+  assert.equal((await request('/v1/speed',{run:true})).status,202);
+  assert.equal((await (await request('/v1/speed')).json()).results.length,1);
 });

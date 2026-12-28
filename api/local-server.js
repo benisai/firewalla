@@ -18,6 +18,7 @@ const hour = 3600000;
 
 const flows = require('../standalone/zeek/flows');
 
+const {speed} = require('../standalone/speed');
 const {quality,settings} = require('../standalone/monitor');
 const {openHistory,maxPages} = require('../standalone/zeek/history');
 
@@ -82,6 +83,15 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load, histo
     res.set('Set-Cookie','firewalla_session=; Max-Age=0; ' + ttl).sendStatus(204);
   });
   app.post('/v1/session/keepalive', (req,res) => res.sendStatus(204));
+  app.get('/v1/speed',async (req,res)=>{
+    try { res.json(await store.speed.read()); }
+    catch { res.sendStatus(503); }
+  });
+  app.post('/v1/speed',async (req,res)=>{
+    if (req.body?.run !== true) return res.sendStatus(400);
+    try { res.sendStatus(await store.speed.queue()); }
+    catch { res.sendStatus(503); }
+  });
   app.get('/v1/quality',async (req,res)=>{
     try { res.json(await store.quality.read()); }
     catch { res.sendStatus(503); }
@@ -188,6 +198,7 @@ async function start() {
   const names = 'firewalla:standalone:names';
   const history = openHistory(process.env.STATE_DIRECTORY ? join(process.env.STATE_DIRECTORY,'flows.sqlite') : ':memory:');
   const app = createApp({digest,history,store:{
+    speed:speed(call),
     quality:quality(call),
     snapshot:()=>call('get','firewalla:standalone:network'),
     names:()=>call('hgetall',names),

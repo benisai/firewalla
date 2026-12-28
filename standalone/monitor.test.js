@@ -45,10 +45,14 @@ test('worker sends nothing until enabled, schedules tests and filters expired sa
   assert.deepEqual((await monitor.read()).samples,[]);
 });
 
-test('packaged monitor starts paused and writes its heartbeat to local Redis',{timeout:8000},async t=>{
+for (const [role,prefix] of [['monitor','quality'],['speed','speed']])
+test('packaged '+role+' worker starts idle and writes its heartbeat to local Redis',{timeout:8000},async t=>{
   const {once} = require('node:events');
   const {spawn} = require('node:child_process');
   const server = require('node:net').createServer(socket=>{
+    socket.on('error',err=>{
+      if (err.code !== 'ECONNRESET') throw err;
+    });
     let buffer = '';
     socket.on('data',chunk=>{
       buffer += chunk;
@@ -70,11 +74,16 @@ test('packaged monitor starts paused and writes its heartbeat to local Redis',{t
   });
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
-  const child = spawn('bash',['standalone/start.sh','monitor'],{
+  const child = spawn('bash',['standalone/start.sh',role],{
     env:{...process.env,FIREWALLA_REDIS_PORT:String(server.address().port)}
   });
-  t.after(()=>{child.kill();server.close();});
+  t.after(async ()=>{
+    const closed = once(server,'close');
+    server.close();
+    child.kill();
+    await closed;
+  });
   const [args] = await once(server,'write');
-  assert.equal(args[1],'firewalla:standalone:quality:alive');
+  assert.equal(args[1],'firewalla:standalone:'+prefix+':alive');
   assert.ok(Number(args[3])>0);
 });

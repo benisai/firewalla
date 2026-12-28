@@ -13,6 +13,7 @@ function session(active) {
     generation++;
     flowPage = 0;
     clearQuality();
+    clearSpeed();
     data = null;
     for (const id of ['devices','interfaces','cards','output','errors','status','flows','flowSummary','flowTarget']) el(id).replaceChildren();
     el('flowTable').hidden = true;
@@ -100,6 +101,7 @@ el('newer').onclick = () => { flowPage--; refreshFlows(); };
 function render() {
   el('snapshot').hidden = false;
   refreshQuality();
+  refreshSpeed();
   el('status').textContent = 'Updated ' + new Date(data.observedAt).toLocaleTimeString() + ' · Refreshes every 15 seconds';
   if (data.zeek) {
     const z = data.zeek;
@@ -313,3 +315,63 @@ async function setQuality(enabled) {
 }
 el('qualitySettings').onsubmit = e=>{ e.preventDefault(); setQuality(true); };
 el('qualityStop').onclick = ()=>setQuality(false);
+
+let speedSeq = 0, speedTimer;
+function clearSpeed() {
+  speedSeq++;
+  clearTimeout(speedTimer);
+  el('speedMetrics').hidden = el('speedHistory').hidden = el('runSpeed').disabled = true;
+  el('speedHistory').open = false;
+  for (const id of ['speedRows','speedStatus','speedDown','speedUp','speedLatency']) el(id).replaceChildren();
+}
+async function refreshSpeed(run = false) {
+  const seq = ++speedSeq;
+  clearTimeout(speedTimer);
+  const button = el('runSpeed'), status = el('speedStatus');
+  if (run) {
+    button.disabled = true;
+    status.textContent = 'Requesting test…';
+    const start = await api('/v1/speed',{run:true}).catch(()=>null);
+    if (seq !== speedSeq) return;
+    if (start?.status === 401) return session(false);
+    if (start?.status === 429) {
+      status.textContent = 'Daily limit reached. Try again later.';
+      return;
+    }
+    if (!start?.ok && start?.status !== 409) {
+      status.textContent = 'Could not start a test. Check the speed worker.';
+      return;
+    }
+  }
+  const response = await api('/v1/speed').catch(()=>null);
+  const info = await response?.json().catch(()=>null);
+  if (seq !== speedSeq || el('dashboard').hidden) return;
+  if (response?.status === 401) return session(false);
+  if (!response?.ok || !info) {
+    clearSpeed();
+    status.textContent = 'Speed tests unavailable. Retrying automatically.';
+    return;
+  }
+  const {results,stage,online} = info;
+  button.disabled = !online || !!stage;
+  button.textContent = stage ? 'Testing…' : 'Run speed test';
+  const latest = results.find(r=>r.success);
+  el('speedMetrics').hidden = !latest;
+  if (latest) {
+    el('speedDown').textContent = latest.result.download;
+    el('speedUp').textContent = latest.result.upload;
+    el('speedLatency').textContent = latest.result.latency;
+  }
+  const date = r=>new Date(r.timestamp*1000).toLocaleString();
+  const previous = latest ? 'Last successful test '+date(latest) : '';
+  status.textContent = [!online ? 'Speed worker unavailable' : stage ? stage+'…' :
+    results[0]?.err || '',previous].filter(Boolean).join(' · ') || 'Ready for the first test.';
+  el('speedRows').replaceChildren();
+  el('speedHistory').hidden = !results.length;
+  for (const r of results) {
+    const v = r.result;
+    row('speedRows',[date(r),r.success ? v.download : 'Failed',v?.upload,v?.latency]);
+  }
+  if (stage) speedTimer = setTimeout(()=>refreshSpeed(),1500);
+}
+el('runSpeed').onclick = ()=>refreshSpeed(true);

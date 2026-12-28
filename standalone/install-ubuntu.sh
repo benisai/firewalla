@@ -32,7 +32,7 @@ sources() {
   pin=$(cat "$dest/scripts/NODE_MODULES_REVISION.gold")
   [[ $pin =~ ^[0-9a-f]{40}$ && ! -e "$dest/.standalone/$pin" && -f $dest/standalone/dependencies.sh ]] ||
     die 'Invalid dependency staging directory'
-  for f in api/bin/www net2/main.js firerouter/service/bin/main.js standalone/monitor.js; do
+  for f in api/bin/www net2/main.js firerouter/service/bin/main.js standalone/monitor.js standalone/speed.js; do
     grep -q 'process.env.FIREWALLA_STANDALONE' "$dest/$f" || die "Missing standalone support in $f"
   done
 }
@@ -74,7 +74,8 @@ app=/opt/firewalla
 units=/etc/systemd/system
 services=(firewalla@router.service firewalla@main.service firewalla@api.service)
 monitorConf=firewalla@monitor.service.d/quality.conf
-files=("$monitorConf" firewalla@.service firewalla-zeek.service firewalla-network.service firewalla@api.service.d/credentials.conf)
+speedConf=firewalla@speed.service.d/speed.conf
+files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service firewalla-network.service firewalla@api.service.d/credentials.conf)
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 if systemctl is-active --quiet firewalla-network.service || systemctl is-enabled --quiet firewalla-network.service 2>/dev/null; then
@@ -84,6 +85,9 @@ upgrade=0
 if [[ -e $app || -L $app ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed ]] || die "Unmanaged installation at $app"
   upgrade=1
+  if [[ -e $units/$speedConf || -L $units/$speedConf ]]; then
+    cmp -s "$app/standalone/speed.conf" "$units/$speedConf" || die "Unmanaged $speedConf"
+  fi
   if [[ -e $units/$monitorConf || -L $units/$monitorConf ]]; then
     cmp -s "$app/standalone/monitor.conf" "$units/$monitorConf" || die "Unmanaged $monitorConf"
   fi
@@ -162,6 +166,11 @@ install_units() {
   else
     rm -f "$units/$monitorConf"
   fi
+  if [[ -f "$app/standalone/speed.conf" ]]; then
+    install -D -m 0644 "$app/standalone/speed.conf" "$units/$speedConf"
+  else
+    rm -f "$units/$speedConf"
+  fi
   systemctl daemon-reload
 }
 rollback() {
@@ -169,13 +178,14 @@ rollback() {
   trap - EXIT
   set +e
   echo 'Startup failed. Restoring previous service installation.' >&2
-  systemctl disable --now "${services[@]}" firewalla@monitor.service
+  systemctl disable --now "${services[@]}" firewalla@monitor.service firewalla@speed.service
   if [[ -d $app ]]; then mv "$app" "$work/failed" || exit 1; fi
   if (( upgrade )); then
     mv "$work/previous" "$app" || exit 1
     install_units
     systemctl enable --now "${services[@]}"
     if [[ -f "$app/standalone/monitor.conf" ]]; then systemctl enable --now firewalla@monitor.service; fi
+    if [[ -f "$app/standalone/speed.conf" ]]; then systemctl enable --now firewalla@speed.service; fi
   else
     for file in "${files[@]}"; do rm -f -- "$units/$file"; done
     systemctl daemon-reload
@@ -185,6 +195,7 @@ rollback() {
 }
 if (( upgrade )); then
   if [[ -f "$app/standalone/monitor.conf" ]]; then systemctl stop firewalla@monitor.service; fi
+  if [[ -f "$app/standalone/speed.conf" ]]; then systemctl stop firewalla@speed.service; fi
   systemctl stop "${services[@]}"
   mv "$app" "$work/previous"
 fi
@@ -192,15 +203,17 @@ trap rollback EXIT
 mv "$new" "$app"
 install_units
 started=$(date +%s)
-systemctl enable --now "${services[@]}" firewalla@monitor.service
+systemctl enable --now "${services[@]}" firewalla@monitor.service firewalla@speed.service
 ready() {
   local service heartbeat
-  for service in "${services[@]}" firewalla@monitor.service; do systemctl is-active --quiet "$service" || return 1; done
+  for service in "${services[@]}" firewalla@monitor.service firewalla@speed.service; do systemctl is-active --quiet "$service" || return 1; done
   curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8837/v1/config/interfaces >/dev/null || return 1
   curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8838/dashboard/ >/dev/null || return 1
   [[ $(curl -q --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8838/v1/system/status) == 401 ]] || return 1
-  heartbeat=$(redis-cli --raw GET firewalla:standalone:quality:alive) || return 1
-  [[ $heartbeat =~ ^[0-9]{13}$ ]] && (( heartbeat >= started*1000 )) || return 1
+  for service in quality speed; do
+    heartbeat=$(redis-cli --raw GET "firewalla:standalone:$service:alive") || return 1
+    [[ $heartbeat =~ ^[0-9]{13}$ ]] && (( heartbeat >= started*1000 )) || return 1
+  done
   redis-cli --raw GET firewalla:standalone:network | "$app/bin/node" -e '
     const snap = JSON.parse(require("fs").readFileSync(0,"utf8") || "null");
     if (!(snap?.observedAt >= Number(process.argv[1])*1000 && snap.interfaces?.length)) process.exit(1)

@@ -129,6 +129,16 @@ See the [Phase 4C change note](../CHG-NOTES/2026-12-28-phase-4C-flows.md) for li
 - [x] Show latency, packet loss, response time variation and quality events on the dashboard.
 - [x] Bundle iputils-ping installation and check the monitor heartbeat during startup.
 - [ ] Verify live ping permissions, sample timing and charts on Ubuntu.
-- [ ] Future work includes LAN throughput, Internet speed tests and per-WAN monitoring.
+- [ ] Future work includes LAN throughput and per-WAN monitoring.
 
 See the [monitoring change note](../CHG-NOTES/2026-12-28-phase-4D-quality.md).
+
+## Phase 4E — Internet speed tests
+
+- [x] Share Firewalla's result conversion, history parsing and 48-test daily limit.
+- [x] Add authenticated manual tests, progress, download and upload Mbps, HTTPS latency and local history.
+- [x] Package the separate speed worker and check its Redis heartbeat during installation.
+- [x] Verify the installer and 40 tests on macOS, including Chrome and simulated transfers.
+- [ ] Verify live speed results and history on Ubuntu using **Internet speed → Run speed test**.
+
+See the [speed test change note](../CHG-NOTES/2026-12-28-phase-4E-speed.md).

@@ -9,7 +9,7 @@ rev=$(cat scripts/NODE_MODULES_REVISION.gold)
 grep -q 'process.env.FIREWALLA_STANDALONE' "$router/service/bin/main.js"
 out=$(mktemp -d "${FIREWALLA_STAGE_PARENT:-.standalone}/stage.XXXXXXXX")
 mkdir -p "$out"/{standalone,scripts,alarm,sensor,net2,util,api/{bin,routes,public/dashboard/{css,js}},firerouter/{service/bin,core}} "$out/.standalone"
-cp standalone/{monitor.js,monitor.conf,admin.js,firewalla-api.conf,main.js,sensors.js,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
+cp standalone/{monitor.js,monitor.conf,speed.js,speed.conf,admin.js,firewalla-api.conf,main.js,sensors.js,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
 zeek="$out/standalone/zeek"
 mkdir -p "$zeek/hooks"
 cp standalone/zeek/{capture.js,flows.js,history.js,probe.js,setup.sh,local.zeek,firewalla-zeek.service} "$zeek/"
@@ -28,7 +28,7 @@ cp api/public/dashboard/css/{bootstrap.min,local}.css "$out/api/public/dashboard
 cp api/public/dashboard/js/local.js "$out/api/public/dashboard/js/"
 cp util/hostNames.js "$out/util/"
 cp alarm/PolicyCore.js "$out/alarm/"
-cp sensor/{leaseHost,pingStats}.js "$out/sensor/"
+cp sensor/{leaseHost,pingStats,speedResults}.js "$out/sensor/"
 cp net2/{main.js,flowEndpoints.js,networkInfo.js,Constants.js,Iptables.js,isMacAddress.js} "$out/net2/"
 cp scripts/NODE_MODULES_REVISION.gold "$out/scripts/"
 cp "$router/service/bin/main.js" "$out/firerouter/service/bin/"

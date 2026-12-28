@@ -26,6 +26,22 @@
   <p id="status" role="status"></p>
   <div id="snapshot" hidden>
     <div id="cards"></div>
+    <section class="panel" id="speedPanel">
+      <div class="bar"><h2>Internet speed</h2><button id="runSpeed" class="primary" disabled>Run speed test</button></div>
+      <p class="speedNote">Tests the firewall’s default route against Cloudflare. Each run transfers about 48 MB and may briefly slow other traffic.</p>
+      <div id="speedMetrics" hidden>
+        <div><span>Download</span><strong id="speedDown"></strong> Mbps</div>
+        <div><span>Upload</span><strong id="speedUp"></strong> Mbps</div>
+        <div><span>HTTPS latency</span><strong id="speedLatency"></strong> ms</div>
+      </div>
+      <p id="speedStatus" role="status"></p>
+      <details id="speedHistory" hidden><summary>Test history · last 30 days</summary>
+        <div class="table-responsive"><table class="table table-striped">
+          <thead><tr><th>Time</th><th>Download (Mbps)</th><th>Upload (Mbps)</th><th>Latency (ms)</th></tr></thead>
+          <tbody id="speedRows"></tbody>
+        </table></div>
+      </details>
+    </section>
     <section class="panel" id="qualityPanel">
       <div class="bar"><h2>Internet quality</h2><strong class="recent" id="qualityState"></strong></div>
       <p id="qualityInfo" role="status">Loading monitor…</p>

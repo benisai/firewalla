@@ -27,7 +27,7 @@ const rclient = require('../util/redis_manager.js').getRedisClient();
 const Metrics = require('../extension/metrics/metrics.js');
 const _ = require('lodash');
 const MIN_CRON_INTERVAL = 12 * 3600 - 300; // minus 300 seconds to avoid potential time overlap between schduled jobs
-const MAX_DAILY_MANUAL_TESTS = 48; // manual speed test can be triggered at most 48 times in last 24 hours
+const {MAX_DAILY_MANUAL_TESTS,convertServer,convertTestResult,parseResults} = require('./speedResults'); // manual speed test can be triggered at most 48 times in last 24 hours
 const LRU = require('lru-cache');
 const sclient = require('../util/redis_manager.js').getSubscriptionClient();
 const Message = require('../net2/Message.js');
@@ -319,44 +319,11 @@ class InternetSpeedtestPlugin extends Sensor {
   }
 
   _convertServer(server) {
-    if (!_.isObject(server))
-      return null;
-    return {
-      location: server.name,
-      country: server.country,
-      sponsor: server.sponsor,
-      id: server.id,
-      host: server.host
-    }
+    return convertServer(server);
   }
 
   _convertTestResult(result) {
-    if (!_.isObject(result))
-      return null;
-    const userInfo = result.user_info;
-    const serverInfo = result.servers && result.servers[0];
-    const r = {
-      timestamp: result.timestamp,
-      client: {
-        publicIp: userInfo && userInfo.IP,
-        isp: userInfo && userInfo.Isp
-      },
-      server: this._convertServer(serverInfo),
-      result: {
-        upload: serverInfo && serverInfo.ul_speed,
-        download: serverInfo && serverInfo.dl_speed,
-        latency: serverInfo && serverInfo.latency
-      }
-    };
-    if (serverInfo && serverInfo.hasOwnProperty("jitter"))
-      r.result["jitter"] = serverInfo.jitter;
-    if (serverInfo && serverInfo.hasOwnProperty("ploss"))
-      r.result["ploss"] = serverInfo.ploss;
-    if (serverInfo && serverInfo.hasOwnProperty("dl_mbytes"))
-      r.result["dlMbytes"] = serverInfo["dl_mbytes"];
-    if (serverInfo && serverInfo.hasOwnProperty("ul_mbytes"))
-      r.result["ulMbytes"] = serverInfo["ul_mbytes"];
-    return r;
+    return convertTestResult(result);
   }
 
   async setCachedVendor(key, value) {
@@ -502,14 +469,7 @@ class InternetSpeedtestPlugin extends Sensor {
   }
 
   async getResult(begin, end) {
-    const results = (await rclient.zrevrangebyscoreAsync(SPEEDTEST_RESULT_KEY, end, begin) || []).map(e => {
-      try {
-        return JSON.parse(e);
-      } catch (err) {
-        return null;
-      }
-    }).filter(e => e !== null);
-    return results;
+    return parseResults(await rclient.zrevrangebyscoreAsync(SPEEDTEST_RESULT_KEY, end, begin));
   }
 
   _getMetricsKey(uuid) {
