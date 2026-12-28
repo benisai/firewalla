@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a self-contained directory without copying Git metadata, secrets, or appliance hooks.
+# Stage only the selected application files and passive Zeek hooks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 router=${FIREROUTER_HOME:-$PWD/firerouter}
@@ -10,6 +10,16 @@ grep -q 'process.env.FIREWALLA_STANDALONE' "$router/service/bin/main.js"
 out=$(mktemp -d "${FIREWALLA_STAGE_PARENT:-.standalone}/stage.XXXXXXXX")
 mkdir -p "$out"/{standalone,scripts,alarm,sensor,net2,util,api/{bin,routes,public/dashboard/{css,js}},firerouter/{service/bin,core}} "$out/.standalone"
 cp standalone/{admin.js,firewalla-api.conf,main.js,sensors.js,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
+zeek="$out/standalone/zeek"
+mkdir -p "$zeek/hooks"
+cp standalone/zeek/{capture.js,probe.js,setup.sh,local.zeek,firewalla-zeek.service} "$zeek/"
+hooks=platform/all/hooks/before_bro
+for name in bro-heartbeat bro-long-connection well-known-server-ports; do
+  mkdir "$zeek/hooks/$name"
+  cp "$hooks/$name/"*.zeek "$zeek/hooks/$name/"
+  if [[ -f "$hooks/$name/COPYING" ]]; then cp "$hooks/$name/COPYING" "$zeek/hooks/$name/"; fi
+done
+cp "$hooks"/{dns-mac-logging,vlan-logging}.zeek "$zeek/hooks/"
 cp api/bin/www "$out/api/bin/"
 cp api/{app-local,local-server}.js "$out/api/"
 cp api/routes/dashboard.js "$out/api/routes/"

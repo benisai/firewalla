@@ -93,3 +93,16 @@ bash standalone/start.sh main
 - [x] Check installer package availability and Redis service naming for Ubuntu 26.04 amd64.
 - [x] Verify Ubuntu 26.10 amd64 package availability and installer release detection.
 - [ ] Test first install, repeat install, rollback and reboot on Ubuntu 26.04 and 26.10 amd64.
+
+## Phase 4B — optional passive Zeek capture
+
+- [x] Check Zeek 8.0 core package availability for Ubuntu amd64 and scope APT trust to the download.
+- [x] Bundle five original Firewalla hooks and a standalone JSON policy without Encipher or ZSSIDS.
+- [x] Add single-interface selection, offline DNS replay, heartbeat readiness and dashboard status.
+- [x] Limit memory and log retention. Keep routing disabled and preserve the administrator key.
+- [x] Check installer integrity and run 25 tests on macOS.
+- [ ] On Ubuntu, verify package installation, replay, live conn/DNS/HTTP/TLS logs and heartbeat after reboot.
+- [ ] Check CPU, RAM, rotation, repeat installation and failed-interface recovery on the 2-core VM.
+- [ ] Phase 4C — ingest local flows and display per-device history.
+
+See the [Phase 4B change note](../CHG-NOTES/2026-12-28-phase-4B-zeek.md) for installation and diagnostics.

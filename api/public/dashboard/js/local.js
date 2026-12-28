@@ -52,6 +52,10 @@ function devices() {
 function render() {
   el('snapshot').hidden = false;
   el('status').textContent = 'Updated ' + new Date(data.observedAt).toLocaleTimeString() + ' · Refreshes every 15 seconds';
+  if (data.zeek) {
+    const z = data.zeek;
+    el('status').textContent += ' · Zeek ' + z.state + (z.interface ? ' on ' + z.interface + ' · ' + bytes(z.bytes) + ' of logs' : '');
+  }
   el('errors').textContent = (data.errors || []).join(' · ');
   el('cards').replaceChildren();
   for (const [label,value] of [['Devices',data.devices.length],['Recent',data.devices.filter(d=>d.status==='recent').length],

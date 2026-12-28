@@ -1,0 +1,39 @@
+[Unit]
+Description=Firewalla passive Zeek flow capture
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=simple
+DynamicUser=yes
+LogsDirectory=firewalla-zeek
+LogsDirectoryMode=0700
+RuntimeDirectory=firewalla-zeek
+WorkingDirectory=/var/log/firewalla-zeek
+Environment=TZ=UTC
+UMask=0077
+ExecStartPre=/opt/firewalla/bin/node /opt/firewalla/standalone/zeek/probe.js
+ExecStart=/opt/firewalla/bin/node /opt/firewalla/standalone/zeek/capture.js
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_PACKET AF_INET AF_INET6 AF_NETLINK AF_UNIX
+IPAddressDeny=any
+MemoryHigh=512M
+MemoryMax=768M
+CPUAccounting=yes
+MemoryAccounting=yes
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=10
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

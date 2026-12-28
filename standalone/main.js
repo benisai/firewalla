@@ -1,5 +1,6 @@
 'use strict';
 
+const {health} = require('./zeek/capture');
 const {collect} = require('./sensors');
 const redis = require('redis');
 const networkInfo = require('../net2/networkInfo');
@@ -37,7 +38,7 @@ async function start() {
       const interfaces = await observe(port);
       const sensors = await collect(interfaces, previous);
       previous = sensors.devices;
-      await setex(key, 45, JSON.stringify({observedAt: Date.now(), interfaces, ...sensors}));
+      await setex(key, 45, JSON.stringify({observedAt: Date.now(), interfaces, zeek:health(), ...sensors}));
       if (!ready) console.log('FireMain observing %d interface(s), %s', interfaces.length,
         sensors.policies ? sensors.policies.rules + ' local rules installed' : 'no confirmed local policy state');
       ready = true;

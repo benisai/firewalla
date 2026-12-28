@@ -26,6 +26,9 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
+  for f in setup.sh capture.js probe.js local.zeek firewalla-zeek.service; do
+    [[ -s "$dest/standalone/zeek/$f" ]] || die "Missing Zeek component $f"
+  done
   pin=$(cat "$dest/scripts/NODE_MODULES_REVISION.gold")
   [[ $pin =~ ^[0-9a-f]{40}$ && ! -e "$dest/.standalone/$pin" && -f $dest/standalone/dependencies.sh ]] ||
     die 'Invalid dependency staging directory'
@@ -33,6 +36,7 @@ sources() {
     grep -q 'process.env.FIREWALLA_STANDALONE' "$dest/$f" || die "Missing standalone support in $f"
   done
 }
+zeek_interface=
 case ${1:-} in
   --bundle|--check)
     work=$(mktemp -d "${TMPDIR:-/tmp}/firewalla.XXXXXXXX")
@@ -48,8 +52,11 @@ case ${1:-} in
     install -m 755 "$work/installer" "$out"
     echo "$out"
     exit 0 ;;
+  --zeek)
+    [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
+    zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--check|--bundle]' ;;
+  *) die 'Usage: install-ubuntu.sh [--check|--bundle|--zeek auto|INTERFACE]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -65,7 +72,7 @@ umask 022
 app=/opt/firewalla
 units=/etc/systemd/system
 services=(firewalla@router.service firewalla@main.service firewalla@api.service)
-files=(firewalla@.service firewalla-network.service firewalla@api.service.d/credentials.conf)
+files=(firewalla@.service firewalla-zeek.service firewalla-network.service firewalla@api.service.d/credentials.conf)
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 if systemctl is-active --quiet firewalla-network.service || systemctl is-enabled --quiet firewalla-network.service 2>/dev/null; then
@@ -75,6 +82,10 @@ upgrade=0
 if [[ -e $app || -L $app ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed ]] || die "Unmanaged installation at $app"
   upgrade=1
+  if [[ -e $units/firewalla-zeek.service || -L $units/firewalla-zeek.service ]]; then
+    cmp -s "$app/standalone/zeek/firewalla-zeek.service" "$units/firewalla-zeek.service" ||
+      die 'Existing unmanaged or modified firewalla-zeek.service'
+  fi
 else
   for file in "${files[@]}"; do
     [[ ! -e $units/$file && ! -L $units/$file ]] || die "Existing unit $file"
@@ -92,6 +103,11 @@ apt-get install -y --no-install-recommends ca-certificates curl git openssl xz-u
   redis-server redis-tools iproute2 iptables dnsmasq-base netplan.io procps
 sources "$work/app"
 new=$work/app
+source "$new/standalone/zeek/setup.sh"
+if [[ -n $zeek_interface ]]; then
+  zeek_interface=$(choose_interface "$zeek_interface")
+  install_zeek
+fi
 # Install a private runtime so other applications keep their Node version.
 node=node-v24.24.0-linux-x64
 curl -q -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
@@ -130,6 +146,11 @@ touch "$new/.firewalla-managed"
 install_units() {
   install -m 0644 "$app/standalone/firewalla@.service" "$app/standalone/firewalla-network.service" "$units/"
   install -m 0644 "$app/standalone/firewalla-api.conf" "$units/firewalla@api.service.d/credentials.conf"
+  if [[ -f "$app/standalone/zeek/firewalla-zeek.service" ]]; then
+    install -m 0644 "$app/standalone/zeek/firewalla-zeek.service" "$units/"
+  else
+    rm -f "$units/firewalla-zeek.service"
+  fi
   systemctl daemon-reload
 }
 rollback() {
@@ -174,6 +195,11 @@ for attempt in {1..30}; do
   if ready 2>/dev/null; then
     trap cleanup EXIT
     echo 'Dashboard ready at http://127.0.0.1:8838/dashboard/ (local only). Routing remains off.'
+    if [[ -n $zeek_interface ]]; then
+      activate_zeek "$zeek_interface"
+    elif systemctl is-active --quiet firewalla-zeek.service; then
+      systemctl restart firewalla-zeek.service
+    fi
     exit 0
   fi
   sleep 2

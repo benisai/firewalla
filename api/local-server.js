@@ -98,8 +98,8 @@ function createApp({digest, store, now = Date.now}) {
   app.use('/dashboard',dashboard);
   app.get('/v1/host/all', (req,res) => res.json({hosts:res.locals.snapshot.devices}));
   app.get('/v1/system/status', (req,res) => {
-    const {observedAt,interfaces,links,policies,errors} = res.locals.snapshot;
-    res.json({observedAt,interfaces,links,policies,errors});
+    const {observedAt,interfaces,links,policies,zeek,errors} = res.locals.snapshot;
+    res.json({observedAt,interfaces,links,policies,zeek,errors});
   });
   app.post('/v1/host/:mac/name', async (req,res) => {
     const mac = req.params.mac.toUpperCase();
