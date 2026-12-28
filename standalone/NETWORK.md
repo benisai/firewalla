@@ -16,15 +16,15 @@ the temporary overlay with existing settings and applies host-wide.
 
 ## Preview without privileges
 
-Start with [the example](../isai-firerouter/network/ubuntu.example.json). Use
+Start with [the example](../firerouter/network/ubuntu.example.json). Use
 the actual interface names throughout the document. For a static WAN set
 `dhcp` to false, add `ipv4` (CIDR) and `gateway` on the WAN, and replace
 the LAN DNS object with `{"nameservers":["192.0.2.53"]}` using a reachable
 upstream. The LAN DHCP pool must exclude the router address.
 
 ```sh
-node isai-firerouter/core/ubuntu.js isai-firerouter/network/ubuntu.example.json
-node --test isai-firerouter/test/ubuntu.test.js
+node firerouter/core/ubuntu.js firerouter/network/ubuntu.example.json
+node --test firerouter/test/ubuntu.test.js
 ```
 
 ## Trial on Ubuntu
@@ -53,7 +53,7 @@ Once dnsmasq starts, check the LAN client's lease, DNS resolution and outbound
 connectivity. Confirm within 120 seconds from the host console with
 
 ```sh
-sudo /opt/isai-firewalla/bin/node --no-addons /opt/isai-firewalla/isai-firerouter/core/ubuntu-network.js confirm
+sudo /opt/isai-firewalla/bin/node --no-addons /opt/isai-firewalla/firerouter/core/ubuntu-network.js confirm
 ```
 
 Confirmation stores the exact profile digest in /etc/isai/confirmed. Identical

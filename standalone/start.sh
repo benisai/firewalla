@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export FIREWALLA_HOME="$PWD"
-export FIREROUTER_HOME="${FIREROUTER_HOME:-$PWD/isai-firerouter}"
+export FIREROUTER_HOME="${FIREROUTER_HOME:-$PWD/firerouter}"
 export ISAI_STANDALONE=1
 node -e 'if (+process.versions.node.split(".")[0] !== 24) throw Error("Use Node.js 24 for this profile")'
 case "${1:-}" in

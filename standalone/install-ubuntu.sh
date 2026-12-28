@@ -29,7 +29,7 @@ sources() {
   pin=$(cat "$dest/scripts/NODE_MODULES_REVISION.gold")
   [[ $pin =~ ^[0-9a-f]{40}$ && ! -e "$dest/.standalone/$pin" && -f $dest/standalone/dependencies.sh ]] ||
     die 'Invalid dependency staging directory'
-  for f in api/bin/www net2/main.js isai-firerouter/service/bin/main.js; do
+  for f in api/bin/www net2/main.js firerouter/service/bin/main.js; do
     grep -q 'process.env.ISAI_STANDALONE' "$dest/$f" || die "Missing standalone support in $f"
   done
 }
@@ -100,8 +100,8 @@ chmod 755 "$new" "$new/.standalone" "$bundle"
 (
   cd "$new"
   export NODE_PATH="$bundle/node_modules" ISAI_STANDALONE=1
-  bin/node --no-addons -e 'require("./standalone/main"); require("./api/app-local"); require("./isai-firerouter/core/standalone")'
-  bin/node --no-addons isai-firerouter/core/ubuntu.js isai-firerouter/network/ubuntu.example.json >/dev/null
+  bin/node --no-addons -e 'require("./standalone/main"); require("./api/app-local"); require("./firerouter/core/standalone")'
+  bin/node --no-addons firerouter/core/ubuntu.js firerouter/network/ubuntu.example.json >/dev/null
   bin/node --no-addons standalone/policies.js preview standalone/policies.example.json >/dev/null
 )
 systemctl enable --now redis-server.service

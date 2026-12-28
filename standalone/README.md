@@ -36,14 +36,14 @@ cp .standalone/install-isai-ubuntu.sh install-isai-ubuntu.sh
 ## Prepare and test
 
 Use Node.js 24, Bash and Git. FireRouter is included in this repository under
-./isai-firerouter. Set FIREROUTER_HOME to its absolute
+./firerouter. Set FIREROUTER_HOME to its absolute
 path for a different layout. The first command downloads the pinned Git bundle.
 The test uses ephemeral loopback ports and a Redis protocol stub. It requires
 at least one addressed non-loopback interface.
 
 ```sh
 bash standalone/dependencies.sh
-NODE_PATH="$PWD/.standalone/$(cat scripts/NODE_MODULES_REVISION.gold)/node_modules" node --test standalone/*.test.js isai-firerouter/test/ubuntu.test.js
+NODE_PATH="$PWD/.standalone/$(cat scripts/NODE_MODULES_REVISION.gold)/node_modules" node --test standalone/*.test.js firerouter/test/ubuntu.test.js
 ```
 
 For a foreground run use separate terminals at the repository root.

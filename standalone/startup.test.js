@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const net = require('node:net');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
-const {interfaces} = require('../isai-firerouter/core/standalone');
+const {interfaces} = require('../firerouter/core/standalone');
 const networkInfo = require('../net2/networkInfo');
 
 test('observation preserves address families and ignores loopback', async () => {

@@ -6,9 +6,9 @@ ConditionPathExists=/etc/isai/network.json
 
 [Service]
 Type=exec
-WorkingDirectory=/opt/isai-firewalla/isai-firerouter
+WorkingDirectory=/opt/isai-firewalla/firerouter
 Environment=PATH=/opt/isai-firewalla/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-Environment=NODE_PATH=/opt/isai-firewalla/isai-firerouter/node_modules
+Environment=NODE_PATH=/opt/isai-firewalla/firerouter/node_modules
 RuntimeDirectory=isai-network
 RuntimeDirectoryPreserve=yes
 TimeoutStartSec=240
