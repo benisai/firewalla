@@ -1,0 +1,24 @@
+[Unit]
+Description=Isai two-port IPv4 router trial
+After=systemd-networkd.service systemd-resolved.service network.target
+Requires=systemd-networkd.service
+ConditionPathExists=/etc/isai/network.json
+
+[Service]
+Type=exec
+WorkingDirectory=/opt/isai-firewalla/isai-firerouter
+Environment=PATH=/opt/isai-firewalla/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=NODE_PATH=/opt/isai-firewalla/isai-firerouter/node_modules
+RuntimeDirectory=isai-network
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=240
+TimeoutStopSec=120
+ExecStartPre=/usr/bin/env node --no-addons core/ubuntu-network.js up
+ExecStartPre=/usr/bin/env node --no-addons ../standalone/policies.js init
+ExecReload=/usr/bin/env node --no-addons ../standalone/policies.js reload
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/run/isai-network/dnsmasq.conf
+ExecStartPost=/usr/bin/env node --no-addons core/ubuntu-network.js wait
+ExecStopPost=/usr/bin/env node --no-addons core/ubuntu-network.js down
+
+[Install]
+WantedBy=multi-user.target

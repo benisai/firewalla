@@ -1,0 +1,10 @@
+/.idea/
+.DS_Store
+*.swp
+
+logs
+*.log
+
+.claude/
+CLAUDE.md
+AGENTS.md

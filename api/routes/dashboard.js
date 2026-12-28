@@ -15,6 +15,13 @@
 
 const express = require('express');
 const router = express.Router();
+
+if (process.env.ISAI_STANDALONE === '1') {
+  router.get('/json/stats.json', (req, res) => res.json(res.locals.snapshot));
+  module.exports = router;
+  return;
+}
+
 const log = require('../../net2/logger.js')(__filename, 'info');
 const rclient = require('../../util/redis_manager.js').getRedisClient();
 const rclient1 = require('../../util/redis_manager.js').getRedisClientWithDB1();

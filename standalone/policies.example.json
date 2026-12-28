@@ -1,0 +1,5 @@
+[
+  {"type":"mac","target":"02:00:00:00:00:07","action":"block"},
+  {"type":"ip","target":"192.0.2.5","action":"allow","scope":["02:00:00:00:00:07"]},
+  {"type":"net","target":"198.51.100.0/24","protocol":"tcp","remotePort":443,"action":"block"}
+]

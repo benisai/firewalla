@@ -1,0 +1,26 @@
+[Unit]
+Description=Isai standalone %i (observation only)
+After=network.target redis-server.service
+Wants=redis-server.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/isai-firewalla
+ExecStart=/bin/bash /opt/isai-firewalla/standalone/start.sh %i
+Environment=PATH=/opt/isai-firewalla/bin:/usr/local/bin:/usr/sbin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

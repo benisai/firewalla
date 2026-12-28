@@ -17,7 +17,6 @@ const log = require('../net2/logger.js')(__filename);
 const Sensor = require('./Sensor.js').Sensor;
 const sclient = require('../util/redis_manager.js').getSubscriptionClient();
 const sem = require('../sensor/SensorEventManager.js').getInstance();
-const ip = require('ip');
 
 const platformLoader = require('../platform/PlatformLoader.js');
 const platform = platformLoader.getPlatform();
@@ -55,21 +54,8 @@ class DnsmasqDhcpSensor extends Sensor {
 
     }
     processHost(host) {
-        const action = host.action;
-        if (action == 'del') return;
-        let hostInfo = {
-            mac: host.mac,
-            bname: host.hostname,
-            from: "dnsmasq.dhcp.lease"
-        };
-        if (ip.isV4Format(host.ip)) {
-            hostInfo.ipv4 = host.ip;
-            hostInfo.ipv4Addr = host.ip;
-        } else if (ip.isV6Format(host.ip)) {
-            hostInfo.ipv6Addr = host.ip
-        } else {
-            return;
-        }
+        const hostInfo = require('./leaseHost')(host);
+        if (!hostInfo) return;
         sem.emitEvent({
             type: "DeviceUpdate",
             message: `Found a device via dnsmasq dhcp lease ${hostInfo.ipv4} ${hostInfo.mac}`,

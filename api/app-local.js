@@ -18,6 +18,13 @@
  */
 'use strict';
 
+// Resolve before any appliance routes initialize pairing or cloud clients.
+if (process.env.ISAI_STANDALONE === '1') {
+  module.exports = require('./local-server');
+  return;
+}
+
+
 const express = require('express');
 const path = require('path');
 const logger = require('morgan');

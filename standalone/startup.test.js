@@ -1,0 +1,90 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const net = require('node:net');
+const {spawn} = require('node:child_process');
+const {once} = require('node:events');
+const {interfaces} = require('../isai-firerouter/core/standalone');
+const networkInfo = require('../net2/networkInfo');
+
+test('observation preserves address families and ignores loopback', async () => {
+  const source = {
+    lo: [{internal: true, cidr: '127.0.0.1/8'}],
+    enp1s0: [{family: 'IPv4', cidr: '192.0.2.7/24'}, {family: 'IPv6', cidr: '2001:db8::1/64'}]
+  };
+  const map = interfaces(source);
+  const result = await networkInfo({intfNameMap: map, mode: 'observe', dhcpMode: 'dhcp'});
+  assert.equal(result.length, 1);
+  assert.equal(result[0].ip_address, '192.0.2.7');
+  assert.equal(result[0].netmask, '255.255.255.0');
+  assert.deepEqual(result[0].ip6_subnets, ['2001:db8::1/64']);
+  assert.equal(result[0].uuid, interfaces(source).enp1s0.config.meta.uuid);
+  assert.equal(result[0].type, 'unassigned');
+});
+
+test('appliance DHCP mode still resolves the gateway and calls the writer', async () => {
+  const map = interfaces({eth0:[{family:'IPv4', cidr:'192.0.2.5/24'}]});
+  map.eth0.config.meta.type = 'wan';
+  map.eth0.state.gateway = '192.0.2.1';
+  const written = [];
+  const result = await networkInfo({intfNameMap: map, mode:'dhcp', dhcpMode:'dhcp',
+    layer2:{getMACAsync: async () => '02:00:00:00:00:01'},
+    onInterface: (name, info) => written.push(info)});
+  assert.deepEqual(written, result);
+  assert.equal(result[0].type, 'lan');
+  assert.equal(result[0].gatewayMac, '02:00:00:00:00:01');
+});
+
+test('both standalone entry points exchange interface data and only write an expiring snapshot',
+  {timeout: 14000}, async t => {
+    // RESP stub on an ephemeral loopback port. Never touch a developer database.
+    const server = net.createServer(socket => {
+      let buffer = '';
+      socket.on('data', chunk => {
+        buffer += chunk;
+        while (buffer.includes('\r\n')) {
+          const lines = buffer.split('\r\n');
+          const count = Number(lines[0].slice(1));
+          if (lines.length < count * 2 + 2) return;
+          const args = lines.slice(1, 1 + 2 * count).filter((_, i) => i % 2);
+          buffer = lines.slice(1 + count * 2).join('\r\n');
+          if (args[0].toLowerCase() === 'info') socket.write('$0\r\n\r\n');
+          else {
+            server.emit('command', args);
+            socket.write('+OK\r\n');
+          }
+        }
+      });
+    });
+    server.listen(0, '127.0.0.1');
+    t.after(() => server.close());
+    await once(server, 'listening');
+    function launch(role, port) {
+      const child = spawn('bash', ['standalone/start.sh', role], {
+        env: {...process.env, ISAI_ROUTER_PORT:String(port), ISAI_REDIS_PORT:String(server.address().port)},
+        stdio:['ignore','pipe','pipe']
+      });
+      t.after(() => child.kill());
+      return child;
+    }
+    const router = launch('router', 0);
+    const [line] = await once(router.stdout, 'data');
+    const port = Number(line.toString().match(/127\.0\.0\.1:(\d+)/)[1]);
+    const url = 'http://127.0.0.1:' + port + '/v1/config/';
+    assert.equal((await fetch(url+'set', {method:'POST'})).status, 404);
+    const observed = await (await fetch(url+'interfaces')).json();
+    const exited = once(router, 'exit');
+    router.kill();
+    await exited;
+    const main = launch('main', port);
+    assert.match(String((await once(main.stderr, 'data'))[0]), /waiting for local services/);
+    const restarted = launch('router', port);
+    await once(restarted.stdout, 'data');
+    const output = once(main.stdout, 'data');
+    const [[cmd, key, ttl, value]] = await once(server, 'command');
+    assert.deepEqual([cmd.toLowerCase(), key, ttl], ['setex','isai:standalone:network','45']);
+    assert.deepEqual(JSON.parse(value).interfaces.map(i => i.name), Object.keys(observed));
+    assert.ok(Array.isArray(JSON.parse(value).devices));
+    assert.match(String((await output)[0]), /FireMain observing/);
+  });

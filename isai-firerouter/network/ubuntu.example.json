@@ -1,0 +1,18 @@
+{
+  "interface": {
+    "phy": {
+      "enp1s0": {"enabled": true, "meta": {"type": "wan"}, "dhcp": true},
+      "enp2s0": {"enabled": true, "meta": {"type": "lan"}, "ipv4": "10.10.0.1/24"}
+    }
+  },
+  "routing": {"global": {"default": {"viaIntf": "enp1s0"}}},
+  "dhcp": {
+    "enp2s0": {
+      "gateway": "10.10.0.1", "subnetMask": "255.255.255.0",
+      "range": {"from": "10.10.0.10", "to": "10.10.0.250"},
+      "nameservers": ["10.10.0.1"], "lease": 86400
+    }
+  },
+  "dns": {"enp2s0": {"useNameserversFromWAN": true}},
+  "nat": {"lan_wan": {"in": "enp2s0", "out": "enp1s0"}}
+}

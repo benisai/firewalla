@@ -14,7 +14,8 @@
  */
 'use strict';
 
-const log = require('./logger.js')(__filename);
+// Formatting rules does not require appliance logging or its cloud dependencies.
+const logger = () => require('./logger.js')(__filename);
 
 const cp = require('child_process');
 const execAsync = require('util').promisify(cp.exec)
@@ -64,7 +65,7 @@ function getDNSRedirectChain(type) {
 async function run(listofcmds) {
   for (const cmd of listofcmds || []) {
     await execAsync(cmd, {timeout: 10000}).catch((err) => {
-      log.error("IPTABLE:RUN:Unable to run command", cmd, err);
+      logger().error("IPTABLE:RUN:Unable to run command", cmd, err);
     });
   }
 }
@@ -154,7 +155,7 @@ class Rule {
         v = 137
         break;
       default:
-        log.warn('Unknown icmp6 type: ', v);
+        logger().warn('Unknown icmp6 type: ', v);
     }
     this.modules.push({ module: 'icmp6', options: [['--icmpv6-type', v, negate]] }); return this
   }
@@ -261,7 +262,7 @@ class Rule {
 
   async exec(operation) {
     const cmd = this.toCmd(operation)
-    log.debug('executing', cmd)
+    logger().debug('executing', cmd)
     await execAsync(cmd, { shell: '/bin/bash' })
   }
 }

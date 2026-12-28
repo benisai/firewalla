@@ -1,0 +1,90 @@
+# Ubuntu standalone startup
+
+See [Phase 3D dashboard setup and sign-in](DASHBOARD.md). The default is observation only. [Phase 3C](POLICIES.md) adds outbound policies and LAN sensors when routing is active. [Phase 3B](NETWORK.md) adds an optional privileged IPv4 router service for a dedicated Ubuntu host.
+
+Phase 3A runs a limited observation profile through the FireRouter and FireMain
+entry points. It skips Encipher, Bone, pairing, network setup, policy enforcement,
+VPN installation and sensors. It does not protect or route traffic.
+
+FireRouter serves GET /v1/config/interfaces on 127.0.0.1:8837. Local processes
+can read interface names, addresses and MACs. Interfaces with addresses are
+reported as unassigned. FireMain uses the original network conversion code and
+refreshes one Redis DB 0 key, `isai:standalone:network`, every 15 seconds
+with a 45-second TTL. A running process alone does not indicate readiness.
+Check the snapshot timestamp and logs. Use a local Redis instance reserved for
+this installation. The default is 127.0.0.1:6379.
+
+## Single-file Ubuntu installation
+
+Copy [install-isai-ubuntu.sh](../install-isai-ubuntu.sh) to a fresh Ubuntu Server
+22.04 or 24.04 amd64 VM and run `sudo bash install-isai-ubuntu.sh`. Internet
+access is required for Ubuntu packages, the pinned dependencies and Node 24.
+Save the administrator key displayed on first install. The installer starts
+the observation services and dashboard. Routing stays off.
+
+From your workstation, run `ssh -N -L 127.0.0.1:8838:127.0.0.1:8838 user@router`
+using your VM login and address. Open http://127.0.0.1:8838/dashboard/.
+
+To refresh the portable file after source changes, run from the repository root.
+
+```sh
+bash standalone/install-ubuntu.sh --bundle
+bash .standalone/install-isai-ubuntu.sh --check
+cp .standalone/install-isai-ubuntu.sh install-isai-ubuntu.sh
+```
+
+## Prepare and test
+
+Use Node.js 24, Bash and Git. FireRouter is included in this repository under
+./isai-firerouter. Set FIREROUTER_HOME to its absolute
+path for a different layout. The first command downloads the pinned Git bundle.
+The test uses ephemeral loopback ports and a Redis protocol stub. It requires
+at least one addressed non-loopback interface.
+
+```sh
+bash standalone/dependencies.sh
+NODE_PATH="$PWD/.standalone/$(cat scripts/NODE_MODULES_REVISION.gold)/node_modules" node --test standalone/*.test.js isai-firerouter/test/ubuntu.test.js
+```
+
+For a foreground run use separate terminals at the repository root.
+
+```sh
+bash standalone/start.sh router
+bash standalone/start.sh main
+```
+
+## Phase 3 checklist
+
+- [x] Fetch pinned dependencies without changing global Node settings.
+- [x] Provide opt-in entry points, staging and unprivileged systemd units.
+- [x] Discover interfaces without applying the Gold network defaults.
+- [x] Test loopback exchange, delayed router startup and Redis command generation on Node 24.
+- [ ] Verify systemd, Redis snapshot refresh and offline restart on Ubuntu amd64.
+- [x] Render FireRouter WAN/LAN profiles for DHCP or static WAN and private IPv4 LAN.
+- [x] Share FireRouter DHCP options, DNS template and source NAT rule generation.
+- [x] Stage opt-in networking with a 120-second confirmation window and rollback.
+- [x] Test profile validation, role reporting, forwarding order and rollback using simulated commands.
+- [ ] Verify Netplan restoration, actual DHCP leases, DNS, NAT and timeout on a two-NIC Ubuntu VM.
+- [x] Share FireMain policy ordering, disabled flags and iptables rule construction.
+- [x] Compile and validate scoped outbound IPv4 policies with a dedicated chain and explicit reload.
+- [x] Merge DHCP leases and passive neighbor records, report link counters and policy status.
+- [x] Test staged service startup, policy validation and device aging without cloud clients.
+- [ ] Verify actual iptables-restore, MAC matches, DHCP lease permissions and sensor values on Ubuntu.
+- [ ] Evaluate additional FireMain features such as schedules, tags and domain rules separately.
+- [ ] Verify actual packet filtering, reboot recovery and absence of vendor traffic.
+
+- [x] Start FireApi locally without pairing, cloud clients or external assets.
+- [x] Add local administrator credentials, session expiry, login throttling and logout.
+- [x] Expose authenticated device, network and traffic counter APIs.
+- [x] Display interfaces and devices, edit aliases and preview downloadable policies.
+- [x] Test API authorization, stale snapshots and a mobile-sized Chrome session.
+- [ ] Verify systemd credentials, aliases and live Redis data on Ubuntu.
+
+## Ubuntu installer checklist
+
+- [x] Package both modified checkouts in one transferable script.
+- [x] Add package installation, pinned dependencies and private Node 24.
+- [x] Provision the administrator key and systemd services without enabling routing.
+- [x] Add readiness checks, application rollback and credential preservation.
+- [x] Verify bundle integrity checks and run packaged service tests on macOS.
+- [ ] Test first install, repeat install, rollback and reboot on Ubuntu amd64.

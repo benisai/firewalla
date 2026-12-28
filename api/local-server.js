@@ -1,0 +1,139 @@
+'use strict';
+
+const express = require('express');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {once} = require('node:events');
+const {promisify} = require('node:util');
+const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
+const {getPreferredName} = require('../util/hostNames');
+const isMac = require('../net2/isMacAddress');
+const {compile} = require('../standalone/policies');
+const dashboard = require('./routes/dashboard');
+
+const assets = join(__dirname, 'public/dashboard');
+const idle = 30 * 60 * 1000;
+const hour = 3600000;
+
+function createApp({digest, store, now = Date.now}) {
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid administrator credential');
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('query parser', false);
+  const sessions = new Map();
+  let failures = [];
+  const ttl = 'Path=/; HttpOnly; SameSite=Strict';
+  app.use((req,res,next) => {
+    const host = '127.0.0.1:' + req.socket.localPort;
+    res.set({
+      'Cache-Control':'no-store',
+      'Content-Security-Policy':"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      'X-Content-Type-Options':'nosniff',
+      'Referrer-Policy':'no-referrer'
+    });
+    if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://' + host))
+      return res.sendStatus(403);
+    if (req.method === 'POST' && (!req.is('application/json') || req.headers['x-isai'] !== '1'))
+      return res.sendStatus(403);
+    next();
+  });
+  app.use(express.json({limit:'64kb',inflate:false}));
+  app.get('/', (req,res) => res.redirect('/dashboard/'));
+  app.get('/dashboard/', (req,res) => res.sendFile(join(assets,'local.html')));
+  for (const file of ['css/bootstrap.min.css','css/local.css','js/local.js'])
+    app.get('/dashboard/' + file, (req,res) => res.sendFile(join(assets,file)));
+
+  app.post('/v1/session', (req,res) => {
+    const t = now();
+    failures = failures.filter(at => t - at < 60000);
+    if (failures.length >= 5) return res.sendStatus(429);
+    const key = req.body?.key;
+    if (typeof key !== 'string' ||
+        !timingSafeEqual(createHash('sha256').update(key).digest(),Buffer.from(digest,'hex'))) {
+      failures.push(t);
+      return res.sendStatus(401);
+    }
+    failures = [];
+    const sid = randomBytes(32).toString('hex');
+    if (sessions.size >= 8) sessions.delete(sessions.keys().next().value);
+    sessions.set(sid,{created:t,last:t});
+    res.set('Set-Cookie','isai_session=' + sid + '; ' + ttl).sendStatus(204);
+  });
+  app.use((req,res,next) => {
+    const sid = /(?:^|;\s*)isai_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+    const session = sessions.get(sid);
+    const t = now();
+    if (!session || t - session.last >= idle || t - session.created >= 8 * hour) {
+      sessions.delete(sid);
+      return res.sendStatus(401);
+    }
+    if (req.method === 'POST') session.last = t;
+    res.locals.sid = sid;
+    next();
+  });
+  app.post('/v1/session/logout', (req,res) => {
+    sessions.delete(res.locals.sid);
+    res.set('Set-Cookie','isai_session=; Max-Age=0; ' + ttl).sendStatus(204);
+  });
+  app.post('/v1/session/keepalive', (req,res) => res.sendStatus(204));
+  app.post('/v1/policy/preview', (req,res) => {
+    try { res.json(compile(req.body)); }
+    catch (err) { res.status(400).json({error:err.message}); }
+  });
+  app.use(async (req,res,next) => {
+    try {
+      const [raw,names] = await Promise.all([store.snapshot(),store.names()]);
+      const data = JSON.parse(raw);
+      if (!Number.isFinite(data?.observedAt) || Math.abs(now() - data.observedAt) > 45000 ||
+          !Array.isArray(data.interfaces) || !Array.isArray(data.devices)) throw Error('No recent snapshot');
+      const devices = data.devices.map(d => ({
+        ...d, macAddr:d.mac, ip:d.ipv4, name:getPreferredName({...d,name:names?.[d.mac],dhcpName:d.bname}) || d.mac
+      }));
+      res.locals.snapshot = {...data,devices};
+      next();
+    } catch {
+      res.status(503).json({error:'Waiting for a recent FireMain snapshot'});
+    }
+  });
+  app.use('/dashboard',dashboard);
+  app.get('/v1/host/all', (req,res) => res.json({hosts:res.locals.snapshot.devices}));
+  app.get('/v1/system/status', (req,res) => {
+    const {observedAt,interfaces,links,policies,errors} = res.locals.snapshot;
+    res.json({observedAt,interfaces,links,policies,errors});
+  });
+  app.post('/v1/host/:mac/name', async (req,res) => {
+    const mac = req.params.mac.toUpperCase();
+    const name = req.body?.name;
+    if (!isMac(mac) || typeof name !== 'string' || name.length > 64 || /[\x00-\x1f]/.test(name))
+      return res.sendStatus(400);
+    if (!res.locals.snapshot.devices.some(d=>d.mac === mac)) return res.sendStatus(404);
+    try { await store.rename(mac, name.trim()); res.sendStatus(204); }
+    catch { res.sendStatus(503); }
+  });
+  app.use((req,res) => res.sendStatus(404));
+  app.use((err,req,res,next) => res.sendStatus(err.status === 413 ? 413 : 400));
+  return app;
+}
+
+async function start() {
+  const dir = process.env.CREDENTIALS_DIRECTORY || join(__dirname,'../.standalone');
+  const digest = readFileSync(join(dir,'admin.sha256'),'utf8').trim();
+  const client = require('redis').createClient({
+    host:'127.0.0.1',port:Number(process.env.ISAI_REDIS_PORT || 6379),
+    enable_offline_queue:false, retry_strategy:()=>2000
+  });
+  client.on('error',err=>console.error('Local Redis:',err.message));
+  const call = (name,...args) => promisify(client[name].bind(client))(...args);
+  const names = 'isai:standalone:names';
+  const app = createApp({digest,store:{
+    snapshot:()=>call('get','isai:standalone:network'),
+    names:()=>call('hgetall',names),
+    rename:(mac,name)=>name ? call('hset',names,mac,name) : call('hdel',names,mac)
+  }});
+  const server = app.listen(Number(process.env.ISAI_API_PORT || 8838),'127.0.0.1');
+  await once(server,'listening');
+  console.log('FireApi http://127.0.0.1:' + server.address().port + '/dashboard/');
+  return server;
+}
+
+module.exports = {createApp,start};

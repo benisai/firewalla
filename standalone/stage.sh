@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build a self-contained directory without copying Git metadata, secrets, or appliance hooks.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+router=${FIREROUTER_HOME:-$PWD/isai-firerouter}
+rev=$(cat scripts/NODE_MODULES_REVISION.gold)
+[[ $rev =~ ^[0-9a-f]{40}$ && ( ${1:-} == --sources || -f ".standalone/$rev/node_modules/redis/package.json" ) ]] ||
+  { echo "Run bash standalone/dependencies.sh first" >&2; exit 1; }
+grep -q 'process.env.ISAI_STANDALONE' "$router/service/bin/main.js"
+out=$(mktemp -d "${ISAI_STAGE_PARENT:-.standalone}/stage.XXXXXXXX")
+mkdir -p "$out"/{standalone,scripts,alarm,sensor,net2,util,api/{bin,routes,public/dashboard/{css,js}},isai-firerouter/{service/bin,core}} "$out/.standalone"
+cp standalone/{admin.js,isai-api.conf,main.js,sensors.js,policies.js,policies.example.json,start.sh,isai@.service,isai-network.service} "$out/standalone/"
+cp api/bin/www "$out/api/bin/"
+cp api/{app-local,local-server}.js "$out/api/"
+cp api/routes/dashboard.js "$out/api/routes/"
+cp api/public/dashboard/local.html "$out/api/public/dashboard/"
+cp api/public/dashboard/css/{bootstrap.min,local}.css "$out/api/public/dashboard/css/"
+cp api/public/dashboard/js/local.js "$out/api/public/dashboard/js/"
+cp util/hostNames.js "$out/util/"
+cp alarm/PolicyCore.js "$out/alarm/"
+cp sensor/leaseHost.js "$out/sensor/"
+cp net2/{main.js,networkInfo.js,Constants.js,Iptables.js,isMacAddress.js} "$out/net2/"
+cp scripts/NODE_MODULES_REVISION.gold "$out/scripts/"
+cp "$router/service/bin/main.js" "$out/isai-firerouter/service/bin/"
+for file in core/{standalone,ubuntu,ubuntu-network}.js plugins/{dhcp/render,nat/masquerade}.js etc/dnsmasq.dns.conf.template network/ubuntu.example.json; do
+  mkdir -p "$out/isai-firerouter/$(dirname "$file")"
+  cp "$router/$file" "$out/isai-firerouter/$file"
+done
+if [[ ${1:-} == --sources ]]; then
+  cp standalone/dependencies.sh "$out/standalone/"
+else
+  mkdir "$out/.standalone/$rev"
+  cp -R ".standalone/$rev/node_modules" "$out/.standalone/$rev/"
+fi
+ln -s "../.standalone/$rev/node_modules" "$out/isai-firerouter/node_modules"
+chmod -R a+rX "$out"
+(cd "$out" && pwd -P)

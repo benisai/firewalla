@@ -1,0 +1,36 @@
+[hidden]{display:none!important}
+body{background:#f3f6f8;color:#163140;font:15px/1.5 system-ui,sans-serif;padding-bottom:48px}
+header{background:#112e3d;color:white}
+.bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.bar>:last-child{margin-left:auto}
+header .bar{height:68px}
+header strong{letter-spacing:3px;font-size:19px}
+header span{color:#bed2da;border-left:1px solid #58717b;padding-left:14px}
+h1,h2,summary{font-weight:650;letter-spacing:-.03em}
+h1{font-size:30px;margin:0}
+h2,summary{font-size:19px;margin:0}
+.titlebar{margin:36px 0 6px}
+.panel,#cards>div{background:white;border:1px solid #dbe4e9;border-radius:13px;padding:22px;box-shadow:0 3px 7px #173e5205}
+#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:22px 0}
+#cards strong{display:block;font-size:26px;margin-top:4px}
+.eyebrow,#cards span,th{color:#546c79;font-weight:600;letter-spacing:.08em;font-size:12px;text-transform:uppercase}
+#login{margin:10vh auto;max-width:410px;padding:32px}
+#login h1{margin:8px 0 26px}
+#login button{margin:16px 0 0;width:100%}
+#loginError,#errors{color:#973d25;margin-top:10px}
+button,input,textarea{border:1px solid #cbd9df;border-radius:7px;padding:8px 13px;background:white;color:#183f50;font:inherit}
+button{font-size:14px;font-weight:600}
+button:hover{background:#edf4f7}
+button.primary{color:white;background:#086455;border-color:#086455}
+button:disabled{opacity:.5}
+#logout{background:transparent;color:white;border-color:#567681}
+#status,details p{color:#506775}
+.table{margin:18px 0 0;white-space:nowrap}
+.table>tbody>tr>td,.table>thead>tr>th{padding:12px 9px;vertical-align:middle;border-color:#ebf0f3}
+td button{font-size:13px;padding:4px 8px;margin-right:5px}
+.recent{color:#067258;font-weight:650}
+summary{cursor:pointer;display:list-item}
+textarea{width:100%;font:14px monospace;margin-bottom:12px}
+pre,details p{margin:14px 0;white-space:pre-wrap}
+pre:empty{display:none}
+@media(max-width:650px){header span{display:none}#cards{gap:6px}#cards>div{padding:10px}#cards strong{font-size:18px}#cards span{font-size:10px}h1{font-size:23px}.panel{padding:14px}#search{width:100%}}

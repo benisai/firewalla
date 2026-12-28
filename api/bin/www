@@ -17,6 +17,14 @@
 'use strict'
 
 process.title = "FireApi"
+
+if (process.env.ISAI_STANDALONE === '1') {
+  require('../app-local').start().catch(err => {
+    console.error(err.message);
+    process.exit(1);
+  });
+  return;
+}
 process.setMaxListeners(0)
 require('events').EventEmitter.prototype._maxListeners = 100;
 

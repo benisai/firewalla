@@ -1,0 +1,63 @@
+# Local dashboard
+
+Start the [standalone router and main services](README.md) for live data.
+FireApi listens only on **http://127.0.0.1:8838/dashboard/**. Use that address
+exactly. From another computer, forward the same port over SSH, for example
+`ssh -N -L 127.0.0.1:8838:127.0.0.1:8838 user@router`. Do not expose the
+HTTP service on a LAN or public interface.
+
+## From a checkout
+
+After fetching dependencies, run these commands from the Firewalla root.
+
+```sh
+node standalone/admin.js
+bash standalone/start.sh api
+```
+
+Save the generated key in a password manager. Only its SHA-256 digest is
+written to the ignored .standalone/admin.sha256 file. Generation refuses to
+overwrite an existing credential. To rotate, generate a new file at a different
+path, replace the old digest and restart FireApi. Restarting invalidates sessions.
+
+## Ubuntu systemd
+
+The [Ubuntu installer](README.md#single-file-ubuntu-installation) handles this automatically. For manual staging only, run on Ubuntu. The credential
+generator displays a new key once. Skip generation if already provisioned.
+
+```sh
+cd /opt/isai-firewalla
+sudo install -d -m 0755 /etc/isai /etc/systemd/system/isai@api.service.d
+sudo node standalone/admin.js /etc/isai/admin.sha256
+sudo install -m 0644 standalone/isai-api.conf /etc/systemd/system/isai@api.service.d/credentials.conf
+sudo systemctl daemon-reload
+sudo systemctl enable --now isai@api.service
+```
+
+The dashboard polls every 15 seconds. A missing or expired snapshot displays
+a waiting message. Observation-only mode has no assigned LAN or live rule count.
+[Router mode](NETWORK.md) supplies devices and link counters. Renaming a device
+stores a local Redis alias in isai:standalone:names. Clearing it restores the
+discovered name. Drafts are browser-local. A downloaded draft is the complete
+array you edited, **not a merge with current rules**. Review it against the
+existing file before using the [Ubuntu policy procedure](POLICIES.md).
+
+## Authentication and API
+
+One local administrator key, at most eight in-memory sessions, a 30-minute
+idle timeout and an eight-hour session maximum. Background reads do not renew
+sessions. Five failed logins throttle sign-in for up to a minute. All POSTs
+require JSON and the X-Isai header set to 1. Use the session cookie returned
+by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
+
+| Authenticated request | Result |
+|---|---|
+| GET /dashboard/json/stats.json | Snapshot, device names and activity |
+| GET /v1/host/all | Local hosts |
+| GET /v1/system/status | Interfaces, byte counters, rule counts and errors |
+| POST /v1/host/:mac/name | Save the name field for a discovered MAC |
+| POST /v1/policy/preview | Validate a policy array and return the proposed rules |
+
+The local adapter skips the original dashboard's cloud latency, Wi-Fi station
+and VIP queries. No Encipher routes, external scripts or privileged network
+commands are exposed by this API.

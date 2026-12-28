@@ -43,8 +43,11 @@ function arraysEqual(a, b) {
   return _.isEqual(a.sort(), b.sort())
 }
 
-class Policy {
+const PolicyCore = require('./PolicyCore');
+
+class Policy extends PolicyCore {
   constructor(raw) {
+    super();
     if (!raw) throw new Error("Empty policy payload");
     if (!raw.type && !raw['i.type']) throw new Error("Invalid policy payload");
     if (raw.type == 'internet') throw new Error(`Invalid policy type ${raw.type}`);
@@ -240,48 +243,6 @@ class Policy {
       || Constants.RULE_SEQ_REG
   }
 
-  priorityCompare(policy) {
-    if ((this.seq || Constants.RULE_SEQ_REG) != (policy.seq || Constants.RULE_SEQ_REG)) {
-      return (this.seq || Constants.RULE_SEQ_REG) - (policy.seq || Constants.RULE_SEQ_REG)
-    }
-
-    // specificity level, smaller is more specific: device=1, group=2, network=3, all=4
-    const DEVICE_LEVEL = 1, TAG_LEVEL = 2, NETWORK_LEVEL = 3, ALL_LEVEL = 4;
-
-    // specificity of the "apply to" dimension (scope / guids / tag)
-    const scopeLevel = (policy) => {
-      if (!_.isEmpty(policy.scope) || !_.isEmpty(policy.guids)) return DEVICE_LEVEL
-      if (!_.isEmpty(policy.tag)) {
-        if (policy.tag.some(t => t.startsWith(Policy.TAG_PREFIX))) return TAG_LEVEL
-        if (policy.tag.some(t => t.startsWith(Policy.INTF_PREFIX))) return NETWORK_LEVEL
-      }
-      return ALL_LEVEL
-    }
-
-    // specificity of the "target" dimension; only local network types add specificity,
-    // others fall through to ALL_LEVEL so the scope dimension decides
-    const targetLevel = (policy) => {
-      switch (policy.type) {
-        case "device": return DEVICE_LEVEL
-        case "tag": return TAG_LEVEL
-        case "network": return NETWORK_LEVEL
-        default: return ALL_LEVEL
-      }
-    }
-
-    // follow the more specific (smaller) one of either scope or target
-    const levelThis = Math.min(scopeLevel(this), targetLevel(this))
-    const levelThat = Math.min(scopeLevel(policy), targetLevel(policy))
-    if (levelThis != levelThat)
-      return levelThis - levelThat
-
-    if (this.action == policy.action) return 0
-    if (this.action == 'allow' && policy.isBlockAction()) return -1
-    if (this.isBlockAction() && policy.action == 'allow') return 1
-
-    return NaN
-  }
-
   getIdleInfo() {
     if (this.idleTs) {
       const idleTs = Number(this.idleTs);
@@ -326,10 +287,6 @@ class Policy {
   // saved for a connection zssids blocked on its own; enforced like any rule, and removing it also lifts the entry zssids added
   isZssidsBlock() {
     return this.zssidsBlock == "1";
-  }
-
-  isBlockAction() {
-    return ['block', 'app_block'].includes(this.action)
   }
 
   isSecurityBlockPolicy() {
@@ -413,9 +370,6 @@ class Policy {
       && (this.type === 'mac' || this.type === 'internet')
   }
 
-  isDisabled() {
-    return this.disabled && this.disabled == '1'
-  }
   inSchedule(alarmTimestamp) {
     const sysManager = require('../net2/SysManager.js');
     const cronTime = this.cronTime;
@@ -899,7 +853,5 @@ Policy.NUM_VALUE_KEYS = [
   'seq', 'appTimeUsed', 'priority', 'transferredBytes', 'transferredPackets', 'avgPacketBytes', "disturbTimeUsed",
   'expireTs'
 ]
-Policy.INTF_PREFIX = "intf:";
-Policy.TAG_PREFIX = "tag:";
 
 module.exports = Policy

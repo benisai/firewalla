@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Run in the modified checkout, or use --bundle to make a transferable installer.
+set -euo pipefail
+self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
+base=$(dirname "$self")
+payload='' # replaced by --bundle
+work=
+cleanup() {
+  if [[ -n $work && -d $work ]]; then rm -rf -- "$work"; fi
+}
+trap cleanup EXIT
+die() { echo "Isai: $*" >&2; exit 1; }
+digest() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1" | awk '{print $1}'
+  else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
+sources() {
+  local dest=$1 staged
+  if [[ -n $payload ]]; then
+    sed '1,/^# ISAI_PAYLOAD$/d' "$self" | openssl base64 -d > "$work/app.tar.gz"
+    [[ $(digest "$work/app.tar.gz") == "$payload" ]] || die 'Damaged application archive'
+    mkdir "$dest"
+    tar -xzf "$work/app.tar.gz" -C "$dest"
+  else
+    staged=$(ISAI_STAGE_PARENT="$work" bash "$base/stage.sh" --sources)
+    mv "$staged" "$dest"
+  fi
+  local pin
+  pin=$(cat "$dest/scripts/NODE_MODULES_REVISION.gold")
+  [[ $pin =~ ^[0-9a-f]{40}$ && ! -e "$dest/.standalone/$pin" && -f $dest/standalone/dependencies.sh ]] ||
+    die 'Invalid dependency staging directory'
+  for f in api/bin/www net2/main.js isai-firerouter/service/bin/main.js; do
+    grep -q 'process.env.ISAI_STANDALONE' "$dest/$f" || die "Missing standalone support in $f"
+  done
+}
+case ${1:-} in
+  --bundle|--check)
+    work=$(mktemp -d "${TMPDIR:-/tmp}/isai.XXXXXXXX")
+    sources "$work/app"
+    if [[ $1 == --check ]]; then echo "Both standalone profiles and dashboard staged successfully."; exit 0; fi
+    [[ -z $payload ]] || die 'Already bundled'
+    out="$base/../.standalone/install-isai-ubuntu.sh"
+    mkdir -p "$(dirname "$out")"
+    COPYFILE_DISABLE=1 tar -czf "$work/app.tar.gz" -C "$work/app" .
+    sed "s/^payload=''.*/payload='$(digest "$work/app.tar.gz")'/" "$self" > "$work/installer"
+    echo '# ISAI_PAYLOAD' >> "$work/installer"
+    openssl base64 -in "$work/app.tar.gz" >> "$work/installer"
+    install -m 755 "$work/installer" "$out"
+    echo "$out"
+    exit 0 ;;
+  '') ;;
+  *) die 'Usage: install-ubuntu.sh [--check|--bundle]' ;;
+esac
+
+[[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
+source /etc/os-release
+[[ $ID == ubuntu && ( $VERSION_ID == 22.04 || $VERSION_ID == 24.04 ) ]] || die 'Target Ubuntu Server 22.04 or 24.04'
+[[ -d /run/systemd/system && $EUID == 0 ]] || die 'Run with sudo on a systemd host'
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+unset NODE_OPTIONS NODE_PATH
+umask 022
+app=/opt/isai-firewalla
+units=/etc/systemd/system
+services=(isai@router.service isai@main.service isai@api.service)
+files=(isai@.service isai-network.service isai@api.service.d/credentials.conf)
+exec 9>/run/isai-install.lock
+flock -n 9 || die 'Another installer is running'
+if systemctl is-active --quiet isai-network.service || systemctl is-enabled --quiet isai-network.service 2>/dev/null; then
+  die 'An existing router service is active or enabled. Leaving networking untouched.'
+fi
+upgrade=0
+if [[ -e $app || -L $app ]]; then
+  [[ ! -L $app && -f $app/.isai-managed ]] || die "Unmanaged installation at $app"
+  upgrade=1
+else
+  for file in "${files[@]}"; do
+    [[ ! -e $units/$file && ! -L $units/$file ]] || die "Existing unit $file"
+  done
+fi
+install -d /opt
+work=$(mktemp -d /opt/.isai-install.XXXXXXXX)
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates curl git openssl xz-utils \
+  redis-server redis-tools iproute2 iptables dnsmasq-base netplan.io procps
+sources "$work/app"
+new=$work/app
+# Install a private runtime so other applications keep their Node version.
+node=node-v24.24.0-linux-x64
+curl -q -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+  "https://nodejs.org/dist/v24.24.0/$node.tar.xz" -o "$work/node.tar.xz"
+[[ $(digest "$work/node.tar.xz") == e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17 ]] ||
+  die 'Node archive checksum mismatch'
+tar -xJf "$work/node.tar.xz" -C "$new" --strip-components=1 "$node/bin/node"
+bash "$new/standalone/dependencies.sh"
+rev=$(cat "$new/scripts/NODE_MODULES_REVISION.gold")
+bundle=$new/.standalone/$rev
+mv "$bundle/.git" "$work/git-metadata"
+chmod 755 "$new" "$new/.standalone" "$bundle"
+(
+  cd "$new"
+  export NODE_PATH="$bundle/node_modules" ISAI_STANDALONE=1
+  bin/node --no-addons -e 'require("./standalone/main"); require("./api/app-local"); require("./isai-firerouter/core/standalone")'
+  bin/node --no-addons isai-firerouter/core/ubuntu.js isai-firerouter/network/ubuntu.example.json >/dev/null
+  bin/node --no-addons standalone/policies.js preview standalone/policies.example.json >/dev/null
+)
+systemctl enable --now redis-server.service
+[[ $(redis-cli -h 127.0.0.1 ping) == PONG ]] || die 'Local Redis unavailable'
+if (( !upgrade )); then
+  [[ -z $(ss -H -ltn 'sport = :8837 or sport = :8838') ]] || die 'Ports 8837 and 8838 must be free'
+fi
+install -d -m 0755 /etc/isai "$units/isai@api.service.d"
+credential=/etc/isai/admin.sha256
+if [[ ! -e $credential ]]; then
+  "$new/bin/node" "$new/standalone/admin.js" "$credential"
+else
+  [[ -f $credential && ! -L $credential ]] && grep -Eq '^[a-f0-9]{64}$' "$credential" || die 'Invalid administrator digest'
+  echo 'Keeping existing administrator key.'
+fi
+chmod 600 "$credential"
+touch "$new/.isai-managed"
+
+install_units() {
+  install -m 0644 "$app/standalone/isai@.service" "$app/standalone/isai-network.service" "$units/"
+  install -m 0644 "$app/standalone/isai-api.conf" "$units/isai@api.service.d/credentials.conf"
+  systemctl daemon-reload
+}
+rollback() {
+  local status=$?
+  trap - EXIT
+  set +e
+  echo 'Startup failed. Restoring previous service installation.' >&2
+  systemctl disable --now "${services[@]}"
+  if [[ -d $app ]]; then mv "$app" "$work/failed" || exit 1; fi
+  if (( upgrade )); then
+    mv "$work/previous" "$app" || exit 1
+    install_units
+    systemctl enable --now "${services[@]}"
+  else
+    for file in "${files[@]}"; do rm -f -- "$units/$file"; done
+    systemctl daemon-reload
+  fi
+  cleanup
+  exit "$status"
+}
+if (( upgrade )); then
+  systemctl stop "${services[@]}"
+  mv "$app" "$work/previous"
+fi
+trap rollback EXIT
+mv "$new" "$app"
+install_units
+started=$(date +%s)
+systemctl enable --now "${services[@]}"
+ready() {
+  local service
+  for service in "${services[@]}"; do systemctl is-active --quiet "$service" || return 1; done
+  curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8837/v1/config/interfaces >/dev/null || return 1
+  curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8838/dashboard/ >/dev/null || return 1
+  [[ $(curl -q --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8838/v1/system/status) == 401 ]] || return 1
+  redis-cli --raw GET isai:standalone:network | "$app/bin/node" -e '
+    const snap = JSON.parse(require("fs").readFileSync(0,"utf8") || "null");
+    if (!(snap?.observedAt >= Number(process.argv[1])*1000 && snap.interfaces?.length)) process.exit(1)
+  ' "$started"
+}
+for attempt in {1..30}; do
+  if ready 2>/dev/null; then
+    trap cleanup EXIT
+    echo 'Dashboard ready at http://127.0.0.1:8838/dashboard/ (local only). Routing remains off.'
+    exit 0
+  fi
+  sleep 2
+done
+die 'Readiness timeout. Check journalctl -u isai@router -u isai@main -u isai@api'
+exit 1
