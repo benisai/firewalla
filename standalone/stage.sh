@@ -6,10 +6,10 @@ router=${FIREROUTER_HOME:-$PWD/firerouter}
 rev=$(cat scripts/NODE_MODULES_REVISION.gold)
 [[ $rev =~ ^[0-9a-f]{40}$ && ( ${1:-} == --sources || -f ".standalone/$rev/node_modules/redis/package.json" ) ]] ||
   { echo "Run bash standalone/dependencies.sh first" >&2; exit 1; }
-grep -q 'process.env.ISAI_STANDALONE' "$router/service/bin/main.js"
-out=$(mktemp -d "${ISAI_STAGE_PARENT:-.standalone}/stage.XXXXXXXX")
+grep -q 'process.env.FIREWALLA_STANDALONE' "$router/service/bin/main.js"
+out=$(mktemp -d "${FIREWALLA_STAGE_PARENT:-.standalone}/stage.XXXXXXXX")
 mkdir -p "$out"/{standalone,scripts,alarm,sensor,net2,util,api/{bin,routes,public/dashboard/{css,js}},firerouter/{service/bin,core}} "$out/.standalone"
-cp standalone/{admin.js,isai-api.conf,main.js,sensors.js,policies.js,policies.example.json,start.sh,isai@.service,isai-network.service} "$out/standalone/"
+cp standalone/{admin.js,firewalla-api.conf,main.js,sensors.js,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
 cp api/bin/www "$out/api/bin/"
 cp api/{app-local,local-server}.js "$out/api/"
 cp api/routes/dashboard.js "$out/api/routes/"

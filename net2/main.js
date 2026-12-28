@@ -17,7 +17,7 @@
 process.title = "FireMain";
 
 // Dispatch before appliance imports can initialize cloud clients or change networking.
-if (process.env.ISAI_STANDALONE === '1') {
+if (process.env.FIREWALLA_STANDALONE === '1') {
   require('../standalone/main').start().catch(err => {
     console.error(err.message);
     process.exit(1);

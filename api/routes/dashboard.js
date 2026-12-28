@@ -16,7 +16,7 @@
 const express = require('express');
 const router = express.Router();
 
-if (process.env.ISAI_STANDALONE === '1') {
+if (process.env.FIREWALLA_STANDALONE === '1') {
   router.get('/json/stats.json', (req, res) => res.json(res.locals.snapshot));
   module.exports = router;
   return;

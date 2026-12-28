@@ -62,7 +62,7 @@ test('both standalone entry points exchange interface data and only write an exp
     await once(server, 'listening');
     function launch(role, port) {
       const child = spawn('bash', ['standalone/start.sh', role], {
-        env: {...process.env, ISAI_ROUTER_PORT:String(port), ISAI_REDIS_PORT:String(server.address().port)},
+        env: {...process.env, FIREWALLA_ROUTER_PORT:String(port), FIREWALLA_REDIS_PORT:String(server.address().port)},
         stdio:['ignore','pipe','pipe']
       });
       t.after(() => child.kill());
@@ -83,7 +83,7 @@ test('both standalone entry points exchange interface data and only write an exp
     await once(restarted.stdout, 'data');
     const output = once(main.stdout, 'data');
     const [[cmd, key, ttl, value]] = await once(server, 'command');
-    assert.deepEqual([cmd.toLowerCase(), key, ttl], ['setex','isai:standalone:network','45']);
+    assert.deepEqual([cmd.toLowerCase(), key, ttl], ['setex','firewalla:standalone:network','45']);
     assert.deepEqual(JSON.parse(value).interfaces.map(i => i.name), Object.keys(observed));
     assert.ok(Array.isArray(JSON.parse(value).devices));
     assert.match(String((await output)[0]), /FireMain observing/);

@@ -12,7 +12,7 @@ test('FireMain orders device exceptions, device blocks and global policies', () 
   const plan = compile([...example, {...example[0],disabled:true}]);
   assert.equal(plan.count,3);
   const lines = plan.input.split('\n');
-  assert.equal(lines[1],'-F ISAI_POLICY');
+  assert.equal(lines[1],'-F FIREWALLA_POLICY');
   assert.match(lines[2], /192\.0\.2\.5\/32 .*--mac-source 02:00:00:00:00:07 -j RETURN/);
   assert.match(lines[3], /--mac-source .* -j DROP/);
   assert.match(lines[4], /198\.51\.100\.0\/24 .*--dport 443 -j DROP/);

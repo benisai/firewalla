@@ -1,14 +1,14 @@
 [Unit]
-Description=Isai standalone %i (observation only)
+Description=Firewalla standalone %i (observation only)
 After=network.target redis-server.service
 Wants=redis-server.service
 
 [Service]
 Type=simple
 DynamicUser=yes
-WorkingDirectory=/opt/isai-firewalla
-ExecStart=/bin/bash /opt/isai-firewalla/standalone/start.sh %i
-Environment=PATH=/opt/isai-firewalla/bin:/usr/local/bin:/usr/sbin:/usr/bin:/bin
+WorkingDirectory=/opt/firewalla
+ExecStart=/bin/bash /opt/firewalla/standalone/start.sh %i
+Environment=PATH=/opt/firewalla/bin:/usr/local/bin:/usr/sbin:/usr/bin:/bin
 Restart=on-failure
 RestartSec=5s
 NoNewPrivileges=yes

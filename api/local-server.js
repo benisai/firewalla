@@ -33,7 +33,7 @@ function createApp({digest, store, now = Date.now}) {
     });
     if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://' + host))
       return res.sendStatus(403);
-    if (req.method === 'POST' && (!req.is('application/json') || req.headers['x-isai'] !== '1'))
+    if (req.method === 'POST' && (!req.is('application/json') || req.headers['x-firewalla'] !== '1'))
       return res.sendStatus(403);
     next();
   });
@@ -57,10 +57,10 @@ function createApp({digest, store, now = Date.now}) {
     const sid = randomBytes(32).toString('hex');
     if (sessions.size >= 8) sessions.delete(sessions.keys().next().value);
     sessions.set(sid,{created:t,last:t});
-    res.set('Set-Cookie','isai_session=' + sid + '; ' + ttl).sendStatus(204);
+    res.set('Set-Cookie','firewalla_session=' + sid + '; ' + ttl).sendStatus(204);
   });
   app.use((req,res,next) => {
-    const sid = /(?:^|;\s*)isai_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+    const sid = /(?:^|;\s*)firewalla_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
     const session = sessions.get(sid);
     const t = now();
     if (!session || t - session.last >= idle || t - session.created >= 8 * hour) {
@@ -73,7 +73,7 @@ function createApp({digest, store, now = Date.now}) {
   });
   app.post('/v1/session/logout', (req,res) => {
     sessions.delete(res.locals.sid);
-    res.set('Set-Cookie','isai_session=; Max-Age=0; ' + ttl).sendStatus(204);
+    res.set('Set-Cookie','firewalla_session=; Max-Age=0; ' + ttl).sendStatus(204);
   });
   app.post('/v1/session/keepalive', (req,res) => res.sendStatus(204));
   app.post('/v1/policy/preview', (req,res) => {
@@ -119,18 +119,18 @@ async function start() {
   const dir = process.env.CREDENTIALS_DIRECTORY || join(__dirname,'../.standalone');
   const digest = readFileSync(join(dir,'admin.sha256'),'utf8').trim();
   const client = require('redis').createClient({
-    host:'127.0.0.1',port:Number(process.env.ISAI_REDIS_PORT || 6379),
+    host:'127.0.0.1',port:Number(process.env.FIREWALLA_REDIS_PORT || 6379),
     enable_offline_queue:false, retry_strategy:()=>2000
   });
   client.on('error',err=>console.error('Local Redis:',err.message));
   const call = (name,...args) => promisify(client[name].bind(client))(...args);
-  const names = 'isai:standalone:names';
+  const names = 'firewalla:standalone:names';
   const app = createApp({digest,store:{
-    snapshot:()=>call('get','isai:standalone:network'),
+    snapshot:()=>call('get','firewalla:standalone:network'),
     names:()=>call('hgetall',names),
     rename:(mac,name)=>name ? call('hset',names,mac,name) : call('hdel',names,mac)
   }});
-  const server = app.listen(Number(process.env.ISAI_API_PORT || 8838),'127.0.0.1');
+  const server = app.listen(Number(process.env.FIREWALLA_API_PORT || 8838),'127.0.0.1');
   await once(server,'listening');
   console.log('FireApi http://127.0.0.1:' + server.address().port + '/dashboard/');
   return server;

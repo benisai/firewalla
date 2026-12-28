@@ -2,7 +2,7 @@
 
 Use a fresh [Ubuntu router stage](NETWORK.md). The unprivileged FireMain process
 collects observations. The privileged network service initializes the dedicated
-ISAI_POLICY chain before starting dnsmasq. No LAN rules are enabled by installing
+FIREWALLA_POLICY chain before starting dnsmasq. No LAN rules are enabled by installing
 the observation services alone. The policy loader reads only a root-managed
 file. Redis, DHCP hostnames and HTTP requests cannot submit rules.
 
@@ -31,10 +31,10 @@ A missing file at first startup means zero policies. Install an edited file
 before starting the network service or reload a running service.
 
 ```sh
-sudo install -m 0600 policies.json /etc/isai/policies.json
-sudo systemctl reload isai-network.service
-sudo iptables -nvL ISAI_POLICY
-redis-cli GET isai:standalone:network
+sudo install -m 0600 policies.json /etc/firewalla/policies.json
+sudo systemctl reload firewalla-network.service
+sudo iptables -nvL FIREWALLA_POLICY
+redis-cli GET firewalla:standalone:network
 ```
 
 Reload requires a file. An empty array clears local rules. Validation or

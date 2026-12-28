@@ -9,7 +9,7 @@ const {once} = require('node:events');
 // Observe the host's existing configuration. Never infer WAN/LAN roles from NIC order.
 function activeRoles() {
   try {
-    return JSON.parse(fs.readFileSync('/run/isai-network/active.json', 'utf8'));
+    return JSON.parse(fs.readFileSync('/run/firewalla-network/active.json', 'utf8'));
   } catch (err) {
     if (err.code === 'ENOENT') return {};
     throw err;
@@ -23,7 +23,7 @@ function interfaces(source = os.networkInterfaces(), roles = {}) {
     if (!external.length) continue;
     const addresses = family => external.filter(e => e.family === family).map(e => e.cidr);
     const ip4s = addresses('IPv4');
-    const id = createHash('sha256').update('isai-interface/' + name).digest('hex').slice(0, 32);
+    const id = createHash('sha256').update('firewalla-interface/' + name).digest('hex').slice(0, 32);
     const uuid = id.replace(/^(........)(....).(...).(...)(.+)$/, '$1-$2-8$3-8$4-$5');
     const type = name === roles.wan ? 'wan' : name === roles.lan ? 'lan' : 'unassigned';
     result[name] = {
@@ -34,7 +34,7 @@ function interfaces(source = os.networkInterfaces(), roles = {}) {
   return result;
 }
 
-async function start(port = Number(process.env.ISAI_ROUTER_PORT || 8837)) {
+async function start(port = Number(process.env.FIREWALLA_ROUTER_PORT || 8837)) {
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');

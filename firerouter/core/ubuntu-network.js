@@ -6,10 +6,10 @@ const {execFileSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
 const {Address4} = require('ip-address');
 const {render} = require('./ubuntu');
-const dir = '/run/isai-network';
-const overlay = '/run/netplan/99-isai-router.yaml';
+const dir = '/run/firewalla-network';
+const overlay = '/run/netplan/99-firewalla-router.yaml';
 const journal = dir + '/undo.json';
-const profile = '/etc/isai/network.json';
+const profile = '/etc/firewalla/network.json';
 const run = (cmd, ...args) => execFileSync(cmd, args, {encoding:'utf8', timeout:30000}).trim();
 const read = file => fs.readFileSync(file, 'utf8');
 const save = (path, data) => {
@@ -62,17 +62,17 @@ function apply(config, sys) {
   }
   // The local policy service replaces the guard atomically after network setup.
   // Keep forwarding closed until the initial policy transaction succeeds.
-  rule('filter', '-N', 'ISAI_POLICY');
-  remember(['iptables', '-w', '5', '-t', 'filter', '-F', 'ISAI_POLICY']);
-  execute('iptables', '-w', '5', '-t', 'filter', '-A', 'ISAI_POLICY', '-j', 'DROP');
-  rule('filter', '-N', 'ISAI_FWD');
-  rule('filter', '-A', 'ISAI_FWD', '-i', lan, '-o', wan, '-s', network, '-j', 'ISAI_POLICY');
-  rule('filter', '-A', 'ISAI_FWD', '-i', wan, '-o', lan, '-d', network,
+  rule('filter', '-N', 'FIREWALLA_POLICY');
+  remember(['iptables', '-w', '5', '-t', 'filter', '-F', 'FIREWALLA_POLICY']);
+  execute('iptables', '-w', '5', '-t', 'filter', '-A', 'FIREWALLA_POLICY', '-j', 'DROP');
+  rule('filter', '-N', 'FIREWALLA_FWD');
+  rule('filter', '-A', 'FIREWALLA_FWD', '-i', lan, '-o', wan, '-s', network, '-j', 'FIREWALLA_POLICY');
+  rule('filter', '-A', 'FIREWALLA_FWD', '-i', wan, '-o', lan, '-d', network,
     '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT');
-  rule('filter', '-A', 'ISAI_FWD', '-i', lan, '-o', wan, '-s', network,
+  rule('filter', '-A', 'FIREWALLA_FWD', '-i', lan, '-o', wan, '-s', network,
     '-m', 'conntrack', '--ctstate', 'NEW,ESTABLISHED,RELATED', '-j', 'ACCEPT');
-  rule('filter', '-A', 'ISAI_FWD', '-j', 'DROP');
-  rule('filter', '-I', 'FORWARD', '-j', 'ISAI_FWD');
+  rule('filter', '-A', 'FIREWALLA_FWD', '-j', 'DROP');
+  rule('filter', '-I', 'FORWARD', '-j', 'FIREWALLA_FWD');
   rule('nat', '-A', 'POSTROUTING', ...nat);
   remember(['sysctl', '-w', 'net.ipv4.ip_forward=0']);
   execute('sysctl', '-w', 'net.ipv4.ip_forward=1');
@@ -142,13 +142,13 @@ async function main(action) {
     fs.renameSync(dir + '/pending.json', dir + '/active.json');
     const {id} = JSON.parse(read(dir + '/active.json'));
     for (let i = 0; i < 120; i++) {
-      if (fs.existsSync('/etc/isai/confirmed') && read('/etc/isai/confirmed').trim() === id) return;
+      if (fs.existsSync('/etc/firewalla/confirmed') && read('/etc/firewalla/confirmed').trim() === id) return;
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
     throw Error('Network trial expired');
   } else if (action === 'confirm') {
     const {id} = JSON.parse(read(dir + '/active.json'));
-    fs.writeFileSync('/etc/isai/confirmed', id + '\n', {mode:0o600});
+    fs.writeFileSync('/etc/firewalla/confirmed', id + '\n', {mode:0o600});
   } else throw Error('Unknown network action');
 }
 

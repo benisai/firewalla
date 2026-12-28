@@ -73,12 +73,12 @@ function render(config) {
   const dnsmasq = [
     ...base.map(line => line.replace('%INTERFACE%', lan)),
     'no-resolv', 'no-hosts', 'domain-needed', 'dhcp-authoritative',
-    'dhcp-leasefile=/run/isai-network/leases', 'pid-file=/run/isai-network/dnsmasq.pid',
+    'dhcp-leasefile=/run/firewalla-network/leases', 'pid-file=/run/firewalla-network/dnsmasq.pid',
     ...(auto ? ['server=127.0.0.53'] : servers.map(ip => 'server=' + ip)),
     dhcp(lan, [], from, to, local.mask, pool.lease, local.ip, pool.nameservers), ''
   ].join('\n');
   return {wan, lan, network:local.network, gateway:local.ip, auto, netplan, dnsmasq,
-    nat:masquerade(local.network, wan, 'isai-router')};
+    nat:masquerade(local.network, wan, 'firewalla-router')};
 }
 
 module.exports = {render};

@@ -13,7 +13,7 @@ test('Gold-style profile renders LAN-only DHCP/DNS and outbound NAT', () => {
   assert.match(p.dnsmasq, /dhcp-range=tag:enp2s0,10.10.0.10,10.10.0.250,255.255.255.0,86400/);
   assert.match(p.dnsmasq, /dhcp-option=tag:enp2s0,6,10.10.0.1/);
   assert.doesNotMatch(p.dnsmasq, /home\/pi|enp1s0|%INTERFACE/);
-  assert.deepEqual(p.nat, ['-s','10.10.0.0/24','-o','enp1s0','-m','comment','--comment','isai-router','-j','MASQUERADE']);
+  assert.deepEqual(p.nat, ['-s','10.10.0.0/24','-o','enp1s0','-m','comment','--comment','firewalla-router','-j','MASQUERADE']);
 });
 
 test('static WAN with explicit DNS and role reporting', () => {
@@ -74,9 +74,9 @@ test('guard chain precedes forwarding and rollback reverses only owned rules', (
   assert.equal(log[n],'sysctl -w net.ipv4.ip_forward=0');
   assert.match(log[n+1],/-D POSTROUTING/);
   assert.equal(log.at(-1),'restored');
-  assert.deepEqual(log.filter(s=>s.includes(' -F ')), ['iptables -w 5 -t filter -F ISAI_POLICY']);
-  const guard = log.findIndex(s=>s.includes('-A ISAI_POLICY -j DROP'));
-  const policy = log.findIndex(s=>s.endsWith('-j ISAI_POLICY'));
+  assert.deepEqual(log.filter(s=>s.includes(' -F ')), ['iptables -w 5 -t filter -F FIREWALLA_POLICY']);
+  const guard = log.findIndex(s=>s.includes('-A FIREWALLA_POLICY -j DROP'));
+  const policy = log.findIndex(s=>s.endsWith('-j FIREWALLA_POLICY'));
   const allow = log.findIndex(s=>s.includes('NEW,ESTABLISHED,RELATED'));
   assert.ok(guard >= 0 && guard < policy && policy < allow && allow < n);
 });

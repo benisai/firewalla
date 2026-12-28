@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export FIREWALLA_HOME="$PWD"
 export FIREROUTER_HOME="${FIREROUTER_HOME:-$PWD/firerouter}"
-export ISAI_STANDALONE=1
+export FIREWALLA_STANDALONE=1
 node -e 'if (+process.versions.node.split(".")[0] !== 24) throw Error("Use Node.js 24 for this profile")'
 case "${1:-}" in
   router) entry="$FIREROUTER_HOME/service/bin/main.js" ;;
@@ -14,5 +14,5 @@ case "${1:-}" in
   *) echo "Usage: bash standalone/start.sh router|main|api" >&2; exit 2 ;;
 esac
 # An unmodified router checkout would start the appliance network stack.
-grep -q 'process.env.ISAI_STANDALONE' "$entry" || { echo "Standalone entry point missing: $entry" >&2; exit 1; }
+grep -q 'process.env.FIREWALLA_STANDALONE' "$entry" || { echo "Standalone entry point missing: $entry" >&2; exit 1; }
 exec node --no-addons "$entry"

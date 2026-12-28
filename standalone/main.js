@@ -6,7 +6,7 @@ const networkInfo = require('../net2/networkInfo');
 const {promisify} = require('node:util');
 
 // Keep observations separate from the appliance's active routing and policy keys.
-const key = 'isai:standalone:network';
+const key = 'firewalla:standalone:network';
 async function observe(port) {
   const response = await fetch('http://127.0.0.1:' + port + '/v1/config/interfaces', {
     redirect: 'error', signal: AbortSignal.timeout(4000)
@@ -23,9 +23,9 @@ async function observe(port) {
 }
 
 async function start() {
-  const port = Number(process.env.ISAI_ROUTER_PORT || 8837);
+  const port = Number(process.env.FIREWALLA_ROUTER_PORT || 8837);
   const client = redis.createClient({
-    host: '127.0.0.1', port: Number(process.env.ISAI_REDIS_PORT || 6379),
+    host: '127.0.0.1', port: Number(process.env.FIREWALLA_REDIS_PORT || 6379),
     enable_offline_queue: false, retry_strategy: () => 2000
   });
   client.on('error', err => console.error('Local Redis:', err.message));

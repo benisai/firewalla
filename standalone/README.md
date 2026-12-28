@@ -9,15 +9,17 @@ VPN installation and sensors. It does not protect or route traffic.
 FireRouter serves GET /v1/config/interfaces on 127.0.0.1:8837. Local processes
 can read interface names, addresses and MACs. Interfaces with addresses are
 reported as unassigned. FireMain uses the original network conversion code and
-refreshes one Redis DB 0 key, `isai:standalone:network`, every 15 seconds
+refreshes one Redis DB 0 key, `firewalla:standalone:network`, every 15 seconds
 with a 45-second TTL. A running process alone does not indicate readiness.
 Check the snapshot timestamp and logs. Use a local Redis instance reserved for
 this installation. The default is 127.0.0.1:6379.
 
 ## Single-file Ubuntu installation
 
-Copy [install-isai-ubuntu.sh](../install-isai-ubuntu.sh) to a fresh Ubuntu Server
-22.04 or 24.04 amd64 VM and run `sudo bash install-isai-ubuntu.sh`. Internet
+Use `firewalla` as the VM hostname. The installer leaves your chosen hostname unchanged.
+
+Copy [install-firewalla-ubuntu.sh](../install-firewalla-ubuntu.sh) to a fresh Ubuntu Server
+22.04 or 24.04 amd64 VM and run `sudo bash install-firewalla-ubuntu.sh`. Internet
 access is required for Ubuntu packages, the pinned dependencies and Node 24.
 Save the administrator key displayed on first install. The installer starts
 the observation services and dashboard. Routing stays off.
@@ -29,8 +31,8 @@ To refresh the portable file after source changes, run from the repository root.
 
 ```sh
 bash standalone/install-ubuntu.sh --bundle
-bash .standalone/install-isai-ubuntu.sh --check
-cp .standalone/install-isai-ubuntu.sh install-isai-ubuntu.sh
+bash .standalone/install-firewalla-ubuntu.sh --check
+cp .standalone/install-firewalla-ubuntu.sh install-firewalla-ubuntu.sh
 ```
 
 ## Prepare and test

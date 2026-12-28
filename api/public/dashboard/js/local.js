@@ -3,7 +3,7 @@ const el = id => document.getElementById(id);
 let data, generation = 0, lastActivity = 0;
 async function api(path, body) {
   return fetch(path, body === undefined ? {} : {
-    method:'POST',headers:{'Content-Type':'application/json','X-Isai':'1'},body:JSON.stringify(body)
+    method:'POST',headers:{'Content-Type':'application/json','X-Firewalla':'1'},body:JSON.stringify(body)
   });
 }
 function session(active) {

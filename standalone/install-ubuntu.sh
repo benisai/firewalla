@@ -9,7 +9,7 @@ cleanup() {
   if [[ -n $work && -d $work ]]; then rm -rf -- "$work"; fi
 }
 trap cleanup EXIT
-die() { echo "Isai: $*" >&2; exit 1; }
+die() { echo "Firewalla: $*" >&2; exit 1; }
 digest() {
   if command -v sha256sum >/dev/null; then sha256sum "$1" | awk '{print $1}'
   else shasum -a 256 "$1" | awk '{print $1}'; fi
@@ -17,12 +17,12 @@ digest() {
 sources() {
   local dest=$1 staged
   if [[ -n $payload ]]; then
-    sed '1,/^# ISAI_PAYLOAD$/d' "$self" | openssl base64 -d > "$work/app.tar.gz"
+    sed '1,/^# FIREWALLA_PAYLOAD$/d' "$self" | openssl base64 -d > "$work/app.tar.gz"
     [[ $(digest "$work/app.tar.gz") == "$payload" ]] || die 'Damaged application archive'
     mkdir "$dest"
     tar -xzf "$work/app.tar.gz" -C "$dest"
   else
-    staged=$(ISAI_STAGE_PARENT="$work" bash "$base/stage.sh" --sources)
+    staged=$(FIREWALLA_STAGE_PARENT="$work" bash "$base/stage.sh" --sources)
     mv "$staged" "$dest"
   fi
   local pin
@@ -30,20 +30,20 @@ sources() {
   [[ $pin =~ ^[0-9a-f]{40}$ && ! -e "$dest/.standalone/$pin" && -f $dest/standalone/dependencies.sh ]] ||
     die 'Invalid dependency staging directory'
   for f in api/bin/www net2/main.js firerouter/service/bin/main.js; do
-    grep -q 'process.env.ISAI_STANDALONE' "$dest/$f" || die "Missing standalone support in $f"
+    grep -q 'process.env.FIREWALLA_STANDALONE' "$dest/$f" || die "Missing standalone support in $f"
   done
 }
 case ${1:-} in
   --bundle|--check)
-    work=$(mktemp -d "${TMPDIR:-/tmp}/isai.XXXXXXXX")
+    work=$(mktemp -d "${TMPDIR:-/tmp}/firewalla.XXXXXXXX")
     sources "$work/app"
     if [[ $1 == --check ]]; then echo "Both standalone profiles and dashboard staged successfully."; exit 0; fi
     [[ -z $payload ]] || die 'Already bundled'
-    out="$base/../.standalone/install-isai-ubuntu.sh"
+    out="$base/../.standalone/install-firewalla-ubuntu.sh"
     mkdir -p "$(dirname "$out")"
     COPYFILE_DISABLE=1 tar -czf "$work/app.tar.gz" -C "$work/app" .
     sed "s/^payload=''.*/payload='$(digest "$work/app.tar.gz")'/" "$self" > "$work/installer"
-    echo '# ISAI_PAYLOAD' >> "$work/installer"
+    echo '# FIREWALLA_PAYLOAD' >> "$work/installer"
     openssl base64 -in "$work/app.tar.gz" >> "$work/installer"
     install -m 755 "$work/installer" "$out"
     echo "$out"
@@ -59,18 +59,18 @@ source /etc/os-release
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 unset NODE_OPTIONS NODE_PATH
 umask 022
-app=/opt/isai-firewalla
+app=/opt/firewalla
 units=/etc/systemd/system
-services=(isai@router.service isai@main.service isai@api.service)
-files=(isai@.service isai-network.service isai@api.service.d/credentials.conf)
-exec 9>/run/isai-install.lock
+services=(firewalla@router.service firewalla@main.service firewalla@api.service)
+files=(firewalla@.service firewalla-network.service firewalla@api.service.d/credentials.conf)
+exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
-if systemctl is-active --quiet isai-network.service || systemctl is-enabled --quiet isai-network.service 2>/dev/null; then
+if systemctl is-active --quiet firewalla-network.service || systemctl is-enabled --quiet firewalla-network.service 2>/dev/null; then
   die 'An existing router service is active or enabled. Leaving networking untouched.'
 fi
 upgrade=0
 if [[ -e $app || -L $app ]]; then
-  [[ ! -L $app && -f $app/.isai-managed ]] || die "Unmanaged installation at $app"
+  [[ ! -L $app && -f $app/.firewalla-managed ]] || die "Unmanaged installation at $app"
   upgrade=1
 else
   for file in "${files[@]}"; do
@@ -78,7 +78,7 @@ else
   done
 fi
 install -d /opt
-work=$(mktemp -d /opt/.isai-install.XXXXXXXX)
+work=$(mktemp -d /opt/.firewalla-install.XXXXXXXX)
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends ca-certificates curl git openssl xz-utils \
@@ -99,7 +99,7 @@ mv "$bundle/.git" "$work/git-metadata"
 chmod 755 "$new" "$new/.standalone" "$bundle"
 (
   cd "$new"
-  export NODE_PATH="$bundle/node_modules" ISAI_STANDALONE=1
+  export NODE_PATH="$bundle/node_modules" FIREWALLA_STANDALONE=1
   bin/node --no-addons -e 'require("./standalone/main"); require("./api/app-local"); require("./firerouter/core/standalone")'
   bin/node --no-addons firerouter/core/ubuntu.js firerouter/network/ubuntu.example.json >/dev/null
   bin/node --no-addons standalone/policies.js preview standalone/policies.example.json >/dev/null
@@ -109,8 +109,8 @@ systemctl enable --now redis-server.service
 if (( !upgrade )); then
   [[ -z $(ss -H -ltn 'sport = :8837 or sport = :8838') ]] || die 'Ports 8837 and 8838 must be free'
 fi
-install -d -m 0755 /etc/isai "$units/isai@api.service.d"
-credential=/etc/isai/admin.sha256
+install -d -m 0755 /etc/firewalla "$units/firewalla@api.service.d"
+credential=/etc/firewalla/admin.sha256
 if [[ ! -e $credential ]]; then
   "$new/bin/node" "$new/standalone/admin.js" "$credential"
 else
@@ -118,11 +118,11 @@ else
   echo 'Keeping existing administrator key.'
 fi
 chmod 600 "$credential"
-touch "$new/.isai-managed"
+touch "$new/.firewalla-managed"
 
 install_units() {
-  install -m 0644 "$app/standalone/isai@.service" "$app/standalone/isai-network.service" "$units/"
-  install -m 0644 "$app/standalone/isai-api.conf" "$units/isai@api.service.d/credentials.conf"
+  install -m 0644 "$app/standalone/firewalla@.service" "$app/standalone/firewalla-network.service" "$units/"
+  install -m 0644 "$app/standalone/firewalla-api.conf" "$units/firewalla@api.service.d/credentials.conf"
   systemctl daemon-reload
 }
 rollback() {
@@ -158,7 +158,7 @@ ready() {
   curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8837/v1/config/interfaces >/dev/null || return 1
   curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8838/dashboard/ >/dev/null || return 1
   [[ $(curl -q --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8838/v1/system/status) == 401 ]] || return 1
-  redis-cli --raw GET isai:standalone:network | "$app/bin/node" -e '
+  redis-cli --raw GET firewalla:standalone:network | "$app/bin/node" -e '
     const snap = JSON.parse(require("fs").readFileSync(0,"utf8") || "null");
     if (!(snap?.observedAt >= Number(process.argv[1])*1000 && snap.interfaces?.length)) process.exit(1)
   ' "$started"
@@ -171,5 +171,5 @@ for attempt in {1..30}; do
   fi
   sleep 2
 done
-die 'Readiness timeout. Check journalctl -u isai@router -u isai@main -u isai@api'
+die 'Readiness timeout. Check journalctl -u firewalla@router -u firewalla@main -u firewalla@api'
 exit 1

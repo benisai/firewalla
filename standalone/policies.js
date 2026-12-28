@@ -8,7 +8,7 @@ const PolicyCore = require('../alarm/PolicyCore');
 const {Rule} = require('../net2/Iptables');
 const isMac = require('../net2/isMacAddress');
 
-const chain = 'ISAI_POLICY';
+const chain = 'FIREWALLA_POLICY';
 const fields = new Set(['type', 'target', 'action', 'scope', 'seq', 'disabled', 'protocol', 'remotePort']);
 const validMac = mac => typeof mac === 'string' && isMac(mac) &&
   !(parseInt(mac.slice(0, 2), 16) & 1) && mac !== '00:00:00:00:00:00';
@@ -69,7 +69,7 @@ function apply(plan, execute = execFileSync) {
 }
 
 function main(action, previewFile) {
-  const path = '/etc/isai/policies.json';
+  const path = '/etc/firewalla/policies.json';
   const text = action === 'preview' ? fs.readFileSync(previewFile, 'utf8') :
     action === 'init' && !fs.existsSync(path) ? '[]' : fs.readFileSync(path, 'utf8');
   const plan = compile(JSON.parse(text));
@@ -77,7 +77,7 @@ function main(action, previewFile) {
   if (!['init','reload'].includes(action) || process.platform !== 'linux' || process.getuid() !== 0)
     throw Error('Only the Ubuntu networking service can apply policies');
   apply(plan);
-  const status = '/run/isai-network/policies.json';
+  const status = '/run/firewalla-network/policies.json';
   fs.writeFileSync(status + '.new', JSON.stringify({count:plan.count, rules:plan.rules, appliedAt:Date.now()}),
     {mode:0o644});
   fs.renameSync(status + '.new', status);

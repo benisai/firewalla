@@ -73,10 +73,10 @@ async function collect(interfaces, previous = []) {
   }
   const ip = async args => JSON.parse((await exec('ip', ['-j', ...args], {timeout:3000})).stdout);
   const [leases, neighbors, links, policies] = await Promise.all([
-    sensor('leases', () => readFile('/run/isai-network/leases','utf8'), ''),
+    sensor('leases', () => readFile('/run/firewalla-network/leases','utf8'), ''),
     sensor('neighbors', () => ip(['-4','neigh','show','dev',lan.name]), []),
     sensor('links', () => ip(['-s','link','show']), []),
-    sensor('policies', async () => JSON.parse(await readFile('/run/isai-network/policies.json','utf8')), null)
+    sensor('policies', async () => JSON.parse(await readFile('/run/firewalla-network/policies.json','utf8')), null)
   ]);
   const devices = discover(lan, leases, neighbors, previous.filter(d => d.intf === lan.uuid), Math.floor(Date.now()/1000));
   const stats = links.filter(l => interfaces.some(i => i.name === l.ifname && ['wan','lan'].includes(i.type)))

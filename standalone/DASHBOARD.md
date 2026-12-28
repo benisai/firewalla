@@ -26,18 +26,18 @@ The [Ubuntu installer](README.md#single-file-ubuntu-installation) handles this a
 generator displays a new key once. Skip generation if already provisioned.
 
 ```sh
-cd /opt/isai-firewalla
-sudo install -d -m 0755 /etc/isai /etc/systemd/system/isai@api.service.d
-sudo node standalone/admin.js /etc/isai/admin.sha256
-sudo install -m 0644 standalone/isai-api.conf /etc/systemd/system/isai@api.service.d/credentials.conf
+cd /opt/firewalla
+sudo install -d -m 0755 /etc/firewalla /etc/systemd/system/firewalla@api.service.d
+sudo node standalone/admin.js /etc/firewalla/admin.sha256
+sudo install -m 0644 standalone/firewalla-api.conf /etc/systemd/system/firewalla@api.service.d/credentials.conf
 sudo systemctl daemon-reload
-sudo systemctl enable --now isai@api.service
+sudo systemctl enable --now firewalla@api.service
 ```
 
 The dashboard polls every 15 seconds. A missing or expired snapshot displays
 a waiting message. Observation-only mode has no assigned LAN or live rule count.
 [Router mode](NETWORK.md) supplies devices and link counters. Renaming a device
-stores a local Redis alias in isai:standalone:names. Clearing it restores the
+stores a local Redis alias in firewalla:standalone:names. Clearing it restores the
 discovered name. Drafts are browser-local. A downloaded draft is the complete
 array you edited, **not a merge with current rules**. Review it against the
 existing file before using the [Ubuntu policy procedure](POLICIES.md).
@@ -47,7 +47,7 @@ existing file before using the [Ubuntu policy procedure](POLICIES.md).
 One local administrator key, at most eight in-memory sessions, a 30-minute
 idle timeout and an eight-hour session maximum. Background reads do not renew
 sessions. Five failed logins throttle sign-in for up to a minute. All POSTs
-require JSON and the X-Isai header set to 1. Use the session cookie returned
+require JSON and the X-Firewalla header set to 1. Use the session cookie returned
 by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 
 | Authenticated request | Result |

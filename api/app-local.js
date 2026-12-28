@@ -19,7 +19,7 @@
 'use strict';
 
 // Resolve before any appliance routes initialize pairing or cloud clients.
-if (process.env.ISAI_STANDALONE === '1') {
+if (process.env.FIREWALLA_STANDALONE === '1') {
   module.exports = require('./local-server');
   return;
 }
