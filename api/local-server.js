@@ -1,11 +1,11 @@
 'use strict';
+const runtime = require('../standalone/runtime');
 
 const express = require('express');
 const {readFileSync,existsSync} = require('node:fs');
 const {join} = require('node:path');
 const {once} = require('node:events');
 const {networkInterfaces} = require('node:os');
-const {promisify} = require('node:util');
 const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
 const {getPreferredName} = require('../util/hostNames');
 const isMac = require('../net2/isMacAddress');
@@ -307,12 +307,7 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
 async function start() {
   const dir = process.env.CREDENTIALS_DIRECTORY || join(__dirname,'../.standalone');
   const digest = readFileSync(join(dir,'admin.sha256'),'utf8').trim();
-  const client = require('redis').createClient({
-    host:'127.0.0.1',port:Number(process.env.FIREWALLA_REDIS_PORT || 6379),
-    enable_offline_queue:false, retry_strategy:()=>2000
-  });
-  client.on('error',err=>console.error('Local Redis:',err.message));
-  const call = (name,...args) => promisify(client[name].bind(client))(...args);
+  const {call} = runtime.redis();
   const names = 'firewalla:standalone:names';
   const history = openHistory(process.env.STATE_DIRECTORY ? join(process.env.STATE_DIRECTORY,'flows.sqlite') : ':memory:');
   const app = createApp({digest,history,store:{
@@ -320,11 +315,11 @@ async function start() {
     speed:speed(call),
     quality:quality(call),
     forSource:source=>quality(call,Date.now,source),
-    snapshot:()=>call('get','firewalla:standalone:network'),
+    snapshot:()=>call('get',runtime.config.snapshot),
     names:()=>call('hgetall',names),
     rename:(mac,name)=>name ? call('hset',names,mac,name) : call('hdel',names,mac)
   }});
-  const server = app.listen(Number(process.env.FIREWALLA_API_PORT || 8838),'127.0.0.1');
+  const server = app.listen(runtime.config.apiPort,runtime.config.host);
   await once(server,'listening');
   let syncing = false;
   const collect = async () => {

@@ -36,9 +36,19 @@ test('appliance DHCP mode still resolves the gateway and calls the writer', asyn
   assert.equal(result[0].gatewayMac, '02:00:00:00:00:01');
 });
 
-test('both standalone entry points exchange interface data and only write an expiring snapshot',
+test('packaged Ubuntu platform and SysManager work without appliance services',()=>{
+  require('node:child_process').execFileSync(process.execPath,['--no-addons','standalone/check-runtime.js'],{
+    env:{...process.env,FIREWALLA_STANDALONE:'1'},timeout:5000
+  });
+});
+
+test('all five standalone services start with loopback TCP only and recover from router delay',
   {timeout: 14000}, async t => {
     // RESP stub on an ephemeral loopback port. Never touch a developer database.
+    const fs = require('node:fs');
+    const dir = fs.mkdtempSync(require('node:os').tmpdir()+'/offline-');
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    fs.writeFileSync(dir+'/admin.sha256','a'.repeat(64));
     const server = net.createServer(socket => {
       let buffer = '';
       socket.on('data', chunk => {
@@ -52,7 +62,7 @@ test('both standalone entry points exchange interface data and only write an exp
           if (args[0].toLowerCase() === 'info') socket.write('$0\r\n\r\n');
           else {
             server.emit('command', args);
-            socket.write('+OK\r\n');
+            socket.write(args[0].toLowerCase()==='get'?'$-1\r\n':'+OK\r\n');
           }
         }
       });
@@ -62,7 +72,9 @@ test('both standalone entry points exchange interface data and only write an exp
     await once(server, 'listening');
     function launch(role, port) {
       const child = spawn('bash', ['standalone/start.sh', role], {
-        env: {...process.env, FIREWALLA_ROUTER_PORT:String(port), FIREWALLA_REDIS_PORT:String(server.address().port)},
+        env: {...process.env, FIREWALLA_API_PORT:'0', CREDENTIALS_DIRECTORY:dir, STATE_DIRECTORY:dir,
+          NODE_OPTIONS:'--require "'+require.resolve('./offline-guard.cjs')+'"',
+          FIREWALLA_ROUTER_PORT:String(port), FIREWALLA_REDIS_PORT:String(server.address().port)},
         stdio:['ignore','pipe','pipe']
       });
       t.after(() => child.kill());
@@ -85,7 +97,21 @@ test('both standalone entry points exchange interface data and only write an exp
     const [[cmd, key, ttl, value]] = await once(server, 'command');
     assert.deepEqual([cmd.toLowerCase(), key, ttl], ['setex','firewalla:standalone:network','45']);
     assert.deepEqual(JSON.parse(value).interfaces.map(i => i.name), Object.keys(observed));
+    assert.equal(JSON.parse(value).platform,'ubuntu');
     assert.ok(Array.isArray(JSON.parse(value).devices));
+    const beats = new Set();
+    const ready = new Promise(resolve=>server.on('command',([cmd,key])=>{
+      if (cmd.toLowerCase()==='setex' && key.endsWith(':alive')) beats.add(key);
+      if (beats.size===2) resolve();
+    }));
+    const monitor = launch('monitor',port);
+    const speed = launch('speed',port);
+    const api = launch('api',port);
+    const [apiLine] = await once(api.stdout,'data');
+    const address = apiLine.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+    assert.equal((await fetch(address+'/v1/system/status')).status,401);
+    await ready;
+    for (const child of [main,restarted,monitor,speed,api]) assert.equal(child.exitCode,null);
     assert.match(String((await output)[0]), /FireMain observing/);
   });
 

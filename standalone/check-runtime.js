@@ -1,0 +1,39 @@
+'use strict';
+
+// Installer smoke test, run inside an isolated network namespace on Ubuntu.
+const assert = require('node:assert/strict');
+async function check() {
+  assert.equal(process.env.FIREWALLA_STANDALONE,'1');
+  const fw = require('../net2/Firewalla');
+  const platform = require('../platform/PlatformLoader').getPlatform();
+  assert.equal(platform.getName(),'ubuntu');
+  assert.equal(require('../firerouter/platform/PlatformLoader').getPlatform(),platform);
+  assert.equal(platform.getNetworkStatePath(),'/run/firewalla-network/active.json');
+  assert.equal(fw.getUserConfigFolder(),'/etc/firewalla');
+  assert.equal(fw.getBoneInfo,undefined);
+  const system = require('../net2/SysManager');
+  const router = require('../firerouter/core/standalone');
+  const addr = cidr=>[{family:'IPv4',cidr,mac:'02:00:00:00:00:01'}];
+  const intfNameMap = router.interfaces({
+    outside:addr('192.0.2.2/24'),inside:addr('10.10.0.1/24'),spare:addr('198.51.100.1/24')
+  },{wan:'outside',lan:'inside',gateway:'192.0.2.1'});
+  const snapshot = await require('../net2/networkInfo')({intfNameMap,mode:'observe',dhcpMode:'dhcp'});
+  assert.equal(system.refresh(snapshot).length,3);
+  assert.deepEqual(system.getInterfaces().map(i=>i.name),['inside']);
+  assert.equal(system.myDefaultGateway(),'192.0.2.1');
+  assert.equal(system.myDefaultWanIp(),'192.0.2.2');
+  assert.equal(system.myIp(),'10.10.0.1');
+  assert.equal(system.getInterfaceViaUUID(intfNameMap.inside.config.meta.uuid).active,true);
+  system.refresh([snapshot.find(i=>i.name==='spare')]);
+  assert.equal(system.getMonitoringInterfaces().length,0);
+  assert.equal(system.myDefaultWanIp(),null);
+  assert.equal(system.getInterface('inside'),undefined);
+  require('./main');
+  require('./monitor');
+  require('./speed');
+  require('../api/app-local');
+  assert.deepEqual(Object.keys(require.cache).filter(path=>
+    /\/(encipher\/|lib\/Bone\.js|sys\/kickstart\.js|net2\/(FWCloudWrapper|EncipherTool|config)\.js)/i.test(path)),[]);
+}
+if (require.main === module) check().catch(error=>{ console.error(error); process.exitCode=1; });
+module.exports = check;

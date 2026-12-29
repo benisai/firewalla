@@ -26,7 +26,9 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
+  for f in standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
+    platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
+    standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -106,6 +108,7 @@ case ${1:-} in
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
+  --foundation) [[ $# == 1 ]] || die 'Usage: --foundation' ;;
   --web-ui)
     [[ $# == 1 ]] || die "Usage: --web-ui"
     bash "$self" --device-controls
@@ -118,7 +121,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -140,6 +143,59 @@ files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service fir
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
+if [[ ${1:-} == --foundation ]]; then
+  [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed Firewalla installation required'
+  [[ ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
+  workers=(firewalla@{router,main,api,monitor,speed}.service)
+  for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc" || die "Start $svc first"; done
+  work=$(mktemp -d /opt/.firewalla-foundation.XXXXXXXX)
+  sources "$work/app"
+  for f in scripts/NODE_MODULES_REVISION.gold net2/networkInfo.js standalone/start.sh api/app-local.js standalone/lan.js; do
+    cmp -s "$app/$f" "$work/app/$f" || die "Incompatible installation at $f"
+  done
+  export NODE_PATH="$app/firerouter/node_modules" FIREWALLA_STANDALONE=1
+  changes=(platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
+    net2/{InterfaceView,SysManager,Firewalla}.js standalone/{runtime,system,check-runtime,sensors,main,monitor,speed}.js
+    firerouter/core/standalone.js api/local-server.js)
+  for f in "${changes[@]}"; do
+    [[ ! -L $app/$f && $(realpath -m "$app/$f") == "$app/$f" ]] || die "Unexpected symlink at $f"
+    "$app/bin/node" --check "$work/app/$f"
+    if [[ -e $app/$f ]]; then install -D -m 0644 "$app/$f" "$work/old/$f"; fi
+  done
+  unshare --net "$app/bin/node" --no-addons "$work/app/standalone/check-runtime.js"
+  rollback_foundation() {
+    trap - EXIT
+    set +e
+    for f in "${changes[@]}"; do
+      if [[ -f $work/old/$f ]]; then mv -f "$work/old/$f" "$app/$f"
+      else rm -f "$app/$f"; fi
+    done
+    systemctl restart "${workers[@]}"
+    cleanup
+    die 'Foundation upgrade failed. Check application service journals.'
+  }
+  trap rollback_foundation EXIT
+  for f in "${changes[@]}"; do
+    install -D -m 0644 "$work/app/$f" "$work/new/$f"
+    install -d -m 0755 "$app/${f%/*}"
+    mv -f "$work/new/$f" "$app/$f"
+  done
+  since=$(date +%s%3N)
+  systemctl restart "${workers[@]}"
+  for _ in {1..20}; do
+    if redis-cli --raw get firewalla:standalone:network | "$app/bin/node" -e '
+      const s=JSON.parse(require("fs").readFileSync(0,"utf8").trim() || "null");
+      process.exit(s?.platform==="ubuntu" && s.observedAt>=Number(process.argv[1]) ? 0 : 1)' "$since" &&
+      [[ $(curl -q --noproxy '*' --max-time 3 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8838/v1/system/status) == 401 ]]; then
+      for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc"; done
+      trap cleanup EXIT
+      echo 'Ubuntu foundation ready. Sign back in. Routing and saved settings unchanged.'
+      exit 0
+    fi
+    sleep 1
+  done
+  exit 1
+fi
 if [[ ${1:-} == --lan-web ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed Firewalla installation required'
   for svc in "$guard" firewalla-network firewalla@api; do
@@ -215,11 +271,11 @@ if [[ ${1:-} == --device-controls ]]; then
     fi
   done
   export NODE_PATH="$app/firerouter/node_modules"
-  changes=(standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
+  changes=(standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
            api/public/dashboard/local.html api/public/dashboard/css/local.css)
   for f in "${changes[@]}"; do
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
-    if [[ $f == standalone/quarantine.js && ! -e $app/$f && ! -L $app/$f ]]; then continue; fi
+    if [[ ( $f == standalone/quarantine.js || $f == standalone/runtime.js ) && ! -e $app/$f && ! -L $app/$f ]]; then continue; fi
     [[ -f $app/$f && ! -L $app/$f ]] || die "Missing managed $f"
     install -D -m 0644 "$app/$f" "$work/old/$f"
   done
@@ -400,6 +456,7 @@ chmod 755 "$new" "$new/.standalone" "$bundle"
 (
   cd "$new"
   export NODE_PATH="$bundle/node_modules" FIREWALLA_STANDALONE=1
+  unshare --net bin/node --no-addons standalone/check-runtime.js
   bin/node --no-addons -e 'require("./standalone/hardening"); require("./standalone/main"); require("./api/app-local"); require("./firerouter/core/standalone")'
   bin/node --no-addons firerouter/core/ubuntu.js firerouter/network/ubuntu.example.json >/dev/null
   bin/node --no-addons standalone/policies.js preview standalone/policies.example.json >/dev/null

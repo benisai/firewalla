@@ -1,6 +1,6 @@
 'use strict';
+const runtime = require('./runtime');
 
-const {promisify} = require('node:util');
 const {MAX_DAILY_MANUAL_TESTS,convertTestResult,parseResults} = require('../sensor/speedResults');
 const host = 'speed.cloudflare.com';
 const prefix = 'firewalla:standalone:speed:';
@@ -88,11 +88,8 @@ function speed(call,now=Date.now) {
 }
 
 function start() {
-  const client = require('redis').createClient({host:'127.0.0.1',port:Number(process.env.FIREWALLA_REDIS_PORT||6379),
-    enable_offline_queue:false,retry_strategy:()=>2000});
   const log = err=>console.error('Speed worker:',err.message);
-  client.on('error',log);
-  const call = (cmd,...args)=>promisify(client[cmd].bind(client))(...args);
+  const {client,call} = runtime.redis(log);
   const worker = speed(call);
   const lan = require('./lan').lan(call);
   async function loop() {

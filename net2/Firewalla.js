@@ -13,20 +13,33 @@
  *    along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 'use strict';
+const cp = require('child_process');
+let firewallaHome = process.env.FIREWALLA_HOME || "/home/pi/firewalla"
+let firerouterHome = process.env.FIREROUTER_HOME || "/home/pi/firerouter"
+let _platform = null;
+
+// Export only local helpers before loading the appliance logger and Redis clients.
+if (process.env.FIREWALLA_STANDALONE === '1') {
+  firewallaHome = process.env.FIREWALLA_HOME || require('node:path').resolve(__dirname,'..');
+  firerouterHome = process.env.FIREROUTER_HOME || firewallaHome + '/firerouter';
+  module.exports = {
+    getFirewallaHome, getFireRouterHome, getPlatform, getLocalesDirectory,
+    getUserID, getUserHome, getProcessName, isMain, isApi, isMonitor, isTest,
+    getUserConfigFolder: () => '/etc/firewalla',
+    getRuntimeInfoFolder: () => '/run/firewalla-network'
+  };
+  return;
+}
+
 const log = require("../net2/logger.js")(__filename)
 
-const cp = require('child_process');
 const { execFile } = require('child-process-promise')
 
 const util = require('util');
 const _ = require('lodash')
 const Constants = require('./Constants.js');
 
-// TODO: Read this from config file
-let firewallaHome = process.env.FIREWALLA_HOME || "/home/pi/firewalla"
-let firerouterHome = process.env.FIREROUTER_HOME || "/home/pi/firerouter"
 let _isDocker = null;
-let _platform = null;
 let _isOverlayFS = null;
 let _branch = null
 let _lastCommitDate = null

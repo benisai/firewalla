@@ -302,3 +302,20 @@ See the [LAN access change note](../CHG-NOTES/2026-12-29-lan-dashboard.md).
 - [ ] Verify WAN firewall counters and reboot with the switch both on and off on Ubuntu.
 
 See the [WAN access change note](../CHG-NOTES/2026-12-29-wan-web.md).
+
+## Phase 6A — Ubuntu compatibility and original code reuse
+
+For an existing managed installation with all five application services running,
+use `sudo bash install-firewalla-ubuntu.sh --foundation`. Sign back in after
+the restart. Fresh interactive installs already include these modules.
+
+- [x] Use one Ubuntu profile in both original platform loaders.
+- [x] Share 24 SysManager interface queries with the appliance path and reuse local Firewalla helpers.
+- [x] Keep explicit WAN, LAN and unassigned roles. Scope device discovery to LAN.
+- [x] Share loopback service configuration and Redis connections without loading Bone, Encipher or pairing.
+- [x] Check the staged runtime in an isolated network namespace during Ubuntu installation.
+- [x] Test five service entry points with loopback TCP only and simulate upgrade rollback.
+- [ ] Verify cold boot on Ubuntu with upstream Internet disconnected and check the service journals.
+- [ ] Verify appliance-mode integration on original hardware before deploying there.
+
+See the [Phase 6A change note](../CHG-NOTES/phase-6a-ubuntu-foundation.md).

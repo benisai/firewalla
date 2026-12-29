@@ -1,4 +1,5 @@
 'use strict';
+const runtime = require('./runtime');
 
 const {promisify} = require('node:util');
 const exec = promisify(require('node:child_process').execFile);
@@ -131,14 +132,11 @@ function quality(call,now=Date.now,source) {
 }
 
 function start() {
-  const client = require('redis').createClient({host:'127.0.0.1',port:Number(process.env.FIREWALLA_REDIS_PORT||6379),
-    enable_offline_queue:false,retry_strategy:()=>2000});
-  client.on('error',err=>console.error('Local Redis:',err.message));
-  const call = (cmd,...args)=>promisify(client[cmd].bind(client))(...args);
+  const {client,call} = runtime.redis();
   const monitor = quality(call);
   const workers = new Map();
   async function pollSources() {
-    const sources = uplinks(JSON.parse(await call('get','firewalla:standalone:network')));
+    const sources = uplinks(JSON.parse(await call('get',runtime.config.snapshot)));
     const keys = sources.map(i=>i.name+'/'+i.ip_address);
     for (const key of workers.keys()) if (!keys.includes(key)) workers.delete(key);
     await Promise.all(sources.map((source,i)=>{

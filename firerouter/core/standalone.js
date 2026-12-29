@@ -1,5 +1,6 @@
 'use strict';
 
+const {config} = require('../../standalone/runtime');
 const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -9,7 +10,8 @@ const {once} = require('node:events');
 // Observe the host's existing configuration. Never infer WAN/LAN roles from NIC order.
 function activeRoles() {
   try {
-    return JSON.parse(fs.readFileSync('/run/firewalla-network/active.json', 'utf8'));
+    const platform = require('../platform/PlatformLoader').getPlatform();
+    return JSON.parse(fs.readFileSync(platform.getNetworkStatePath(), 'utf8'));
   } catch (err) {
     if (err.code === 'ENOENT') return {};
     throw err;
@@ -34,7 +36,7 @@ function interfaces(source = os.networkInterfaces(), roles = {}) {
   return result;
 }
 
-async function start(port = Number(process.env.FIREWALLA_ROUTER_PORT || 8837)) {
+async function start(port = config.routerPort) {
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
@@ -49,7 +51,7 @@ async function start(port = Number(process.env.FIREWALLA_ROUTER_PORT || 8837)) {
       res.writeHead(503).end('{}');
     }
   });
-  server.listen(port, '127.0.0.1');
+  server.listen(port, config.host);
   await once(server, 'listening');
   console.log('FireRouter observing interfaces on 127.0.0.1:' + server.address().port);
   return server;

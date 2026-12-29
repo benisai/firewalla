@@ -2,14 +2,13 @@
 
 const {health} = require('./zeek/capture');
 const {collect} = require('./sensors');
-const redis = require('redis');
+const {config,redis} = require('./runtime');
 const networkInfo = require('../net2/networkInfo');
-const {promisify} = require('node:util');
 
 // Keep observations separate from the appliance's active routing and policy keys.
-const key = 'firewalla:standalone:network';
+const key = config.snapshot;
 async function observe(port) {
-  const response = await fetch('http://127.0.0.1:' + port + '/v1/config/interfaces', {
+  const response = await fetch('http://' + config.host + ':' + port + '/v1/config/interfaces', {
     redirect: 'error', signal: AbortSignal.timeout(4000)
   });
   if (!response.ok) throw Error('FireRouter HTTP ' + response.status);
@@ -24,21 +23,17 @@ async function observe(port) {
 }
 
 async function start() {
-  const port = Number(process.env.FIREWALLA_ROUTER_PORT || 8837);
-  const client = redis.createClient({
-    host: '127.0.0.1', port: Number(process.env.FIREWALLA_REDIS_PORT || 6379),
-    enable_offline_queue: false, retry_strategy: () => 2000
-  });
-  client.on('error', err => console.error('Local Redis:', err.message));
-  const setex = promisify(client.setex.bind(client));
+  const system = require('../net2/SysManager');
+  const platform = require('../platform/PlatformLoader').getPlatform();
+  const {call} = redis();
   let previous = [];
   let ready = false;
   async function refresh() {
     try {
-      const interfaces = await observe(port);
-      const sensors = await collect(interfaces, previous);
+      const interfaces = system.refresh(await observe(config.routerPort));
+      const sensors = await collect(interfaces, previous, system.getMonitoringInterfaces());
       previous = sensors.devices;
-      await setex(key, 45, JSON.stringify({observedAt: Date.now(), interfaces, zeek:health(), ...sensors}));
+      await call('setex',key,config.snapshotTTL,JSON.stringify({platform:platform.getName(),observedAt: Date.now(), interfaces, zeek:health(), ...sensors}));
       if (!ready) console.log('FireMain observing %d interface(s), %s', interfaces.length,
         sensors.policies ? sensors.policies.rules + ' local rules installed' : 'no confirmed local policy state');
       ready = true;
@@ -46,7 +41,7 @@ async function start() {
       ready = false;
       console.error('FireMain waiting for local services:', err.message, err.cause?.message || '');
     }
-    setTimeout(refresh, ready ? 15000 : 3000);
+    setTimeout(refresh, ready ? config.refreshMs : 3000);
   }
   await refresh();
 }

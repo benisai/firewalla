@@ -63,8 +63,8 @@ function discover(lan, leases, neighbors, previous, now) {
   return [...hosts.values()];
 }
 
-async function collect(interfaces, previous = []) {
-  const lan = interfaces.find(i => i.type === 'lan' && i.subnet);
+async function collect(interfaces, previous = [], monitored = interfaces) {
+  const lan = monitored.find(i => i.type === 'lan' && i.subnet);
   if (process.platform !== 'linux') return {devices:[], links:[], policies:null, errors:[]};
   const errors = [];
   async function sensor(name, fn, fallback) {

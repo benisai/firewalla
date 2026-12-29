@@ -37,6 +37,7 @@ class PlatformLoader {
   }
 
   getBoardName() {
+    if (process.env.FIREWALLA_STANDALONE === '1') return 'ubuntu';
     if (!this.boardName) {
       try {
         this.boardName = execSync("awk -F= '/BOARD=/ {print $2}' /etc/firewalla-release",{encoding:'utf8'}).trim();
@@ -48,6 +49,7 @@ class PlatformLoader {
   }
 
   getPlatform() {
+    if (process.env.FIREWALLA_STANDALONE === '1') return require('../../platform/UbuntuPlatform');
     if (this.platform) {
       return this.platform;
     }
