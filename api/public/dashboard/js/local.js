@@ -13,6 +13,10 @@ function session(active) {
     generation++;
     flowPage = 0;
     clearQuality();
+    trafficSeq++;
+    el('trafficChart').width = 1;
+    for (const id of ['trafficNic','received','sent','scale','trafficInfo']) el(id).replaceChildren();
+    el('uplink').replaceChildren(new Option('Default route',''));
     clearSpeed();
     clearLan();
     data = null;
@@ -101,6 +105,17 @@ el('older').onclick = () => { flowPage++; refreshFlows(); };
 el('newer').onclick = () => { flowPage--; refreshFlows(); };
 function render() {
   el('snapshot').hidden = false;
+  const oldSource = el('uplink').value;
+  const oldNic = el('trafficNic').value;
+  el('uplink').replaceChildren(new Option('Default route',''));
+  el('trafficNic').replaceChildren();
+  for (const i of data.interfaces) {
+    el('trafficNic').add(new Option(i.name,i.name,false,i.name===oldNic));
+    if (i.ip_address && ['wan','unassigned'].includes(i.type))
+      el('uplink').add(new Option(i.name+' · '+i.ip_address,i.name,false,i.name===oldSource));
+  }
+  if (oldSource!==el('uplink').value) clearQuality();
+  refreshTraffic();
   refreshQuality();
   refreshSpeed();
   refreshLan();
@@ -251,9 +266,18 @@ function plot(id,samples,field,top,color,now) {
     ctx.fillRect(x,80-h,3,h);
   }
 }
+function qualityPath() {
+  const name = el('uplink').value;
+  return '/v1/quality'+(name ? '/interface/'+encodeURIComponent(name) : '');
+}
+el('uplink').onchange = ()=>{
+  clearQuality();
+  el('qualityInfo').textContent = 'Loading settings…';
+  refreshQuality();
+};
 async function refreshQuality() {
   const seq = ++qualitySeq;
-  const res = await api('/v1/quality').catch(()=>null);
+  const res = await api(qualityPath()).catch(()=>null);
   const info = await res?.json().catch(()=>null);
   if (seq !== qualitySeq || el('dashboard').hidden) return;
   if (res?.status===401) return session(false);
@@ -283,6 +307,7 @@ async function refreshQuality() {
     'Probe failed. Check the monitor service log.' :
     (last.latency === null ? 'No replies' : last.latency+' ms median · '+last.variation+' ms deviation')+
     ' · '+last.loss+'% loss');
+  if (last.routeError) el('qualityStats').textContent = time(last.at)+' · No verified route to '+config.target+' via this interface. Test skipped.';
   if (last.dnsError) el('qualityStats').textContent += ' · DNS probe unavailable';
   if (last.dnsFailures !== undefined) el('qualityStats').textContent += ' · DNS '+
     (last.dnsMs === null ? 'failed' : last.dnsMs+' ms')+' ('+(5-last.dnsFailures)+'/5 replies)';
@@ -297,6 +322,7 @@ async function refreshQuality() {
   events.replaceChildren();
   for (const s of [...samples].reverse()) {
     const issues = [];
+    if (s.routeError) issues.push('Route unavailable · skipped');
     if (s.error) issues.push('Ping probe failed');
     if (s.dnsError) issues.push('DNS probe unavailable');
     if (s.dnsFailures) issues.push(s.dnsFailures+'/5 DNS queries failed');
@@ -312,7 +338,7 @@ async function refreshQuality() {
 el('qualityNow').onclick = async ()=>{
   const seq = ++qualitySeq;
   el('qualityNow').disabled = true;
-  const res = await api('/v1/quality/run',{target:el('pingTarget').value}).catch(()=>null);
+  const res = await api(qualityPath()+'/run',{target:el('pingTarget').value}).catch(()=>null);
   if (seq!==qualitySeq || el('dashboard').hidden) return;
   if (res?.status===401) return session(false);
   if (!res?.ok) {
@@ -326,7 +352,7 @@ el('qualitySettings').onchange = ()=>{ qualityDirty = true; };
 async function setQuality(enabled) {
   const seq = ++qualitySeq;
   el('qualitySave').disabled = true;
-  const res = await api('/v1/quality',{enabled,target:el('pingTarget').value,
+  const res = await api(qualityPath(),{enabled,target:el('pingTarget').value,
     minutes:Number(el('pingInterval').value)}).catch(()=>null);
   if (seq !== qualitySeq || el('dashboard').hidden) return;
   if (res?.status===401) return session(false);
@@ -454,3 +480,55 @@ async function refreshLan(create=false) {
   if (pending) lanTimer = setTimeout(()=>refreshLan(),1500);
 }
 el('runLan').onclick = ()=>refreshLan(true);
+
+let trafficSeq = 0;
+async function refreshTraffic() {
+  const seq = ++trafficSeq, name = el('trafficNic').value;
+  const res = await api('/v1/bandwidth/'+encodeURIComponent(name)).catch(()=>null);
+  const info = await res?.json().catch(()=>null);
+  if (seq!==trafficSeq || el('dashboard').hidden) return;
+  if (res?.status===401) return session(false);
+  const chart = el('trafficChart');
+  const width = Math.max(240,chart.clientWidth);
+  chart.width = width*2;
+  chart.height = 280;
+  const ctx = chart.getContext('2d');
+  ctx.scale(2,2);
+  for (const id of ['received','sent','scale']) el(id).replaceChildren();
+  if (!res?.ok || !info) {
+    el('trafficInfo').textContent = 'Traffic history unavailable.';
+    return;
+  }
+  const range = Number(el('trafficRange').value)*60000;
+  const start = info.now-range;
+  const rows = info.samples.filter(s=>s.at>=start);
+  const last = rows.at(-1);
+  const mbps = n=>n*8/1e6;
+  const current = last && info.now-last.at<=45000;
+  el('received').textContent = '↓ Received '+(current ? mbps(last.rx).toFixed(2)+' Mbps' : '—');
+  el('sent').textContent = '↑ Sent '+(current ? mbps(last.tx).toFixed(2)+' Mbps' : '—');
+  if (!last) {
+    el('trafficInfo').textContent = 'Waiting for two interface readings…';
+    return;
+  }
+  const peak = Math.max(...rows.map(s=>Math.max(s.rx,s.tx)));
+  const top = Math.max(0.01,Math.ceil(mbps(peak)*100)/100);
+  el('scale').textContent = '0–'+top+' Mbps';
+  el('trafficInfo').textContent = new Date(start).toLocaleTimeString()+(current ? '' : ' · Readings paused');
+  ctx.fillStyle = '#dce6eb';
+  for (let i=1;i<8;i++) ctx.fillRect(width*i/8,0,1,140);
+  for (const [field,color] of [['rx','#087868'],['tx','#4056a1']]) {
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    let prev;
+    for (const s of rows) {
+      const x = (s.at-start)/range*(width-4)+2, y = 137-134*mbps(s[field])/top;
+      if (prev && s.at-prev<=45000) ctx.lineTo(x,y);
+      else { ctx.moveTo(x,y); ctx.fillRect(x-2,y-2,4,4); }
+      prev = s.at;
+    }
+    ctx.stroke();
+  }
+}
+el('trafficNic').onchange = el('trafficRange').onchange = refreshTraffic;

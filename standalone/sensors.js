@@ -65,7 +65,7 @@ function discover(lan, leases, neighbors, previous, now) {
 
 async function collect(interfaces, previous = []) {
   const lan = interfaces.find(i => i.type === 'lan' && i.subnet);
-  if (!lan || process.platform !== 'linux') return {devices:[], links:[], policies:null, errors:[]};
+  if (process.platform !== 'linux') return {devices:[], links:[], policies:null, errors:[]};
   const errors = [];
   async function sensor(name, fn, fallback) {
     try { return await fn(); }
@@ -73,15 +73,21 @@ async function collect(interfaces, previous = []) {
   }
   const ip = async args => JSON.parse((await exec('ip', ['-j', ...args], {timeout:3000})).stdout);
   const [leases, neighbors, links, policies] = await Promise.all([
-    sensor('leases', () => readFile('/run/firewalla-network/leases','utf8'), ''),
-    sensor('neighbors', () => ip(['-4','neigh','show','dev',lan.name]), []),
+    lan ? sensor('leases', () => readFile('/run/firewalla-network/leases','utf8'), '') : '',
+    lan ? sensor('neighbors', () => ip(['-4','neigh','show','dev',lan.name]), []) : [],
     sensor('links', () => ip(['-s','link','show']), []),
-    sensor('policies', async () => JSON.parse(await readFile('/run/firewalla-network/policies.json','utf8')), null)
+    lan ? sensor('policies', async () => JSON.parse(await readFile('/run/firewalla-network/policies.json','utf8')), null) : null
   ]);
-  const devices = discover(lan, leases, neighbors, previous.filter(d => d.intf === lan.uuid), Math.floor(Date.now()/1000));
-  const stats = links.filter(l => interfaces.some(i => i.name === l.ifname && ['wan','lan'].includes(i.type)))
-    .map(l => ({name:l.ifname, state:l.operstate, rxBytes:l.stats64?.rx?.bytes, txBytes:l.stats64?.tx?.bytes}));
-  return {devices, links:stats, policies, errors};
+  const devices = lan ? discover(lan, leases, neighbors, previous.filter(d => d.intf === lan.uuid), Math.floor(Date.now()/1000)) : [];
+  return {devices, links:linkCounters(interfaces,links), policies, errors};
 }
 
-module.exports = {discover, collect};
+function linkCounters(interfaces,links) {
+  const names = new Set(interfaces.map(i=>i.name));
+  return links.filter(l=>names.has(l.ifname)).map(l=>{
+    const counters = l.stats64 || l.stats;
+    return {name:l.ifname,state:l.operstate,index:l.ifindex,rxBytes:counters?.rx?.bytes,txBytes:counters?.tx?.bytes};
+  });
+}
+
+module.exports = {discover,collect,linkCounters};

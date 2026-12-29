@@ -26,6 +26,17 @@
   <p id="status" role="status"></p>
   <div id="snapshot" hidden>
     <div id="cards"></div>
+    <section class="panel" id="traffic">
+      <div class="bar"><h2>Interface traffic</h2>
+        <select id="trafficNic" aria-label="Traffic interface"></select>
+        <select id="trafficRange" aria-label="Traffic history">
+          <option value="5">5 minutes</option><option value="60" selected>1 hour</option><option value="1440">24 hours</option>
+        </select>
+      </div>
+      <div class="bar"><strong id="received"></strong><strong id="sent"></strong><span id="scale"></span></div>
+      <canvas id="trafficChart" aria-label="Receive and transmit rates in Mbps"></canvas>
+      <div class="bar"><span id="trafficInfo" role="status"></span><span>Now</span></div>
+    </section>
     <section class="panel" id="speedPanel">
       <div class="bar"><h2>Internet speed</h2><button id="runSpeed" class="primary" disabled>Run speed test</button></div>
       <p class="speedNote">Ubuntu tests its default route against Cloudflare. Each run transfers about 48 MB and may briefly slow other traffic.</p>
@@ -58,7 +69,7 @@
       <p class="speedNote" id="lanLast"></p>
     </section>
     <section class="panel" id="qualityPanel">
-      <div class="bar"><h2>Internet quality</h2><strong class="recent" id="qualityState"></strong></div>
+      <div class="bar"><h2>Internet quality</h2><select id="uplink" aria-label="Quality test source"><option value="">Default route</option></select><strong class="recent" id="qualityState"></strong></div>
       <p id="qualityInfo" role="status">Loading monitor…</p>
       <form id="qualitySettings" class="bar">
         <label>Ping and DNS target <select id="pingTarget"><option>1.1.1.1</option><option>8.8.8.8</option></select></label>

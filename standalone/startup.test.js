@@ -88,3 +88,18 @@ test('both standalone entry points exchange interface data and only write an exp
     assert.ok(Array.isArray(JSON.parse(value).devices));
     assert.match(String((await output)[0]), /FireMain observing/);
   });
+
+test('preflight reports both ports, management and default route without exposing public addresses',()=>{
+  const {execFileSync} = require('node:child_process');
+  const out = execFileSync('python3',['-IB','-c',`
+import runpy
+inventory = runpy.run_path('standalone/preflight.py')['inventory']
+inventory([dict(ifname='eth0',operstate='UP',addr_info=[dict(family='inet',local='192.168.1.12',prefixlen=24,dynamic=True)]),
+           dict(ifname='eth1',operstate='DOWN',addr_info=[]),
+           dict(ifname='vpn',addr_info=[dict(family='inet',local='203.0.113.9',prefixlen=32)])],
+          [dict(dev='eth0')], '203.0.113.10 1234 192.168.1.12 22')
+`],{encoding:'utf8'});
+  assert.match(out,/eth0 UP .*SSH.*192\.168\.1\.12\/24 dynamic.*default route/);
+  assert.match(out,/eth1 DOWN/);
+  assert.doesNotMatch(out,/203\.0\.113/);
+});

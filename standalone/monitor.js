@@ -3,7 +3,7 @@
 const {promisify} = require('node:util');
 const exec = promisify(require('node:child_process').execFile);
 const {replies,getMeanMdev,dnsArgs,dnsTime} = require('../sensor/pingStats');
-const prefix = 'firewalla:standalone:quality:';
+const root = 'firewalla:standalone:quality:';
 const targets = ['1.1.1.1','8.8.8.8'];
 const defaults = {enabled:false,target:targets[0],minutes:5};
 const day = 86400000;
@@ -37,12 +37,12 @@ async function ping(target,bindIP) {
   }
 }
 
-async function dns(target,run=exec) {
+async function dns(target,run=exec,bindIP) {
   if (!targets.includes(target)) throw Error('Unknown resolver');
   const times = [];
   for (let i=0;i<5;i++) {
     try {
-      const {stdout} = await run('/usr/bin/dig',['-r',...dnsArgs(target,'github.com',1),'A'],
+      const {stdout} = await run('/usr/bin/dig',['-r',...dnsArgs(target,'github.com',1,bindIP),'A'],
         {timeout:2500,env:{LC_ALL:'C'}});
       const ms = dnsTime(stdout);
       if (ms!==null && /status: NOERROR,/.test(stdout) && /ANSWER: [1-9]/.test(stdout)) times.push(ms);
@@ -55,22 +55,39 @@ async function dns(target,run=exec) {
   return {dnsMs:n ? (times[Math.floor(n/2)]+times[Math.floor((n-1)/2)])/2 : null,dnsFailures:5-n};
 }
 
-async function probe(target) {
+function uplinks(snapshot,now=Date.now()) {
+  if (!Number.isFinite(snapshot?.observedAt) || Math.abs(now-snapshot.observedAt)>45000) return [];
+  return snapshot.interfaces.filter(i=>['wan','unassigned'].includes(i.type) &&
+    /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$/.test(i.name) && require('node:net').isIPv4(i.ip_address));
+}
+
+async function hasRoute(source,target,run=exec) {
+  try {
+    const {stdout} = await run('ip',['-j','-4','route','get',target,'from',source.ip_address],{timeout:2000});
+    return JSON.parse(stdout)[0]?.dev === source.name;
+  } catch { return false; }
+}
+
+async function probe(target,source) {
   if (!targets.includes(target)) throw Error('Unknown target');
-  const [icmp,lookup] = await Promise.allSettled([ping(target),dns(target)]);
+  // Binding a source IP alone does not guarantee the kernel chose that uplink.
+  if (source && !await hasRoute(source,target)) return {routeError:true};
+  const ip = source?.ip_address;
+  const [icmp,lookup] = await Promise.allSettled([ping(target,ip),dns(target,exec,ip)]);
   return {...(icmp.status==='fulfilled' ? icmp.value : {error:true}),
     ...(lookup.status==='fulfilled' ? lookup.value : {dnsError:true})};
 }
 
 // Both manual and scheduled tests run in the Ubuntu worker.
-function quality(call,now=Date.now) {
+function quality(call,now=Date.now,source) {
+  const prefix = source ? root+'interface:'+source.name+':' : root;
   async function config() {
     const raw = await call('get',prefix+'config');
     return raw ? settings(JSON.parse(raw)) : defaults;
   }
   async function read() {
     const cfg = await config();
-    const [heartbeat,manual,rows] = await Promise.all([call('get',prefix+'alive'),
+    const [heartbeat,manual,rows] = await Promise.all([call('get',root+'alive'),
       call('get',prefix+'manual'),
       call('zrangebyscore',prefix+cfg.target,now()-day,'+inf')]);
     return {now:now(),config:cfg,pending:!!manual,online:!!heartbeat,samples:rows.map(r=>JSON.parse(r))};
@@ -82,7 +99,7 @@ function quality(call,now=Date.now) {
     if (!targets.includes(target)) return 400;
     const cfg = await config();
     if (cfg.enabled && cfg.target!==target) return 409;
-    if (!await call('get',prefix+'alive')) return 503;
+    if (!await call('get',root+'alive')) return 503;
     if (!await call('set',prefix+'manual',target,'EX',45,'NX')) return 409;
     if (!cfg.enabled && cfg.target!==target) await update({...cfg,target});
     return 202;
@@ -90,7 +107,7 @@ function quality(call,now=Date.now) {
   let lastKey, due = 0;
   async function tick(run=probe) {
     const cfg = await config();
-    await call('setex',prefix+'alive',45,String(now()));
+    await call('setex',root+'alive',45,String(now()));
     const key = JSON.stringify(cfg);
     if (lastKey !== key) { due = 0; lastKey = key; }
     const manual = await call('get',prefix+'manual');
@@ -99,7 +116,7 @@ function quality(call,now=Date.now) {
     const at = now();
     if (cfg.enabled && at>=due) due = at + cfg.minutes*60000;
     let sample;
-    try { sample = {at,...await run(target)}; }
+    try { sample = {at,...await run(target,source)}; }
     catch (err) {
       console.error('Quality probe:',err.message);
       sample = {at,error:true};
@@ -117,13 +134,25 @@ function start() {
   const client = require('redis').createClient({host:'127.0.0.1',port:Number(process.env.FIREWALLA_REDIS_PORT||6379),
     enable_offline_queue:false,retry_strategy:()=>2000});
   client.on('error',err=>console.error('Local Redis:',err.message));
-  const monitor = quality((cmd,...args)=>promisify(client[cmd].bind(client))(...args));
+  const call = (cmd,...args)=>promisify(client[cmd].bind(client))(...args);
+  const monitor = quality(call);
+  const workers = new Map();
+  async function pollSources() {
+    const sources = uplinks(JSON.parse(await call('get','firewalla:standalone:network')));
+    const keys = sources.map(i=>i.name+'/'+i.ip_address);
+    for (const key of workers.keys()) if (!keys.includes(key)) workers.delete(key);
+    await Promise.all(sources.map((source,i)=>{
+      const key = keys[i];
+      if (!workers.has(key)) workers.set(key,quality(call,Date.now,source));
+      return workers.get(key).tick();
+    }));
+  }
   async function loop() {
-    try { await monitor.tick(); }
-    catch (err) { console.error('Quality monitor:',err.message); }
+    const results = await Promise.allSettled([monitor.tick(),pollSources()]);
+    for (const r of results) if (r.status==='rejected') console.error('Quality monitor:',r.reason.message);
     setTimeout(loop,5000);
   }
   client.once('ready',loop);
 }
-module.exports = {quality,stats,settings,ping,dns};
+module.exports = {quality,stats,settings,ping,dns,uplinks,hasRoute};
 if (require.main === module && process.env.FIREWALLA_STANDALONE === '1') start();

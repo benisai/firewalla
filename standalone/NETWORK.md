@@ -1,7 +1,9 @@
 # Phase 3B · Optional two-port IPv4 routing
 
-Use a dedicated Ubuntu **lab VM** with console access and two isolated Ethernet
-adapters. Keep the WAN behind an existing firewall. This service changes host
+Use a dedicated Ubuntu mini PC or lab VM with local console access and two Ethernet
+adapters. Start with `bash install-firewalla-ubuntu.sh --preflight`. The default
+route and SSH interface can be the same port. Verify cabling before choosing
+roles. Keep the spare port disconnected until it is linked to an isolated client. Keep the WAN behind an existing firewall. This service changes host
 networking and IPv4 forwarding. It does not protect host services or manage IPv6.
 Do not attach LAN to a network that already has a DHCP server.
 

@@ -14,6 +14,7 @@
  */
 'use strict';
 
+const linkRates = require('./linkRates');
 const log = require('../net2/logger.js')(__filename)
 
 const Sensor = require('./Sensor.js').Sensor
@@ -764,8 +765,7 @@ class LiveStatsPlugin extends Sensor {
           const p = intfCache.prev || { tx: 0, rx: 0 }
           Object.assign(intfCache, {
             name: intf,
-            rx: c.rx > p.rx ? (c.rx - p.rx) / interval : 0,
-            tx: c.tx > p.tx ? (c.tx - p.tx) / interval : 0,
+            ...linkRates(c,p,interval),
             prev: c
           })
         } catch (err) {

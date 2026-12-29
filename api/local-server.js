@@ -19,7 +19,7 @@ const hour = 3600000;
 const flows = require('../standalone/zeek/flows');
 
 const {speed} = require('../standalone/speed');
-const {quality,settings} = require('../standalone/monitor');
+const {quality,settings,uplinks} = require('../standalone/monitor');
 const {openHistory,maxPages} = require('../standalone/zeek/history');
 
 function createApp({digest, store, now = Date.now, readFlows = flows.load, history = openHistory(':memory:')}) {
@@ -101,19 +101,29 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load, histo
     try { res.sendStatus(await store.speed.queue()); }
     catch { res.sendStatus(503); }
   });
-  app.get('/v1/quality',async (req,res)=>{
-    try { res.json(await store.quality.read()); }
+  app.param('uplink',async (req,res,next,name)=>{
+    try {
+      const snapshot = JSON.parse(await store.snapshot());
+      const source = uplinks(snapshot,now()).find(i=>i.name===name);
+      if (!source) return res.sendStatus(404);
+      res.locals.monitor = store.forSource(source);
+      next();
+    } catch { res.sendStatus(503); }
+  });
+  const qualityPaths = ['/v1/quality','/v1/quality/interface/:uplink'];
+  app.get(qualityPaths,async (req,res)=>{
+    try { res.json(await (res.locals.monitor || store.quality).read()); }
     catch { res.sendStatus(503); }
   });
-  app.post('/v1/quality/run',async (req,res)=>{
-    try { res.sendStatus(await store.quality.queue(req.body?.target)); }
+  app.post(qualityPaths.map(path=>path+'/run'),async (req,res)=>{
+    try { res.sendStatus(await (res.locals.monitor || store.quality).queue(req.body?.target)); }
     catch { res.sendStatus(503); }
   });
-  app.post('/v1/quality',async (req,res)=>{
+  app.post(qualityPaths,async (req,res)=>{
     let config;
     try { config = settings(req.body); }
     catch { return res.sendStatus(400); }
-    try { await store.quality.update(config); res.sendStatus(204); }
+    try { await (res.locals.monitor || store.quality).update(config); res.sendStatus(204); }
     catch { res.sendStatus(503); }
   });
   app.post('/v1/policy/preview', (req,res) => {
@@ -135,6 +145,13 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load, histo
     } catch {
       res.status(503).json({error:'Waiting for a recent FireMain snapshot'});
     }
+  });
+  app.get('/v1/bandwidth/:name',(req,res)=>{
+    const snapshot = res.locals.snapshot;
+    if (!snapshot.interfaces.some(i=>i.name===req.params.name)) return res.sendStatus(404);
+    const at = now();
+    history.recordLinks(snapshot,at);
+    res.json({now:at,samples:history.bandwidth(req.params.name,at)});
   });
   app.use('/dashboard',dashboard);
   // Poll even when nobody is signed in. The runtime snapshot disappears on restart.
@@ -160,7 +177,11 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load, histo
   app.locals.collectFlows = async () => {
     history.prune(now());
     const raw = await store.snapshot();
-    if (raw) await archive(JSON.parse(raw));
+    if (raw) {
+      const snapshot = JSON.parse(raw);
+      history.recordLinks(snapshot,now());
+      await archive(snapshot);
+    }
   };
   app.get(['/v1/flows/:target','/v1/flows/:target/:page'], async (req,res) => {
     const data = res.locals.snapshot;
@@ -214,6 +235,7 @@ async function start() {
     lan:require('../standalone/lan').lan(call),
     speed:speed(call),
     quality:quality(call),
+    forSource:source=>quality(call,Date.now,source),
     snapshot:()=>call('get','firewalla:standalone:network'),
     names:()=>call('hgetall',names),
     rename:(mac,name)=>name ? call('hset',names,mac,name) : call('hdel',names,mac)

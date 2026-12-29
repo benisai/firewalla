@@ -26,7 +26,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in standalone/lan.js standalone/monitor.js sensor/pingStats.js; do
+  for f in standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -41,9 +41,13 @@ sources() {
 }
 zeek_interface=
 case ${1:-} in
-  --bundle|--check)
+  --bundle|--check|--preflight)
     work=$(mktemp -d "${TMPDIR:-/tmp}/firewalla.XXXXXXXX")
     sources "$work/app"
+    if [[ $1 == --preflight ]]; then
+      python3 -IB "$work/app/standalone/preflight.py"
+      exit 0
+    fi
     if [[ $1 == --check ]]; then echo "Both standalone profiles and dashboard staged successfully."; exit 0; fi
     [[ -z $payload ]] || die 'Already bundled'
     out="$base/../.standalone/install-firewalla-ubuntu.sh"
@@ -60,7 +64,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--check|--bundle|--zeek auto|INTERFACE]' ;;
+  *) die 'Usage: install-ubuntu.sh [--preflight|--check|--bundle|--zeek auto|INTERFACE]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'

@@ -1,6 +1,7 @@
 'use strict';
 
 const {DatabaseSync} = require('node:sqlite');
+const linkRates = require('../../sensor/linkRates');
 const {project} = require('./flows');
 
 const day = 86400;
@@ -11,6 +12,10 @@ const capacity = 500000;
 function openHistory(file, limit = capacity) {
   const db = new DatabaseSync(file);
   db.exec(`
+    CREATE TABLE IF NOT EXISTS bandwidth(
+      name TEXT NOT NULL, at INTEGER NOT NULL, rx REAL, tx REAL, PRIMARY KEY(name,at)
+    );
+    CREATE INDEX IF NOT EXISTS bandwidth_expiry ON bandwidth(at);
     CREATE TABLE IF NOT EXISTS history(
       target TEXT NOT NULL, identity TEXT NOT NULL, activity REAL NOT NULL,
       body TEXT NOT NULL, PRIMARY KEY(target,identity)
@@ -18,6 +23,25 @@ function openHistory(file, limit = capacity) {
     CREATE INDEX IF NOT EXISTS recent ON history(target,activity DESC,identity DESC);
     CREATE INDEX IF NOT EXISTS expiry ON history(activity);
   `);
+  const putRate = db.prepare('INSERT OR IGNORE INTO bandwidth VALUES(?,?,?,?)');
+  const trimRates = db.prepare('DELETE FROM bandwidth WHERE at < ?');
+  const getRates = db.prepare('SELECT at,rx,tx FROM bandwidth WHERE name=? AND at>=? ORDER BY at');
+  const counters = new Map();
+  function recordLinks({observedAt:at,links},now) {
+    if (!Number.isFinite(at) || Math.abs(now-at)>45000 || !Array.isArray(links)) return;
+    for (const {name,index,rxBytes:rx,txBytes:tx} of links) {
+      if (![rx,tx].every(n=>Number.isSafeInteger(n) && n>=0)) continue;
+      const prev = counters.get(name);
+      if (prev && at<=prev.at) continue;
+      counters.set(name,{at,index,rx,tx});
+      if (!prev || prev.index!==index || at-prev.at>45000 || rx<prev.rx || tx<prev.tx) continue;
+      const rate = linkRates({rx,tx},prev,(at-prev.at)/1000);
+      putRate.run(name,at,rate.rx,rate.tx);
+    }
+  }
+  function bandwidth(name,now) {
+    return getRates.all(name,now-day*1000);
+  }
   const save = db.prepare(`INSERT INTO history VALUES(?,?,?,?)
     ON CONFLICT(target,identity) DO UPDATE SET activity=excluded.activity,body=excluded.body
     WHERE excluded.activity >= activity AND excluded.body != body`);
@@ -28,6 +52,7 @@ function openHistory(file, limit = capacity) {
     ORDER BY activity DESC,identity DESC LIMIT ? OFFSET ?`);
   let previous = new Map();
   function prune(now) {
+    trimRates.run(now-day*1000);
     expired.run(now/1000-day);
     const excess = count.get().n-limit;
     if (excess > 0) evict.run(excess);
@@ -83,7 +108,7 @@ function openHistory(file, limit = capacity) {
     }
     return result;
   }
-  return {ingest,prune,page,targets,close:()=>db.close()};
+  return {ingest,prune,page,targets,recordLinks,bandwidth,close:()=>db.close()};
 }
 
 module.exports = {openHistory,capacity,maxPages:Math.ceil(capacity/pageSize)};

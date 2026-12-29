@@ -109,3 +109,39 @@ test('DNS uses dig on Ubuntu and counts timeouts and negative answers separately
   assert.deepEqual(await dns('1.1.1.1',run),{dnsMs:4,dnsFailures:2});
   await assert.rejects(dns('localhost',run),/Unknown resolver/);
 });
+
+test('selected uplinks require fresh addresses and matching Linux route',async()=>{
+  const {uplinks,hasRoute,dns} = require(process.cwd()+'/standalone/monitor');
+  const source = {name:'ens18',type:'unassigned',ip_address:'192.0.2.10'};
+  const snapshot = {observedAt:1000,interfaces:[source,{...source,type:'lan'},{...source,ip_address:null}]};
+  assert.deepEqual(uplinks(snapshot,1000),[source]);
+  assert.deepEqual(uplinks(snapshot,48000),[]);
+  const route = dev=>async (cmd,args)=>{
+    assert.equal(cmd,'ip');
+    assert.deepEqual(args,['-j','-4','route','get','1.1.1.1','from',source.ip_address]);
+    return {stdout:JSON.stringify([{dev}])};
+  };
+  assert.equal(await hasRoute(source,'1.1.1.1',route('ens18')),true);
+  assert.equal(await hasRoute(source,'1.1.1.1',route('ens19')),false);
+  const result = await dns('1.1.1.1',async (_,args)=>{
+    assert.deepEqual(args.slice(2,4),['-b',source.ip_address]);
+    return {stdout:'status: NOERROR, ANSWER: 1\nQuery time: 7 msec'};
+  },source.ip_address);
+  assert.equal(result.dnsMs,7);
+});
+
+test('quality schedules and samples are isolated by interface and preserve default keys',async()=>{
+  const keys = new Map();
+  const call = async (cmd,key,...args)=>{
+    if (cmd==='get' || cmd==='zrangebyscore') return keys.get(key) || (cmd==='get' ? null : []);
+    if (cmd==='set') keys.set(key,args[0]);
+    if (cmd==='zadd') keys.set(key,[args[1]]);
+  };
+  const wan = quality(call,Date.now,{name:'wan1'});
+  await wan.update({enabled:true,target:'8.8.8.8',minutes:1});
+  await wan.tick(async (target,source)=>({latency:source.name==='wan1'?10:20}));
+  assert.equal((await wan.read()).samples[0].latency,10);
+  assert.deepEqual((await quality(call).read()).samples,[]);
+  assert.equal((await quality(call,Date.now,{name:'wan2'}).read()).config.enabled,false);
+  assert.ok(keys.has('firewalla:standalone:quality:interface:wan1:8.8.8.8'));
+});

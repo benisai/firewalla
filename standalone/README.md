@@ -16,17 +16,19 @@ this installation. The default is 127.0.0.1:6379.
 
 ## Single-file Ubuntu installation
 
-Use `firewalla` as the VM hostname. The installer leaves your chosen hostname unchanged.
+On a dual-NIC mini PC, first run `bash install-firewalla-ubuntu.sh --preflight` as your Ubuntu login. This reports local configuration without installing software or changing networking. Identify the default route and SSH interface before choosing ports. Keep the second port disconnected or connected only to an isolated test client. See [two-port setup](NETWORK.md).
+
+The installer leaves your chosen hostname unchanged.
 
 Copy [install-firewalla-ubuntu.sh](../install-firewalla-ubuntu.sh) to a fresh Ubuntu Server
-22.04, 24.04, 26.04 or 26.10 amd64 VM and run `sudo bash install-firewalla-ubuntu.sh`. Internet
+22.04, 24.04, 26.04 or 26.10 amd64 host and run `sudo bash install-firewalla-ubuntu.sh`. Internet
 access is required for Ubuntu packages, the pinned dependencies and Node 24.
 Enable Ubuntu Universe for redis-server and redis-tools.
 Save the administrator key displayed on first install. The installer starts
 the observation services and dashboard. Routing stays off.
 
 From your workstation, run `ssh -N -L 127.0.0.1:8838:127.0.0.1:8838 user@router`
-using your VM login and address. Open http://127.0.0.1:8838/dashboard/.
+using your Ubuntu login and address. Open http://127.0.0.1:8838/dashboard/.
 
 To refresh the portable file after source changes, run from the repository root.
 
@@ -129,7 +131,7 @@ See the [Phase 4C change note](../CHG-NOTES/2026-12-28-phase-4C-flows.md) for li
 - [x] Show latency, packet loss, response time variation and quality events on the dashboard.
 - [x] Bundle iputils-ping installation and check the monitor heartbeat during startup.
 - [ ] Verify live ping permissions, sample timing and charts on Ubuntu.
-- [ ] Future work includes per-WAN monitoring.
+- [x] Add interface-specific Ubuntu ping and DNS monitoring with routing checks.
 
 See the [monitoring change note](../CHG-NOTES/2026-12-28-phase-4D-quality.md).
 
@@ -154,3 +156,14 @@ See the [speed test change note](../CHG-NOTES/2026-12-28-phase-4E-speed.md).
 For LAN tests, start `iperf3 -s` on another trusted device on the connected private subnet. Enter that device's IPv4 address in **LAN speed** and click **Run LAN test**. The VM initiates the connections to TCP 5201. No LAN peer is needed for Internet speed, ping or DNS.
 
 See the [Ubuntu tests change note](../CHG-NOTES/2026-12-28-ubuntu-network-tests.md).
+
+## Phase 4G — Interface monitoring and dual-NIC setup
+
+- [x] Collect traffic counters without requiring an active LAN. Reuse LiveStatsPlugin byte rates.
+- [x] Store 24 hours of interface throughput and display 5-minute, hourly and daily graphs.
+- [x] Isolate monitoring settings and results by interface. Skip probes when the source route cannot be verified.
+- [x] Add read-only installer preflight and local service checks.
+- [ ] Identify the physical WAN and LAN, management path and existing DHCP server before a routing trial.
+- [ ] Confirm actual traffic rates, source binding and recovery on the mini PC.
+
+See the [Phase 4G change note](../CHG-NOTES/2026-12-28-phase-4G-interfaces.md).

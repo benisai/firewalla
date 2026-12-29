@@ -28,6 +28,7 @@ async function fixture(t) {
       results.push({timestamp:now/1000,success:true,result:{download:312.5,upload:41,latency:10}});
       return 202;
     }},
+    forSource(){return this.quality;},
     quality:{queue:async target=>target==='1.1.1.1' ? 202 : 400,read:async()=>({now,config,online:true,samples:config.enabled ?
       [{at:now,latency:112,variation:4,loss:10,dnsMs:13,dnsFailures:0}] : []}),update:async value=>{config=value;}},
     snapshot:async()=>JSON.stringify(snapshot), names:async()=>names,
@@ -115,7 +116,8 @@ test('login throttling expires after a minute', async t => {
 });
 
 if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe device labels, draft and logout', async t => {
-  const {url,key,batch} = await fixture(t);
+  const {url,key,batch,snapshot} = await fixture(t);
+  snapshot.interfaces.push({name:'ens18',type:'unassigned',ip_address:'192.0.2.10'});
   const browser = await require('playwright').chromium.launch({channel:'chrome',headless:true});
   t.after(()=>browser.close());
   const page = await browser.newPage({viewport:{width:390,height:844}});
@@ -130,6 +132,10 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#speedMetrics:not([hidden])');
   assert.equal(await page.locator('#speedDown').textContent(),'312.5');
   assert.match(await page.locator('#speedRows').textContent(),/312.5/);
+  await page.selectOption('#trafficNic','ens18');
+  await page.selectOption('#trafficRange','5');
+  await page.waitForSelector('#trafficInfo:text("Waiting for two")');
+  await page.selectOption('#uplink','ens18');
   await page.click('#qualityNow');
   await page.waitForSelector('#qualityNow:enabled');
   await page.click('#qualitySave');
@@ -234,4 +240,45 @@ test('only signed-in users can request Ubuntu LAN or ping and DNS tests',async t
   assert.equal((await request('/v1/lan-test',{run:true})).status,400);
   assert.equal((await request('/v1/lan-test',{run:true,peer:'10.0.0.8'})).status,202);
   assert.equal((await request('/v1/quality/run',{target:'1.1.1.1'})).status,202);
+});
+
+test('unassigned NIC counters produce private bandwidth history with gaps on reset',async t=>{
+  const {snapshot,advance,request,login,collect} = await fixture(t);
+  const {linkCounters} = require(process.cwd()+'/standalone/sensors');
+  const intf = snapshot.interfaces[0];
+  intf.type = 'unassigned';
+  const path = '/v1/bandwidth/lan0';
+  assert.equal((await request(path)).status,401);
+  await login();
+  const sample = async (rx,tx,ms=15000)=>{
+    advance(ms);
+    snapshot.observedAt+=ms;
+    snapshot.links = linkCounters(snapshot.interfaces,[{ifname:'lan0',ifindex:1,operstate:'UP',
+      stats64:{rx:{bytes:rx},tx:{bytes:tx}}}]);
+    await collect();
+  };
+  await sample(100,100);
+  await sample(15100,30100);
+  await sample(0,10);
+  await sample(2000,4000,60000);
+  const {samples} = await (await request(path)).json();
+  assert.equal(samples.length,1);
+  assert.equal(samples[0].rx,1000);
+  assert.equal(samples[0].tx,2000);
+  assert.equal((await request('/v1/bandwidth/unknown')).status,404);
+  await sample(5000,6000,86401000);
+  await login();
+  assert.deepEqual((await (await request(path)).json()).samples,[]);
+});
+
+test('authenticated quality selector excludes LAN and exposes the unassigned uplink',async t=>{
+  const {snapshot,request,login} = await fixture(t);
+  const path = '/v1/quality/interface/lan0';
+  assert.equal((await request(path)).status,401);
+  await login();
+  assert.equal((await request(path)).status,404);
+  snapshot.interfaces[0].type = 'unassigned';
+  assert.equal((await request(path)).status,200);
+  assert.equal((await request(path+'/run',{target:'1.1.1.1'})).status,202);
+  assert.equal((await request(path,{target:'1.1.1.1',minutes:5,enabled:true})).status,204);
 });
