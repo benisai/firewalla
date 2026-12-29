@@ -22,6 +22,8 @@ function session(active) {
     data = null;
     for (const id of ['devices','interfaces','cards','output','errors','status','flows','flowSummary','flowTarget']) el(id).replaceChildren();
     el('flowTable').hidden = true;
+    accessFilter = 'allAccess';
+    el('accessTools').hidden = true;
     el('draft').value = '[]';
     el('search').value = el('key').value = '';
     el('editor').open = false;
@@ -39,14 +41,27 @@ function bytes(value) {
   const unit = Math.min(4, Math.floor(Math.log2(Math.max(value,1))/10));
   return (value/1024**unit).toFixed(unit ? 1 : 0) + ' ' + ['B','KiB','MiB','GiB','TiB'][unit];
 }
-let changing = false;
-async function toggleInternet(device) {
+let changing = false, accessFilter = 'allAccess';
+for (const button of document.querySelectorAll('.accessFilters button')) {
+  button.onclick = () => {
+    accessFilter = button.id;
+    devices();
+  };
+}
+function toggleInternet(device) {
+  return controlDevice(device,'internet',{blocked:!data.blocks.includes(device.mac)});
+}
+function toggleQuarantine(device) {
+  const quarantined = !data.quarantined.includes(device.mac);
+  if (quarantined && !confirm('Quarantine '+device.name+' ('+device.mac+')?\n\nThis cuts off internet and router access, including DHCP and DNS. Shared Wi-Fi or switch traffic can continue. Avoid selecting your access point.')) return;
+  return controlDevice(device,'quarantine',{quarantined});
+}
+async function controlDevice(device,action,body) {
   if (changing) return;
-  const blocked = !data.blocks.includes(device.mac);
   changing = true;
   devices();
   try {
-    const res = await api('/v1/host/'+encodeURIComponent(device.mac)+'/internet',{blocked});
+    const res = await api('/v1/host/'+encodeURIComponent(device.mac)+'/'+action,body);
     if (res.status === 401) return session(false);
     if (!res.ok) throw Error();
     await refresh();
@@ -59,9 +74,19 @@ async function toggleInternet(device) {
 function devices() {
   el('devices').replaceChildren();
   const q = el('search').value.trim().toLowerCase();
-  const offline = (data.blocks || []).filter(mac => !data.devices.some(d => d.mac === mac))
+  const blockedSet = new Set(data.blocks || []);
+  const isolatedSet = new Set(data.quarantined || []);
+  el('accessTools').hidden = !data.blocks;
+  if (!data.blocks) accessFilter = 'allAccess';
+  el('blockedAccess').textContent = 'Internet blocked · '+blockedSet.size;
+  el('isolatedAccess').textContent = 'Quarantined · '+isolatedSet.size;
+  for (const button of document.querySelectorAll('.accessFilters button'))
+    button.setAttribute('aria-pressed',String(button.id === accessFilter));
+  const offline = [...new Set([...blockedSet,...isolatedSet])].filter(mac => !data.devices.some(d => d.mac === mac))
     .map(mac => ({mac,name:'Saved device',status:'offline',saved:true}));
   for (const d of [...data.devices,...offline]) {
+    const blocked = blockedSet.has(d.mac), isolated = isolatedSet.has(d.mac);
+    if ((accessFilter === 'blockedAccess' && !blocked) || (accessFilter === 'isolatedAccess' && !isolated)) continue;
     if (![d.name,d.ip,d.mac].join(' ').toLowerCase().includes(q)) continue;
     const tr = row('devices',[d.name,d.ip,d.mac,d.status,
       d.lastActiveTimestamp ? new Date(d.lastActiveTimestamp*1000).toLocaleString() : '—']);
@@ -69,16 +94,28 @@ function devices() {
     const actions = tr.insertCell();
     const buttons = d.saved ? [] : [['Flows',showFlows],['Rename',rename],['Draft block',draft]];
     if (data.blocks) {
-      const blocked = data.blocks.includes(d.mac);
-      if (blocked) {
-        tr.cells[3].textContent = 'Internet blocked';
-        tr.cells[3].className = 'text-danger';
+      if (blocked || isolated) {
+        tr.cells[3].textContent = '';
+        for (const label of [isolated && 'Quarantined',blocked && 'Internet blocked'].filter(Boolean)) {
+          const badge = document.createElement('span');
+          badge.textContent = label;
+          badge.className = label === 'Quarantined' ? 'isolatedBadge' : 'blockedBadge';
+          tr.cells[3].append(badge);
+        }
       }
-      buttons.unshift([blocked ? 'Unblock' : 'Block internet',toggleInternet]);
+      if (data.quarantined && (isolated || !d.saved))
+        buttons.unshift([isolated ? 'Release' : 'Quarantine',toggleQuarantine]);
+      if (blocked || (!d.saved && !isolated))
+        buttons.unshift([blocked ? 'Unblock' : 'Block internet',toggleInternet]);
     }
     for (const [label,fn] of buttons) {
       const b = document.createElement('button');
       b.textContent = label;
+      if (fn === toggleQuarantine) {
+        b.disabled = changing;
+        b.className = isolated ? 'primary' : 'quarantine';
+        b.title = isolated && blocked ? 'Release keeps the separate internet block.' : 'Control access at the router for this MAC.';
+      }
       if (fn === toggleInternet) {
         b.disabled = changing;
         b.title = 'Controls internet forwarding for this MAC. Local network access stays available.';
@@ -88,7 +125,7 @@ function devices() {
     }
   }
   if (!el('devices').children.length)
-    row('devices',[q ? 'No matching devices' : 'No LAN devices observed']).cells[0].colSpan = 6;
+    row('devices',[q || accessFilter !== 'allAccess' ? 'No matching devices' : 'No LAN devices observed']).cells[0].colSpan = 6;
 }
 function showFlows(device) {
   flowPage = 0;

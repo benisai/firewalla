@@ -26,7 +26,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
+  for f in standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -145,20 +145,29 @@ if [[ ${1:-} == --device-controls ]]; then
     cmp -s "$app/$f" "$work/app/$f" || die "Incompatible installation at $f"
   done
   drop=firewalla@api.service.d/device.conf
-  for file in "$units/$drop" "$units/firewalla-device.socket" "$units/firewalla-device@.service"; do
+  qdrop=firewalla-network.service.d/quarantine.conf
+  for file in "$units/$qdrop" "$units/$drop" "$units/firewalla-device.socket" "$units/firewalla-device@.service"; do
     if [[ -e $file || -L $file ]]; then
       [[ ! -L $file ]] && cmp -s "$work/app/standalone/${file##*/}" "$file" || die "Unexpected existing $file"
     fi
   done
   export NODE_PATH="$app/firerouter/node_modules"
-  changes=(standalone/policies.js api/local-server.js api/public/dashboard/js/local.js)
+  changes=(standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
+           api/public/dashboard/local.html api/public/dashboard/css/local.css)
   for f in "${changes[@]}"; do
-    "$app/bin/node" --check "$work/app/$f"
+    if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
+    if [[ $f == standalone/quarantine.js && ! -e $app/$f && ! -L $app/$f ]]; then continue; fi
     [[ -f $app/$f && ! -L $app/$f ]] || die "Missing managed $f"
     install -D -m 0644 "$app/$f" "$work/old/$f"
   done
+  if [[ ! -x /usr/sbin/nft ]]; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y --no-install-recommends nftables
+  fi
   # Exercise the kernel MAC match in a disposable namespace, never the live chain.
   unshare --net bash -ec '
+    ip link add testlan type dummy
     iptables -N FIREWALLA_POLICY
     "$1" --no-addons "$2" selftest
     iptables -C FIREWALLA_POLICY -m mac --mac-source 02:00:00:00:00:01 -j DROP
@@ -172,14 +181,20 @@ if [[ ${1:-} == --device-controls ]]; then
       systemctl disable --now firewalla-device.socket
       rm -f "$units/$drop" "$units/firewalla-device.socket" "$units/firewalla-device@.service"
     fi
-    for f in "${changes[@]}"; do install -m 0644 "$work/old/$f" "$app/$f"; done
+    if [[ ! -f $work/qexisting ]]; then rm -f "$units/$qdrop"; fi
+    for f in "${changes[@]}"; do
+      if [[ -f $work/old/$f ]]; then install -m 0644 "$work/old/$f" "$app/$f"
+      else rm -f "$app/$f"; fi
+    done
     systemctl daemon-reload
     systemctl restart firewalla@api
     cleanup
     die 'Device control installation failed. Check the service journal.'
   }
   if [[ -f $units/$drop ]]; then touch "$work/existing"; fi
+  if [[ -f $units/$qdrop ]]; then touch "$work/qexisting"; fi
   trap rollback_devices EXIT
+  install -D -m 0644 "$work/app/standalone/quarantine.conf" "$units/$qdrop"
   install -m 0644 "$work/app/standalone/"firewalla-device{.socket,@.service} "$units/"
   install -D -m 0644 "$work/app/standalone/device.conf" "$units/$drop"
   for f in "${changes[@]}"; do
@@ -192,7 +207,7 @@ if [[ ${1:-} == --device-controls ]]; then
   setpriv --reuid=nobody --regid=firewalla-device --clear-groups "$app/bin/node" --no-addons "$app/standalone/policies.js" probe
   if systemctl restart firewalla@api && curl -q -fsS --noproxy '*' --retry 5 --retry-connrefused --max-time 5 http://127.0.0.1:8838/dashboard/ >/dev/null; then
     trap cleanup EXIT
-    echo 'Device controls enabled. Sign back in to the dashboard. Routing unchanged.'
+    echo 'Device blocking and quarantine enabled. Sign back in to the dashboard. Routing unchanged.'
     exit 0
   fi
   die 'Dashboard failed its startup check.'
@@ -299,7 +314,7 @@ if ! dpkg-query -W -f='${Status}' iperf3 2>/dev/null | grep -qx 'install ok inst
   echo 'iperf3 iperf3/start_daemon boolean false' | debconf-set-selections
 fi
 apt-get install -y --no-install-recommends ca-certificates curl git openssl xz-utils \
-  redis-server redis-tools iputils-ping bind9-dnsutils iperf3 iproute2 iptables dnsmasq-base netplan.io procps
+  redis-server redis-tools iputils-ping bind9-dnsutils iperf3 iproute2 iptables nftables dnsmasq-base netplan.io procps
 if (( !interactive )); then sources "$work/app"; fi
 new=$work/app
 source "$new/standalone/zeek/setup.sh"

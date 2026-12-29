@@ -70,3 +70,25 @@ network startup or reload. If manual policies existed before upgrading or have
 changed on disk, review them and run `sudo systemctl reload firewalla-network`
 before using device controls. For errors inspect
 `sudo journalctl -u 'firewalla-device@*' -n 30 --no-pager`.
+
+## Phase 5C · Manual quarantine
+
+Use the same `--device-controls` update on a running Phase 5A or 5B router.
+The installer checks nftables ingress and egress support on a temporary
+interface in an isolated network namespace. The interactive setup includes it.
+
+| Dashboard action | Effect |
+|---|---|
+| Block internet | Drop LAN-to-WAN IPv4 forwarding for this MAC. Keep DHCP and DNS. |
+| Quarantine | Drop frames from this MAC and unicast frames addressed to it on the router LAN port. This also blocks DHCP and DNS at the router. |
+| Release | Remove quarantine only. A separate internet block stays in effect. |
+| Unblock | Remove the dashboard internet block only. Manual policies and quarantine remain. |
+
+Select a test client, not the AP. Verify with `sudo nft list table netdev firewalla_quarantine`
+while quarantined. Use the Quarantined filter to release offline entries. Reconnect
+Wi-Fi if the lease expired. The table disappears after the last release.
+The root helper stores up to 512 MACs in /etc/firewalla/device-quarantine.json.
+
+Traffic switched within the AP or another switch bypasses the router. For
+peer isolation use AP client isolation or a separate VLAN. Broadcast and
+multicast frames can still reach a client. A new MAC needs a new decision.

@@ -21,9 +21,13 @@ async function fixture(t) {
   }]};
   let config = {enabled:false,target:'1.1.1.1',minutes:5};
   const results = [];
-  let blocked = [];
+  let blocked = [], quarantined = [];
   const deviceControl = {
-    state:()=>({rules:2+blocked.length,blocked}),
+    state:()=>({rules:2+blocked.length,blocked,quarantined}),
+    quarantine:(target,on)=>{
+      quarantined = on ? [target] : [];
+      return deviceControl.state();
+    },
     set:(target,on)=>{
       blocked = on ? [target] : [];
       return deviceControl.state();
@@ -166,8 +170,17 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#newer');
   await page.waitForSelector('#pageNumber:text("Page 1")');
   await page.getByRole('button',{name:'Block internet',exact:true}).click();
-  await page.waitForSelector('#devices td:text("Internet blocked")');
+  await page.waitForSelector('#devices .blockedBadge:text("Internet blocked")');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Quarantine',exact:true}).click();
+  await page.waitForSelector('#devices .isolatedBadge');
+  await page.click('#isolatedAccess');
+  assert.equal(await page.locator('#isolatedAccess').textContent(),'Quarantined · 1');
+  await page.getByRole('button',{name:'Release',exact:true}).click();
+  await page.waitForSelector('#devices td:text("No matching devices")');
+  await page.click('#blockedAccess');
   await page.getByRole('button',{name:'Unblock',exact:true}).click();
+  await page.click('#allAccess');
   await page.waitForSelector('#devices button:text("Block internet")');
   await page.getByText('Draft block').click();
   await page.click('#preview');
@@ -311,4 +324,21 @@ test('only authenticated LAN device blocks and saved offline unblocks are accept
   assert.deepEqual((await (await request(path,{blocked:false})).json()).blocked,[]);
   advance(50000);
   assert.equal((await request(path,body)).status,503);
+});
+
+test('quarantine requires login, a LAN MAC and a boolean, with offline release',async t=>{
+  const {request,login,snapshot} = await fixture(t);
+  const path = '/v1/host/'+mac+'/quarantine';
+  const body = {quarantined:true};
+  assert.equal((await request(path,body)).status,401);
+  await login();
+  assert.equal((await request(path,body,{origin:'https://other.test'})).status,403);
+  assert.equal((await request(path,{...body,blocked:false})).status,400);
+  assert.equal((await request(path,{quarantined:1})).status,400);
+  assert.equal((await request(path.replace(mac,'02:00:00:00:00:02'),body)).status,404);
+  assert.deepEqual((await (await request(path,body)).json()).quarantined,[mac]);
+  snapshot.devices = [];
+  assert.deepEqual((await (await request('/dashboard/json/stats.json')).json()).quarantined,[mac]);
+  assert.equal((await request(path,body)).status,404);
+  assert.deepEqual((await (await request(path,{quarantined:false})).json()).quarantined,[]);
 });

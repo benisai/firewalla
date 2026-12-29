@@ -246,3 +246,13 @@ See [instructions](POLICIES.md#phase-5b) and [change note](../CHG-NOTES/2026-12-
 - [ ] Test both an interrupted trial and a completed install on a clean Ubuntu host. Verify reboot, firewall, DHCP, DNS, Zeek flows and device blocking.
 
 See the [interactive setup change note](../CHG-NOTES/2026-12-29-interactive-setup.md).
+
+## Phase 5C · Manual device quarantine
+
+- [x] Add access filters, status badges, quarantine confirmation and offline release to the dashboard.
+- [x] Preserve independent internet blocks and restore quarantines before opening forwarding.
+- [x] Include nftables support checks in the live update and interactive installer.
+- [x] Test mobile UI, API authorization, policy persistence and failure handling.
+- [ ] Verify both directions on Ubuntu, reboot persistence, release and lease recovery with a test device.
+
+See [device controls](POLICIES.md) and the [change note](../CHG-NOTES/2026-12-29-phase-5C-quarantine.md).

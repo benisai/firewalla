@@ -8,6 +8,7 @@ const PolicyCore = require('../alarm/PolicyCore');
 const {Rule} = require('../net2/Iptables');
 const isMac = require('../net2/isMacAddress');
 
+const quarantine = require('./quarantine');
 const chain = 'FIREWALLA_POLICY';
 const fields = new Set(['type', 'target', 'action', 'scope', 'seq', 'disabled', 'protocol', 'remotePort']);
 const validMac = mac => typeof mac === 'string' && isMac(mac) &&
@@ -78,13 +79,19 @@ function combined(manual, blocked) {
     input:first.input.replace(/COMMIT\n$/, '') + base.input.split('\n').slice(2).join('\n')};
 }
 
-function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', install=apply} = {}) {
-  const manual = config + 'policies.json', file = config + 'device-blocks.json';
+function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', install=apply, isolate=quarantine.enforce} = {}) {
+  const manual = config + 'policies.json', blocks = config + 'device-blocks.json';
+  const isolated = config + 'device-quarantine.json';
+  const changingIsolation = action === 'device' && typeof request?.quarantined === 'boolean';
+  const file = changingIsolation ? isolated : blocks;
   const status = runtime + 'policies.json';
   const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
   const base = action !== 'reload' && !fs.existsSync(manual) ? [] : read(manual);
   const digest = require('node:crypto').createHash('sha256').update(JSON.stringify(base)).digest('hex');
-  const saved = fs.existsSync(file) ? read(file) : [];
+  const saved = fs.existsSync(blocks) ? read(blocks) : [];
+  const priorIsolation = fs.existsSync(isolated) ? read(isolated) : [];
+  quarantine.validate(priorIsolation);
+  let quarantined = priorIsolation;
   const previous = combined(base, saved);
   let blocked = saved;
   if (action === 'device') {
@@ -92,25 +99,35 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     if (current.digest !== digest && !(current.digest === undefined && current.rules === 0 &&
         !fs.existsSync(manual) && !saved.length)) throw Error('Reload manual policies first');
     if (JSON.stringify(current.blocked || []) !== JSON.stringify(saved)) throw Error('Block state mismatch');
-    if (!request || typeof request.blocked !== 'boolean' || !validMac(request.mac) ||
+    if (JSON.stringify(current.quarantined || []) !== JSON.stringify(priorIsolation)) throw Error('Quarantine state mismatch');
+    if (!request || (!changingIsolation && typeof request.blocked !== 'boolean') || !validMac(request.mac) ||
         Object.keys(request).length !== 2) throw Error('Invalid device request');
     const mac = request.mac.toUpperCase();
-    blocked = saved.filter(m => m !== mac);
-    if (request.blocked) blocked.push(mac);
+    if (changingIsolation) {
+      quarantined = priorIsolation.filter(m => m !== mac);
+      if (request.quarantined) quarantined.push(mac);
+      quarantine.validate(quarantined);
+    } else {
+      blocked = saved.filter(m => m !== mac);
+      if (request.blocked) blocked.push(mac);
+    }
   }
   const plan = combined(base, blocked);
-  const next = {count:plan.count,rules:plan.rules,blocked,digest,appliedAt:Date.now()};
+  const next = {count:plan.count,rules:plan.rules,blocked,quarantined,digest,appliedAt:Date.now()};
   const changed = action === 'device';
   fs.writeFileSync(status + '.new', JSON.stringify(next), {mode:0o644});
-  if (changed) fs.writeFileSync(file + '.new', JSON.stringify(blocked), {mode:0o600});
-  install(plan);
+  if (changed) fs.writeFileSync(file + '.new', JSON.stringify(changingIsolation ? quarantined : blocked), {mode:0o600});
+  // Restore quarantine before replacing FireRouter's initial forwarding guard.
+  if (!changed || changingIsolation) isolate(quarantined,action);
+  if (!changingIsolation) install(plan);
   try {
     if (changed) fs.renameSync(file + '.new', file);
     fs.renameSync(status + '.new', status);
   } catch (err) {
     if (changed) {
-      install(previous);
-      fs.writeFileSync(file + '.new', JSON.stringify(saved), {mode:0o600});
+      if (changingIsolation) isolate(priorIsolation,action);
+      else install(previous);
+      fs.writeFileSync(file + '.new', JSON.stringify(changingIsolation ? priorIsolation : saved), {mode:0o600});
       fs.renameSync(file + '.new', file);
     }
     throw err;
@@ -143,15 +160,17 @@ function main(action, arg) {
   if (action === 'selftest') {
     if (fs.readlinkSync('/proc/self/ns/net') === fs.readlinkSync('/proc/1/ns/net'))
       throw Error('Isolated network namespace required');
+    quarantine.selftest();
     return apply(combined([],['02:00:00:00:00:01']));
   }
-  if (!['init','reload','device'].includes(action) || process.platform !== 'linux' || process.getuid() !== 0)
+  if (!['init','reload','device','cleanup'].includes(action) || process.platform !== 'linux' || process.getuid() !== 0)
     throw Error('Ubuntu policy helper only');
   if (arg !== 'locked') {
     execFileSync('/usr/bin/flock',['-w','5','/run/firewalla-policy.lock',process.execPath,
       '--no-addons',__filename,action,'locked'],{stdio:'inherit'});
     return;
   }
+  if (action === 'cleanup') return quarantine.enforce([],action);
   if (action !== 'device') return update(action);
   // One bounded message per systemd socket instance. No paths or rule text.
   const buffer = Buffer.alloc(129);

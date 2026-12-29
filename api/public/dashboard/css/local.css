@@ -56,3 +56,24 @@ pre:empty{display:none}
 #received{color:#087868}
 #sent{color:#4056a1}
 #traffic select,#uplink{max-width:100%}
+.accessFilters{display:flex;gap:6px;flex-wrap:wrap;margin-top:18px}
+.accessFilters button{font-size:13px;border-radius:18px;padding:6px 12px}
+.accessFilters [aria-pressed=true]{background:#163f50;border-color:#163f50;color:white}
+#accessTools p{color:#506775;font-size:13px;margin:10px 0 0}
+#mytable td:last-child{white-space:normal;min-width:205px}
+#mytable td button{margin:2px 5px 2px 0}
+.blockedBadge,.isolatedBadge{display:block;width:fit-content;border-radius:6px;font-weight:600;font-size:12px;padding:3px 7px;margin:2px 0}
+.blockedBadge{background:#fff2d9;color:#804606}
+.isolatedBadge{background:#fce8e6;color:#972d27}
+button.quarantine{color:#972d27;border-color:#ecc6c2}
+button.quarantine:hover{background:#fce8e6}
+@media(max-width:800px){
+  #mytable,#mytable tbody{display:block}
+  #mytable thead{display:none}
+  #mytable tr{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;padding:13px 3px;border-top:1px solid #dbe4e9}
+  #mytable.table>tbody>tr>td{border:0;padding:0;white-space:normal;overflow-wrap:anywhere}
+  #mytable td:first-child{width:100%;font-weight:650}
+  #mytable td:nth-child(5){font-size:12px;color:#506775}
+  #mytable td:nth-child(5):before{content:"Last seen "}
+  #mytable td:last-child{width:100%;margin-top:4px}
+}

@@ -44,7 +44,9 @@ existing file before using the [Ubuntu policy procedure](POLICIES.md).
 
 With [device controls enabled](POLICIES.md#phase-5b), **Block internet** immediately
 blocks outbound forwarding for that MAC. **Unblock** clears the dashboard block.
-Saved offline devices can be unblocked from the same list. **Draft block** still
+**Quarantine** also blocks router services for the selected MAC. **Release**
+removes only quarantine. Use the access filters to find and release offline
+devices. Direct traffic between peers on the same bridge may continue. **Draft block** still
 only edits the local draft.
 
 ## Authentication and API
@@ -61,6 +63,7 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 | GET /v1/host/all | Local hosts |
 | GET /v1/system/status | Interfaces, byte counters, rule counts and errors |
 | POST /v1/host/:mac/name | Save the name field for a discovered MAC |
+| POST /v1/host/:mac/quarantine | Set quarantined to true or false. Release also works for saved offline devices. |
 | POST /v1/host/:mac/internet | Set blocked to true or false with device controls enabled |
 | POST /v1/policy/preview | Validate a policy array and return the proposed rules |
 

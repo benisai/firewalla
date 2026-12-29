@@ -24,7 +24,8 @@ const {openHistory,maxPages} = require('../standalone/zeek/history');
 
 const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
-  set: (mac,blocked) => sendDevice({mac,blocked})
+  set: (mac,blocked) => sendDevice({mac,blocked}),
+  quarantine: (mac,quarantined) => sendDevice({mac,quarantined})
 } : null;
 
 function createApp({digest, store, deviceControl = control, now = Date.now, readFlows = flows.load, history = openHistory(':memory:')}) {
@@ -145,11 +146,12 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
         ...d, macAddr:d.mac, ip:d.ipv4, name:getPreferredName({...d,name:names?.[d.mac],dhcpName:d.bname}) || d.mac
       }));
       const pastDevices = history.targets(now()).filter(mac=>!devices.some(d=>d.mac===mac));
-      res.locals.snapshot = {...data,devices,pastDevices,blocks:null};
+      res.locals.snapshot = {...data,devices,pastDevices,blocks:null,quarantined:null};
       if (deviceControl && data.interfaces.some(i=>i.type === 'lan')) {
         try {
           const state = deviceControl.state();
           res.locals.snapshot.blocks = state.blocked || [];
+          res.locals.snapshot.quarantined = state.quarantined || [];
           res.locals.snapshot.policies = state;
         } catch { /* Inactive router. Keep the rest of the dashboard available. */ }
       }
@@ -218,18 +220,23 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     const {observedAt,interfaces,links,policies,zeek,errors} = res.locals.snapshot;
     res.json({observedAt,interfaces,links,policies,zeek,errors});
   });
-  app.post('/v1/host/:mac/internet', async (req,res) => {
-    const mac = req.params.mac.toUpperCase();
-    const {blocked} = req.body || {};
-    if (!validMac(mac) || typeof blocked !== 'boolean' || Object.keys(req.body).length !== 1)
-      return res.sendStatus(400);
-    const {devices,interfaces,blocks} = res.locals.snapshot;
-    if (!blocks) return res.sendStatus(503);
-    if (!devices.some(d => d.mac === mac && interfaces.some(i => i.type === 'lan' && i.uuid === d.intf)) &&
-        (blocked || !blocks.includes(mac))) return res.sendStatus(404);
-    try { res.json(await deviceControl.set(mac,blocked)); }
-    catch { res.sendStatus(503); }
-  });
+  function deviceAction(key,method) {
+    return async (req,res) => {
+      const mac = req.params.mac.toUpperCase();
+      const enabled = req.body?.[key];
+      if (!validMac(mac) || typeof enabled !== 'boolean' || Object.keys(req.body).length !== 1)
+        return res.sendStatus(400);
+      const {devices,interfaces,blocks,quarantined} = res.locals.snapshot;
+      const saved = key === 'blocked' ? blocks : quarantined;
+      if (!saved) return res.sendStatus(503);
+      const known = devices.some(d => d.mac === mac && interfaces.some(i => i.type === 'lan' && i.uuid === d.intf));
+      if (!known && (enabled || !saved.includes(mac))) return res.sendStatus(404);
+      try { res.json(await deviceControl[method](mac,enabled)); }
+      catch { res.sendStatus(503); }
+    };
+  }
+  app.post('/v1/host/:mac/internet',deviceAction('blocked','set'));
+  app.post('/v1/host/:mac/quarantine',deviceAction('quarantined','quarantine'));
   app.post('/v1/host/:mac/name', async (req,res) => {
     const mac = req.params.mac.toUpperCase();
     const name = req.body?.name;

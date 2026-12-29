@@ -63,3 +63,44 @@ test('socket client sends exactly one request and waits for the response',async 
   for (const message of ['status',{mac,blocked:true}])
     assert.deepEqual(await sendDevice(message,path+'/sock'),message);
 });
+
+test('quarantine survives startup and release preserves an independent internet block',t=>{
+  const opts = fixture(t);
+  let active;
+  opts.isolate = list=>{active=list;};
+  update('device',{mac,blocked:true},opts);
+  const original = opts.plan.input;
+  update('device',{mac,quarantined:true},opts);
+  assert.deepEqual(active,[mac]);
+  active = [];
+  update('init',null,opts);
+  assert.deepEqual(active,[mac]);
+  assert.equal(opts.plan.input,original);
+  const state = update('device',{mac,quarantined:false},opts);
+  assert.deepEqual(active,[]);
+  assert.deepEqual(state.blocked,[mac]);
+  assert.deepEqual(state.quarantined,[]);
+});
+
+test('failed quarantine apply leaves the previous persistent policy and status',t=>{
+  const opts = fixture(t);
+  opts.isolate = ()=>{throw Error('kernel rejected');};
+  assert.throws(()=>update('device',{mac,quarantined:true},opts),/kernel rejected/);
+  assert.ok(!fs.existsSync(opts.config+'device-quarantine.json'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(opts.runtime+'policies.json')).quarantined,[]);
+});
+
+test('quarantine checks one LAN-scoped nft batch for both directions',()=>{
+  const {batch,commit} = require(process.cwd()+'/standalone/quarantine');
+  const input = batch('enp5s0',[mac],true);
+  assert.match(input,/hook ingress device "enp5s0"/);
+  assert.match(input,/hook egress device "enp5s0"/);
+  assert.match(input,/ether saddr @fw_quarantine_macs counter drop/);
+  assert.match(input,/ether daddr @fw_quarantine_macs counter drop/);
+  assert.doesNotMatch(input,/flush ruleset|enp4s0/);
+  for (const bad of ['lo','enp5s0; bad','']) assert.throws(()=>batch(bad,[mac],false));
+  for (const bad of ['FF:FF:FF:FF:FF:FF','bad',mac+';']) assert.throws(()=>batch('enp5s0',[bad],false));
+  const runs = [];
+  commit(input,(args,body)=>runs.push([args,body]));
+  assert.deepEqual(runs,[[['--check','-f','-'],input],[['-f','-'],input]]);
+});
