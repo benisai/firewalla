@@ -201,6 +201,27 @@ function sendDevice(message, path = '/run/firewalla-device.sock') {
   });
 }
 
+function setWanWeb(enable, marker='/etc/firewalla/wan-web.enabled', run=execFileSync) {
+  const unit = 'firewalla-wan-web.service';
+  if (!enable) {
+    fs.rmSync(marker,{force:true});
+    run('/usr/bin/systemctl',['stop',unit]);
+    return;
+  }
+  const existing = fs.existsSync(marker);
+  if (!existing) fs.writeFileSync(marker,'enabled\n',{flag:'wx',mode:0o600,flush:true});
+  try {
+    run('/usr/bin/systemctl',['start',unit]);
+    run('/usr/bin/systemctl',['is-active','--quiet',unit]);
+  } catch (error) {
+    if (!existing) {
+      fs.rmSync(marker,{force:true});
+      run('/usr/bin/systemctl',['stop',unit]);
+    }
+    throw error;
+  }
+}
+
 function main(action, arg) {
   if (action === 'probe') {
     const current = JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8'));
@@ -238,7 +259,7 @@ function main(action, arg) {
   if (message === 'wan-web-on' || message === 'wan-web-off') {
     // Fixed unit and verbs only. A WAN client may be closing its own connection.
     const enable = message === 'wan-web-on';
-    execFileSync('/usr/bin/systemctl',[enable ? 'start' : 'stop','firewalla-wan-web.service']);
+    setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
   const state = message === 'status' ? JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8')) :
@@ -249,5 +270,5 @@ function main(action, arg) {
   while (offset < response.length) offset += fs.writeSync(1,response,offset,response.length-offset);
 }
 
-module.exports = {compile, apply, combined, update, validMac, sendDevice, automatic};
+module.exports = {setWanWeb, compile, apply, combined, update, validMac, sendDevice, automatic};
 if (require.main === module) main(process.argv[2], process.argv[3]);

@@ -152,7 +152,6 @@ if [[ ${1:-} == --lan-web ]]; then
   webdir=/etc/firewalla/lan-web
   if [[ -e $units/$wanweb || -L $units/$wanweb ]]; then
     [[ ! -L $units/$wanweb && -f $webdir/wan-managed ]] && cmp -s "$units/$wanweb" "$webdir/wan-managed" || die "Unmanaged $wanweb"
-    systemctl stop "$wanweb"
   fi
   helper="$app/standalone/lan-web.js"
   [[ ! -L $webdir && ! -L $helper && ! -L $units/$web ]] || die 'Unexpected LAN web symlink'
@@ -172,6 +171,7 @@ if [[ ${1:-} == --lan-web ]]; then
   if ! systemctl is-active --quiet "$web"; then
     [[ -z $(ss -H -ltn 'sport = :80') ]] || die 'TCP port 80 already in use. Existing listener left untouched.'
   fi
+  if [[ -e $units/$wanweb ]]; then systemctl stop "$wanweb"; fi
   if [[ -e $units/$web ]]; then systemctl stop "$web"; fi
   install -m 0644 "$work/app/standalone/lan-web.js" "$helper"
   install -m 0644 "$work/$web" "$units/$web"
@@ -183,8 +183,13 @@ if [[ ${1:-} == --lan-web ]]; then
   if systemctl start "$web" &&
      curl -q --noproxy '*' --retry 5 --retry-connrefused --max-time 4 -fs "$url" >/dev/null &&
      [[ $(curl -q --noproxy '*' --max-time 4 -s -o /dev/null -w '%{http_code}' "http://$gateway/v1/system/status") == 401 ]]; then
-    systemctl enable "$web"
-    echo 'WAN HTTP is off. For temporary access open Network > WAN dashboard access.'
+    systemctl enable "$web" "$wanweb"
+    if [[ -f /etc/firewalla/wan-web.enabled ]]; then
+      systemctl start "$wanweb" && systemctl is-active --quiet "$wanweb" || die 'LAN ready. Saved WAN access failed to start. Check journalctl -u firewalla-wan-web.'
+      echo 'Saved WAN dashboard access restored.'
+    else
+      echo 'WAN HTTP is off. To enable it open Network > WAN dashboard access.'
+    fi
     echo "Dashboard ready at http://$gateway/ ($lan only). HTTP is unencrypted. Use a trusted LAN."
     exit 0
   fi
@@ -263,7 +268,7 @@ if [[ ${1:-} == --device-controls ]]; then
   systemctl enable --now firewalla-device.socket
   cd "$app"
   setpriv --reuid=nobody --regid=firewalla-device --clear-groups "$app/bin/node" --no-addons "$app/standalone/policies.js" probe
-  if systemctl restart firewalla@api && curl -q -fsS --noproxy '*' --retry 5 --retry-connrefused --max-time 5 http://127.0.0.1:8838/dashboard/ >/dev/null; then
+  if systemctl restart firewalla@api && curl -q -fs --noproxy '*' --retry 5 --retry-connrefused --max-time 5 http://127.0.0.1:8838/dashboard/ >/dev/null; then
     trap cleanup EXIT
     echo 'Device controls ready. Sign back in and review Devices > Approved. Routing unchanged.'
     exit 0

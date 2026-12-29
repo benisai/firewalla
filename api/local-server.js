@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const {readFileSync} = require('node:fs');
+const {readFileSync,existsSync} = require('node:fs');
 const {join} = require('node:path');
 const {once} = require('node:events');
 const {networkInterfaces} = require('node:os');
@@ -32,7 +32,7 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
       return {enabled:true,address};
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
-      return {enabled:false};
+      return {enabled:existsSync('/etc/firewalla/wan-web.enabled')};
     }
   },
   wanWeb: enabled => sendDevice(enabled ? 'wan-web-on' : 'wan-web-off'),

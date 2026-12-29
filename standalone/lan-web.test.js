@@ -3,9 +3,48 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {once} = require('node:events');
 const {createHash,randomBytes} = require('node:crypto');
-const {listener,rule,wanSettings} = require(process.cwd()+'/standalone/lan-web');
+const {listener,rule,wanSettings,checkedSettings} = require(process.cwd()+'/standalone/lan-web');
 process.env.FIREWALLA_STANDALONE='1';
 const {createApp} = require(process.cwd()+'/api/app-local');
+
+test('live LAN IP is independent of the WAN next hop and confirmation remains mandatory',()=>{
+  const plan = {lan:'enp5s0',wan:'enp4s0',gateway:'10.10.0.1',network:'10.10.0.0/24'};
+  const active = {lan:plan.lan,wan:plan.wan,gateway:'10.0.5.1',id:'confirmed'};
+  const addresses = {enp5s0:[{family:'IPv4',address:plan.gateway}],enp4s0:[{family:'IPv4',address:'10.0.5.252'}]};
+  const check = (state=active,confirmation=active.id,wan=false)=>checkedSettings(plan,state,active.id,confirmation,addresses,wan);
+  assert.equal(check().gateway,'10.10.0.1');
+  assert.equal(check(active,active.id,true).gateway,'10.0.5.252');
+  assert.throws(()=>check(active,'different'));
+  assert.throws(()=>check({...active,id:'old'}));
+  assert.throws(()=>check({...active,wan:'other'}));
+  addresses.enp5s0[0].address = '10.10.0.2';
+  assert.throws(()=>check(),/Expected LAN address/);
+});
+
+test('WAN boot preference persists until disabled and rolls back a failed first start',t=>{
+  const fs = require('node:fs');
+  const {setWanWeb} = require(process.cwd()+'/standalone/policies');
+  const dir = fs.mkdtempSync(require('node:os').tmpdir()+'/wan-test-');
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const marker = dir+'/wan-web.enabled';
+  const unit = fs.readFileSync('standalone/firewalla-wan-web.service','utf8');
+  assert.match(unit,/ConditionPathExists=\/etc\/firewalla\/wan-web.enabled/);
+  assert.match(unit,/WantedBy=firewalla-lan-web.service/);
+  assert.doesNotMatch(unit,/RuntimeMaxSec/);
+  const run = (cmd,args)=>{
+    assert.equal(cmd,'/usr/bin/systemctl');
+    assert.equal(args.at(-1),'firewalla-wan-web.service');
+    assert.equal(fs.existsSync(marker),args[0]!=='stop');
+  };
+  const fail = (cmd,args)=>{run(cmd,args); if (args[0]==='start') throw Error('busy');};
+  assert.throws(()=>setWanWeb(true,marker,fail),/busy/);
+  assert.ok(!fs.existsSync(marker));
+  setWanWeb(true,marker,run);
+  assert.throws(()=>setWanWeb(true,marker,fail),/busy/);
+  assert.ok(fs.existsSync(marker));
+  setWanWeb(false,marker,run);
+  assert.ok(!fs.existsSync(marker));
+});
 
 test('LAN web rule is limited to the LAN gateway, TCP port 80 and LAN source',()=>{
   const settings={lan:'enp5s0',network:'10.10.0.0/24',gateway:'10.10.0.1'};
@@ -13,7 +52,7 @@ test('LAN web rule is limited to the LAN gateway, TCP port 80 and LAN source',()
   assert.throws(()=>listener({...settings,gateway:'10.0.5.252'}),/Invalid LAN/);
 });
 
-test('temporary WAN accepts any source only on the selected private WAN IP and HTTP port',()=>{
+test('WAN accepts any source only on the selected private WAN IP and HTTP port',()=>{
   const settings = address=>wanSettings('eth0',{eth0:[{address,family:'IPv4'}]});
   const args = rule(settings('10.0.5.252'));
   assert.deepEqual(args.slice(0,10),['-i','eth0','-s','0.0.0.0/0','-d','10.0.5.252','-p','tcp','--dport','80']);
@@ -22,7 +61,7 @@ test('temporary WAN accepts any source only on the selected private WAN IP and H
   assert.throws(()=>wanSettings('eth0',{}));
 });
 
-async function start(t,temporary=false) {
+async function start(t,isWan=false) {
   const key = randomBytes(32).toString('base64url');
   const digest = createHash('sha256').update(key).digest('hex');
   const store = {names:async()=>({}),snapshot:async()=>JSON.stringify({observedAt:Date.now(),devices:[],interfaces:[]})};
@@ -33,7 +72,7 @@ async function start(t,temporary=false) {
   };
   const api = createApp({digest,store,deviceControl}).listen(0,'127.0.0.1');
   await once(api,'listening');
-  const web = listener({gateway:'127.0.0.1',network:temporary?'0.0.0.0/0':'127.0.0.0/24',temporary},api.address().port);
+  const web = listener({gateway:'127.0.0.1',network:isWan?'0.0.0.0/0':'127.0.0.0/24',isWan},api.address().port);
   web.listen(0,'127.0.0.1');
   await once(web,'listening');
   t.after(()=>{for (const s of [web,api]) {s.closeAllConnections();s.close();}});

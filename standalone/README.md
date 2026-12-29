@@ -297,6 +297,8 @@ See the [LAN access change note](../CHG-NOTES/2026-12-29-lan-dashboard.md).
 - [x] Default to LAN access with the optional WAN listener stopped.
 - [x] Add an authenticated Network switch for any client reaching the private WAN IPv4 address on port 80.
 - [x] Test WAN cookie separation, login requirements, switch input validation and Chrome interaction.
-- [ ] Verify firewall counters, two-hour expiry, manual shutdown and reboot on Ubuntu.
+- [x] Validate the live LAN address independently of the upstream gateway.
+- [x] Restore the WAN switch across reboots and upgrades without a runtime limit.
+- [ ] Verify WAN firewall counters and reboot with the switch both on and off on Ubuntu.
 
 See the [WAN access change note](../CHG-NOTES/2026-12-29-wan-web.md).

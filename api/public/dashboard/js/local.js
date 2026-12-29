@@ -50,7 +50,8 @@ async function wanWeb(change) {
     button.setAttribute('aria-checked',String(enabled));
     button.textContent = enabled ? 'On · Turn off' : 'Off · Turn on';
     button.disabled = false;
-    status.textContent = enabled ? 'Available at http://'+address+'/' : 'WAN access is off.';
+    status.textContent = !enabled ? 'WAN access is off.' : address ? 'Available at http://'+address+'/' :
+      'WAN access is enabled but unavailable. Check the WAN address and port 80.';
   } catch {
     button.textContent = 'Retry';
     button.removeAttribute('aria-checked');
@@ -62,7 +63,7 @@ async function wanWeb(change) {
 el('wanWeb').onclick = () => {
   const state = el('wanWeb').getAttribute('aria-checked');
   if (state === null) return wanWeb();
-  if (state === 'false' && !confirm('Allow anyone who can reach the WAN address to open the dashboard login for two hours? HTTP is unencrypted.')) return;
+  if (state === 'false' && !confirm('Allow anyone who can reach the WAN address to open the dashboard login until you turn it off, including after reboots? HTTP is unencrypted.')) return;
   wanWeb(state === 'false');
 };
 

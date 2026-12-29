@@ -109,7 +109,7 @@ Choose **Flows** on a device to open that client's history. Back returns to
 the list. **Draft block** opens Rules. Drafts survive navigation within this
 tab and clear when the page reloads or you sign out.
 
-## Temporary WAN testing
+## Optional WAN access
 
 A fresh interactive router install enables LAN HTTP automatically and leaves WAN access off.
 For an existing confirmed router, run `sudo bash install-firewalla-ubuntu.sh --web-ui`.
@@ -121,7 +121,11 @@ Any IPv4 client that can reach that address can open the login page. The router 
 have one private WAN IPv4 address. Never forward this port from the Internet.
 HTTP exposes the key and session cookie to anyone able to intercept the connection.
 
-Choose **Turn off** or run `sudo systemctl stop firewalla-wan-web`.
-Disconnecting your own WAN session interrupts the request. Verify from LAN.
-The test ends after two hours or a reboot. If DHCP changes the WAN IP, turn
-access off and back on from LAN to bind the new address.
+The setting survives reboots and WebUI updates until you choose **Turn off**.
+Turning it off over WAN disconnects that browser. Verify from LAN.
+If DHCP changes the WAN IP, toggle access off and back on from LAN to bind the new address.
+
+For emergency shutdown from SSH, run
+`sudo rm -f /etc/firewalla/wan-web.enabled && sudo systemctl stop firewalla-wan-web`.
+The unit is installed as a LAN service dependency. Its boot condition checks the saved
+preference, so use `systemctl is-active firewalla-wan-web` to check actual availability.

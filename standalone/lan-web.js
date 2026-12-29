@@ -1,6 +1,6 @@
 'use strict';
 
-// Serve HTTP on the LAN gateway or a temporary private WAN address. FireApi stays on loopback and handles authentication.
+// Serve HTTP on the LAN gateway or a private WAN address. FireApi stays on loopback and handles authentication.
 const fs = require('node:fs');
 const http = require('node:http');
 const {BlockList,isIPv4} = require('node:net');
@@ -15,25 +15,31 @@ function wanSettings(wan,addresses) {
   const ips = (addresses[wan] || []).filter(a=>a.family === 'IPv4' && !a.internal);
   if (ips.length !== 1 || !isIPv4(ips[0].address) ||
       !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ips[0].address))
-    throw Error('WAN testing requires one private IPv4 WAN address');
-  return {lan:wan,network:'0.0.0.0/0',gateway:ips[0].address,temporary:true};
+    throw Error('WAN access requires one private IPv4 WAN address');
+  return {lan:wan,network:'0.0.0.0/0',gateway:ips[0].address,isWan:true};
 }
 
-function profile(temporary=false) {
+function checkedSettings(plan,active,id,confirmed,addresses,isWan=false) {
+  const {wan,lan,network,gateway} = plan;
+  if (id !== active.id || id !== confirmed || active.lan !== lan || active.wan !== wan)
+    throw Error('Router profile or interfaces do not match the confirmed configuration');
+  // active.gateway is the upstream next hop. Verify our LAN IP on the live NIC.
+  if (!addresses[lan]?.some(a=>a.family === 'IPv4' && a.address === gateway))
+    throw Error('Expected LAN address '+gateway+' on '+lan);
+  return isWan ? wanSettings(wan,addresses) : {lan,network,gateway};
+}
+
+function profile(isWan=false) {
   const text = fs.readFileSync('/etc/firewalla/network.json','utf8');
   const id = createHash('sha256').update(text).digest('hex');
   const active = JSON.parse(fs.readFileSync('/run/firewalla-network/active.json','utf8'));
-  const {wan,lan,network,gateway} = require('../firerouter/core/ubuntu').render(JSON.parse(text));
-  if (id !== active.id || id !== fs.readFileSync('/etc/firewalla/confirmed','utf8').trim() ||
-      active.lan !== lan || active.gateway !== gateway) throw Error('Expected a confirmed, running LAN');
-  if (!temporary) return {lan,network,gateway};
-  if (active.wan !== wan) throw Error('WAN interface changed');
-  return wanSettings(wan,require('node:os').networkInterfaces());
+  return checkedSettings(require('../firerouter/core/ubuntu').render(JSON.parse(text)),active,id,
+    fs.readFileSync('/etc/firewalla/confirmed','utf8').trim(),require('node:os').networkInterfaces(),isWan);
 }
 
-function rule({lan,network,gateway,temporary}) {
+function rule({lan,network,gateway,isWan}) {
   return ['-i',lan,'-s',network,'-d',gateway,'-p','tcp','--dport',String(port),
-    '-m','conntrack','--ctstate','NEW','-m','comment','--comment',temporary?'firewalla-wan-web':'firewalla-lan-web','-j','RETURN'];
+    '-m','conntrack','--ctstate','NEW','-m','comment','--comment',isWan?'firewalla-wan-web':'firewalla-lan-web','-j','RETURN'];
 }
 
 function firewall(action,settings) {
@@ -47,24 +53,24 @@ function firewall(action,settings) {
     if (matches(...args)) run('-D',...args);
     return;
   }
-  const current = profile(settings.temporary);
+  const current = profile(settings.isWan);
   if (Object.keys(current).some(k=>current[k] !== settings[k]) || !matches('INPUT','-j','FIREWALLA_IN'))
     throw Error('Network or firewall changed. Recheck the dashboard settings.');
   if (matches(...args)) return;
-  if (!settings.temporary) return run('-I',...args);
+  if (!settings.isWan) return run('-I',...args);
   // Preserve the guard's anti-spoof and invalid-packet drops.
   const lines = run('-S',args[0]).toString().trim().split('\n').filter(line=>line.startsWith('-A '));
   if (lines.at(-1) !== '-A FIREWALLA_IN -j DROP') throw Error('Unexpected input guard');
   run('-I',args[0],String(lines.length),...args.slice(1));
 }
 
-function listener({gateway,network,temporary},apiPort=8838) {
+function listener({gateway,network,isWan},apiPort=8838) {
   const [base,bits] = network.split('/');
   const lan = new BlockList();
   lan.addSubnet(base,Number(bits));
-  if (!isIPv4(gateway) || !lan.check(gateway) || (temporary ? network !== '0.0.0.0/0' : Number(bits) === 0))
+  if (!isIPv4(gateway) || !lan.check(gateway) || (isWan ? network !== '0.0.0.0/0' : Number(bits) === 0))
     throw Error('Invalid LAN or WAN gateway');
-  const cookie = temporary ? 'firewalla_wan_session' : 'firewalla_lan_session';
+  const cookie = isWan ? 'firewalla_wan_session' : 'firewalla_lan_session';
   const session = new RegExp('(?:^|;\\s*)'+cookie+'=([a-f0-9]{64})(?:;|$)');
   return http.createServer({requestTimeout:30000},(req,res)=>{
     const explicit = gateway+':'+req.socket.localPort;
@@ -128,7 +134,7 @@ function wanAction(action) {
   } else throw Error('Invalid WAN web action');
 }
 
-module.exports = {listener,rule,wanSettings};
+module.exports = {listener,rule,wanSettings,checkedSettings};
 if (require.main === module) {
   const [action,lan,network,gateway] = process.argv.slice(2);
   if (action.endsWith('-wan')) wanAction(action);
