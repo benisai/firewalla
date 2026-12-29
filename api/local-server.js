@@ -25,6 +25,7 @@ const {openHistory,maxPages} = require('../standalone/zeek/history');
 const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
   set: (mac,blocked) => sendDevice({mac,blocked}),
+  automatic: sendDevice,
   quarantine: (mac,quarantined) => sendDevice({mac,quarantined})
 } : null;
 
@@ -146,13 +147,16 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
         ...d, macAddr:d.mac, ip:d.ipv4, name:getPreferredName({...d,name:names?.[d.mac],dhcpName:d.bname}) || d.mac
       }));
       const pastDevices = history.targets(now()).filter(mac=>!devices.some(d=>d.mac===mac));
-      res.locals.snapshot = {...data,devices,pastDevices,blocks:null,quarantined:null};
+      res.locals.snapshot = {...data,devices,pastDevices,blocks:null,quarantined:null,auto:null};
       if (deviceControl && data.interfaces.some(i=>i.type === 'lan')) {
         try {
           const state = deviceControl.state();
           res.locals.snapshot.blocks = state.blocked || [];
           res.locals.snapshot.quarantined = state.quarantined || [];
           res.locals.snapshot.policies = state;
+          res.locals.snapshot.auto = state.auto || {enabled:false,pending:[],approved:[]};
+          if (app.locals.discoveryError && state.auto?.enabled)
+            res.locals.snapshot.errors = [...(data.errors || []),'New device discovery failed. Check the firewall service.'];
         } catch { /* Inactive router. Keep the rest of the dashboard available. */ }
       }
       next();
@@ -220,6 +224,26 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     const {observedAt,interfaces,links,policies,zeek,errors} = res.locals.snapshot;
     res.json({observedAt,interfaces,links,policies,zeek,errors});
   });
+  app.post('/v1/policy/new-devices',async (req,res) => {
+    const {auto,devices,interfaces} = res.locals.snapshot;
+    if (!auto) return res.sendStatus(503);
+    const {enabled,known} = req.body || {};
+    if (typeof enabled !== 'boolean' || !Array.isArray(known) || known.length>512 ||
+        new Set(known).size!==known.length || !known.every(validMac) ||
+        (!enabled && known.length) || Object.keys(req.body).length!==2) return res.sendStatus(400);
+    const lan = new Set(devices.filter(d=>interfaces.some(i=>i.type==='lan' && i.uuid===d.intf)).map(d=>d.mac));
+    if (enabled===auto.enabled || known.some(mac=>!lan.has(mac) || auto.pending.includes(mac)))
+      return res.sendStatus(409);
+    try { res.json(await deviceControl.automatic({enabled,known})); }
+    catch { res.sendStatus(503); }
+  });
+  app.post('/v1/host/:mac/approve',async (req,res) => {
+    const mac = req.params.mac.toUpperCase();
+    if (!validMac(mac) || req.body?.approve!==true || Object.keys(req.body).length!==1) return res.sendStatus(400);
+    if (!res.locals.snapshot.auto?.pending.includes(mac)) return res.sendStatus(404);
+    try { res.json(await deviceControl.automatic({approve:mac})); }
+    catch { res.sendStatus(503); }
+  });
   function deviceAction(key,method) {
     return async (req,res) => {
       const mac = req.params.mac.toUpperCase();
@@ -273,7 +297,17 @@ async function start() {
   }});
   const server = app.listen(Number(process.env.FIREWALLA_API_PORT || 8838),'127.0.0.1');
   await once(server,'listening');
-  const collect = () => app.locals.collectFlows().catch(err=>console.error('Flow archive:',err.message));
+  let syncing = false;
+  const collect = async () => {
+    app.locals.collectFlows().catch(err=>console.error('Flow archive:',err.message));
+    if (!control || syncing) return;
+    syncing = true;
+    try {
+      if (control.state().auto?.enabled) await control.automatic('sync');
+      app.locals.discoveryError = false;
+    } catch { app.locals.discoveryError = true; }
+    finally { syncing = false; }
+  };
   const timer = setInterval(collect,15000);
   server.once('close',()=>{clearInterval(timer);history.close();});
   collect();

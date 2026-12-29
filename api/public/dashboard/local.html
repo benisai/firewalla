@@ -93,8 +93,14 @@
     <section class="panel">
       <div class="bar"><h2>Devices</h2><input type="search" id="search" placeholder="Search name, IP or MAC" aria-label="Search devices"></div>
       <div id="accessTools" hidden>
+        <div class="bar autoAccess">
+          <div><strong>Automatically quarantine new devices</strong>
+            <p id="autoInfo">New devices need approval before they can use the router.</p></div>
+          <button type="button" id="autoAccess" role="switch" aria-checked="false" aria-label="Automatically quarantine new devices" aria-describedby="autoInfo">Off</button>
+        </div>
         <div class="accessFilters" role="group" aria-label="Filter device access">
           <button id="allAccess" aria-pressed="true">All</button>
+          <button id="pendingAccess" aria-pressed="false">Pending approval</button>
           <button id="blockedAccess" aria-pressed="false">Internet blocked</button>
           <button id="isolatedAccess" aria-pressed="false">Quarantined</button>
         </div>

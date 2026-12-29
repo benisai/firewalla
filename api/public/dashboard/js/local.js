@@ -56,12 +56,27 @@ function toggleQuarantine(device) {
   if (quarantined && !confirm('Quarantine '+device.name+' ('+device.mac+')?\n\nThis cuts off internet and router access, including DHCP and DNS. Shared Wi-Fi or switch traffic can continue. Avoid selecting your access point.')) return;
   return controlDevice(device,'quarantine',{quarantined});
 }
+el('autoAccess').onclick = () => {
+  if (!data?.auto || changing) return;
+  const enabled = !data.auto.enabled;
+  const known = enabled ? data.devices.filter(d => !data.auto.pending.includes(d.mac) &&
+    data.interfaces.some(i=>i.type==='lan' && i.uuid===d.intf)) : [];
+  const message = enabled ? 'Trust these current LAN devices and require approval for new MAC addresses?\n\n'+
+    (known.map(d=>d.name+' · '+d.mac).join('\n') || 'No current devices')+
+    '\n\nOffline devices without prior approval will need approval when they return. Existing blocks stay in effect.' :
+    'Stop quarantining new devices? Devices already pending will still need approval.';
+  if (confirm(message)) return controlDevice(null,'new-devices',{enabled,known:known.map(d=>d.mac)});
+};
+function approveDevice(device) {
+  return controlDevice(device,'approve',{approve:true});
+}
 async function controlDevice(device,action,body) {
   if (changing) return;
   changing = true;
   devices();
   try {
-    const res = await api('/v1/host/'+encodeURIComponent(device.mac)+'/'+action,body);
+    const path = device ? '/v1/host/'+encodeURIComponent(device.mac)+'/'+action : '/v1/policy/'+action;
+    const res = await api(path,body);
     if (res.status === 401) return session(false);
     if (!res.ok) throw Error();
     await refresh();
@@ -76,15 +91,25 @@ function devices() {
   const q = el('search').value.trim().toLowerCase();
   const blockedSet = new Set(data.blocks || []);
   const isolatedSet = new Set(data.quarantined || []);
+  const pendingSet = new Set(data.auto?.pending || []);
+  const enabled = !!data.auto?.enabled;
+  el('autoAccess').disabled = changing || !data.auto;
+  el('autoAccess').setAttribute('aria-checked',String(enabled));
+  el('autoAccess').textContent = enabled ? 'On' : 'Off';
+  el('autoInfo').textContent = enabled ? 'Approve each new MAC to allow router access. Reconnect Wi-Fi after approval.' :
+    'New devices can connect.'+(pendingSet.size ? ' Existing requests still need approval.' : '');
+  el('pendingAccess').textContent = 'Pending approval · '+pendingSet.size;
   el('accessTools').hidden = !data.blocks;
   if (!data.blocks) accessFilter = 'allAccess';
   el('blockedAccess').textContent = 'Internet blocked · '+blockedSet.size;
   el('isolatedAccess').textContent = 'Quarantined · '+isolatedSet.size;
   for (const button of document.querySelectorAll('.accessFilters button'))
     button.setAttribute('aria-pressed',String(button.id === accessFilter));
-  const offline = [...new Set([...blockedSet,...isolatedSet])].filter(mac => !data.devices.some(d => d.mac === mac))
-    .map(mac => ({mac,name:'Saved device',status:'offline',saved:true}));
+  const offline = [...new Set([...blockedSet,...isolatedSet,...pendingSet])].filter(mac => !data.devices.some(d => d.mac === mac))
+    .map(mac => ({mac,name:pendingSet.has(mac)?'New device':'Saved device',status:'offline',saved:true}));
   for (const d of [...data.devices,...offline]) {
+    const pending = pendingSet.has(d.mac);
+    if (accessFilter === 'pendingAccess' && !pending) continue;
     const blocked = blockedSet.has(d.mac), isolated = isolatedSet.has(d.mac);
     if ((accessFilter === 'blockedAccess' && !blocked) || (accessFilter === 'isolatedAccess' && !isolated)) continue;
     if (![d.name,d.ip,d.mac].join(' ').toLowerCase().includes(q)) continue;
@@ -94,9 +119,9 @@ function devices() {
     const actions = tr.insertCell();
     const buttons = d.saved ? [] : [['Flows',showFlows],['Rename',rename],['Draft block',draft]];
     if (data.blocks) {
-      if (blocked || isolated) {
+      if (blocked || isolated || pending) {
         tr.cells[3].textContent = '';
-        for (const label of [isolated && 'Quarantined',blocked && 'Internet blocked'].filter(Boolean)) {
+        for (const label of [pending && 'Pending approval',isolated && 'Quarantined',blocked && 'Internet blocked'].filter(Boolean)) {
           const badge = document.createElement('span');
           badge.textContent = label;
           badge.className = label === 'Quarantined' ? 'isolatedBadge' : 'blockedBadge';
@@ -108,9 +133,15 @@ function devices() {
       if (blocked || (!d.saved && !isolated))
         buttons.unshift([blocked ? 'Unblock' : 'Block internet',toggleInternet]);
     }
+    if (pending) buttons.unshift(['Approve',approveDevice]);
     for (const [label,fn] of buttons) {
       const b = document.createElement('button');
       b.textContent = label;
+      if (fn === approveDevice) {
+        b.disabled = changing;
+        b.className = 'primary';
+        b.title = 'Trust this MAC. Separate manual blocks remain in force.';
+      }
       if (fn === toggleQuarantine) {
         b.disabled = changing;
         b.className = isolated ? 'primary' : 'quarantine';

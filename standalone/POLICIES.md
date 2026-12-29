@@ -92,3 +92,28 @@ The root helper stores up to 512 MACs in /etc/firewalla/device-quarantine.json.
 Traffic switched within the AP or another switch bypasses the router. For
 peer isolation use AP client isolation or a separate VLAN. Broadcast and
 multicast frames can still reach a client. A new MAC needs a new decision.
+
+## Phase 5D · Automatic quarantine
+
+Update a running 5A or later router with `sudo bash install-firewalla-ubuntu.sh --device-controls`.
+The interactive installer includes the feature. It starts off.
+
+1. Under Devices, turn on **Automatically quarantine new devices**. Review the
+   list of detected LAN devices before accepting. Include your bridged AP.
+   This trusts the displayed MACs, even if a search or filter hides them in the
+   table. Separate manual restrictions stay in effect.
+2. Connect a new client. Unknown MACs are blocked at LAN ingress before DHCP,
+   so they may appear by MAC alone. Allow up to two 15-second polling cycles.
+3. Under **Pending approval**, verify the MAC on the client and click **Approve**.
+   Reconnect Wi-Fi or renew DHCP. Previously approved devices stay trusted after
+   reboot. A different randomized address requires another approval.
+4. Switching off stops new admissions to the queue. Already pending devices
+   remain restricted until approved. Manual quarantine and internet blocks
+   have separate release buttons.
+
+The mode, approved MACs and collected pending entries live in root-managed
+/etc/firewalla/new-devices.json. Up to 512 pending and 4096 approved entries
+are stored. Unknown devices stay blocked while enabled even if the pending
+queue fills or the dashboard is offline. Discovery resumes on new traffic.
+A MAC identifies an interface, not a person. This does not isolate peers
+on the same switch or Wi-Fi bridge. Keep upstream SSH or console access.

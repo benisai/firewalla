@@ -104,3 +104,49 @@ test('quarantine checks one LAN-scoped nft batch for both directions',()=>{
   commit(input,(args,body)=>runs.push([args,body]));
   assert.deepEqual(runs,[[['--check','-f','-'],input],[['-f','-'],input]]);
 });
+
+const {automatic} = require(process.cwd()+'/standalone/policies');
+const quarantine = require(process.cwd()+'/standalone/quarantine');
+const fresh = '02:00:00:00:00:CD';
+
+test('new MACs require approval across disable and restart, independent of manual rules',t=>{
+  const opts = fixture(t);
+  let applied;
+  opts.isolate = (manual,action,auto)=>{applied={manual,auto};};
+  opts.discover = ()=>[mac,fresh,fresh];
+  update('device',{mac,quarantined:true},opts);
+  update('device',{mac,blocked:true},opts);
+  automatic({enabled:true,known:[mac]},opts);
+  assert.deepEqual(applied.manual,[mac]);
+  assert.deepEqual(automatic('sync',opts).auto.pending,[fresh]);
+  automatic({enabled:false,known:[]},opts);
+  assert.deepEqual(applied.auto.pending,[fresh]);
+  assert.match(quarantine.batch('lan0',[],false,applied.auto),/02:00:00:00:00:CD/);
+  automatic({enabled:true,known:[mac,fresh]},opts);
+  assert.deepEqual(applied.auto.approved,[mac]);
+  assert.throws(()=>automatic({approve:mac},opts));
+  automatic({approve:fresh},opts);
+  const reboot = update('init',null,opts);
+  assert.deepEqual(reboot.auto,{enabled:true,approved:[mac,fresh],pending:[]});
+  assert.deepEqual(reboot.quarantined,[mac]);
+  assert.deepEqual(reboot.blocked,[mac]);
+  assert.deepEqual(automatic('sync',opts).auto.pending,[]);
+});
+
+test('new-device gate blocks on first packet even with no approved MACs or a full discovery set',()=>{
+  const input = quarantine.batch('lan0',[mac],false,{enabled:true,approved:[],pending:[]});
+  assert.match(input,/ingress_mac ether saddr @fw_quarantine_macs counter drop[\s\S]*ingress_mac ether saddr @fw_approved accept/);
+  assert.match(input,/add @fw_pending \{ ether saddr \}\nadd rule .* ingress_mac counter drop/);
+  assert.match(input,/egress_mac ether daddr @fw_approved accept\nadd rule .* egress_mac counter drop/);
+  const response = {nftables:[{set:{name:'fw_pending',elem:[{elem:{val:mac.toLowerCase()}},fresh,'invalid']}}]};
+  assert.deepEqual(quarantine.seen(()=>JSON.stringify(response)),[mac,fresh]);
+});
+
+test('invalid baseline or rejected firewall change cannot enable automatic quarantine',t=>{
+  const opts = fixture(t);
+  opts.isolate = ()=>{throw Error('rejected');};
+  assert.throws(()=>automatic({enabled:true,known:['bad']},opts),/Invalid/);
+  assert.throws(()=>automatic({enabled:true,known:[mac]},opts),/rejected/);
+  assert.ok(!fs.existsSync(opts.config+'new-devices.json'));
+  assert.equal(JSON.parse(fs.readFileSync(opts.runtime+'policies.json')).auto.enabled,false);
+});

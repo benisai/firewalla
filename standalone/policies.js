@@ -79,6 +79,51 @@ function combined(manual, blocked) {
     input:first.input.replace(/COMMIT\n$/, '') + base.input.split('\n').slice(2).join('\n')};
 }
 
+function automatic(request, {config='/etc/firewalla/',runtime='/run/firewalla-network/',
+  isolate=quarantine.enforce, discover=quarantine.seen} = {}) {
+  const file = config+'new-devices.json', status = runtime+'policies.json';
+  const current = JSON.parse(fs.readFileSync(status,'utf8'));
+  const prior = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file,'utf8')) : quarantine.defaults;
+  quarantine.check(prior);
+  if (JSON.stringify(current.auto || quarantine.defaults) !== JSON.stringify(prior))
+    throw Error('Automatic quarantine state mismatch');
+  const approved = new Set(prior.approved), pending = new Set(prior.pending);
+  let enabled = prior.enabled;
+  if (enabled) {
+    for (const mac of discover()) {
+      if (pending.size < 512 && !approved.has(mac)) pending.add(mac);
+    }
+  }
+  if (request === 'sync') {
+    if (pending.size === prior.pending.length) return current;
+  } else if (typeof request?.enabled === 'boolean' && Object.keys(request).length === 2 &&
+             request.enabled !== enabled && Array.isArray(request.known)) {
+    quarantine.validate(request.known);
+    enabled = request.enabled;
+    if (!enabled && request.known.length) throw Error('Unexpected trusted devices');
+    for (const mac of request.known) if (!pending.has(mac)) approved.add(mac);
+  } else if (Object.keys(request || {}).length === 1 && validMac(request?.approve) &&
+             pending.delete(request.approve)) {
+    approved.add(request.approve);
+  } else throw Error('Invalid automatic quarantine request');
+  const auto = {enabled,approved:[...approved],pending:[...pending]};
+  quarantine.check(auto);
+  const next = {...current,auto};
+  fs.writeFileSync(file+'.new',JSON.stringify(auto),{mode:0o600});
+  fs.writeFileSync(status+'.new',JSON.stringify(next),{mode:0o644});
+  if (request !== 'sync') isolate(current.quarantined || [],'device',auto);
+  try {
+    fs.renameSync(file+'.new',file);
+    fs.renameSync(status+'.new',status);
+  } catch (err) {
+    if (request !== 'sync') isolate(current.quarantined || [],'device',prior);
+    fs.writeFileSync(file+'.new',JSON.stringify(prior),{mode:0o600});
+    fs.renameSync(file+'.new',file);
+    throw err;
+  }
+  return next;
+}
+
 function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', install=apply, isolate=quarantine.enforce} = {}) {
   const manual = config + 'policies.json', blocks = config + 'device-blocks.json';
   const isolated = config + 'device-quarantine.json';
@@ -86,6 +131,8 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const file = changingIsolation ? isolated : blocks;
   const status = runtime + 'policies.json';
   const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
+  const auto = fs.existsSync(config+'new-devices.json') ? read(config+'new-devices.json') : quarantine.defaults;
+  quarantine.check(auto);
   const base = action !== 'reload' && !fs.existsSync(manual) ? [] : read(manual);
   const digest = require('node:crypto').createHash('sha256').update(JSON.stringify(base)).digest('hex');
   const saved = fs.existsSync(blocks) ? read(blocks) : [];
@@ -113,19 +160,19 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     }
   }
   const plan = combined(base, blocked);
-  const next = {count:plan.count,rules:plan.rules,blocked,quarantined,digest,appliedAt:Date.now()};
+  const next = {count:plan.count,rules:plan.rules,blocked,quarantined,auto,digest,appliedAt:Date.now()};
   const changed = action === 'device';
   fs.writeFileSync(status + '.new', JSON.stringify(next), {mode:0o644});
   if (changed) fs.writeFileSync(file + '.new', JSON.stringify(changingIsolation ? quarantined : blocked), {mode:0o600});
   // Restore quarantine before replacing FireRouter's initial forwarding guard.
-  if (!changed || changingIsolation) isolate(quarantined,action);
+  if (!changed || changingIsolation) isolate(quarantined,action,auto);
   if (!changingIsolation) install(plan);
   try {
     if (changed) fs.renameSync(file + '.new', file);
     fs.renameSync(status + '.new', status);
   } catch (err) {
     if (changed) {
-      if (changingIsolation) isolate(priorIsolation,action);
+      if (changingIsolation) isolate(priorIsolation,action,auto);
       else install(previous);
       fs.writeFileSync(file + '.new', JSON.stringify(changingIsolation ? priorIsolation : saved), {mode:0o600});
       fs.renameSync(file + '.new', file);
@@ -173,20 +220,23 @@ function main(action, arg) {
   if (action === 'cleanup') return quarantine.enforce([],action);
   if (action !== 'device') return update(action);
   // One bounded message per systemd socket instance. No paths or rule text.
-  const buffer = Buffer.alloc(129);
+  const buffer = Buffer.alloc(12289);
   let size = 0;
   while (size < buffer.length) {
     const n = fs.readSync(0,buffer,size,buffer.length-size,null);
     if (!n) break;
     size += n;
   }
-  if (size > 128) throw Error('Oversized device request');
+  if (size > 12288) throw Error('Oversized device request');
   execFileSync('/usr/bin/systemctl',['is-active','--quiet','firewalla-network.service']);
   const message = JSON.parse(buffer.toString('utf8',0,size));
   const state = message === 'status' ? JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8')) :
-    update(action,message);
-  fs.writeSync(1, JSON.stringify(state));
+    message === 'sync' || message?.enabled !== undefined || message?.approve !== undefined ?
+      automatic(message) : update(action,message);
+  const response = Buffer.from(JSON.stringify(state));
+  let offset = 0;
+  while (offset < response.length) offset += fs.writeSync(1,response,offset,response.length-offset);
 }
 
-module.exports = {compile, apply, combined, update, validMac, sendDevice};
+module.exports = {compile, apply, combined, update, validMac, sendDevice, automatic};
 if (require.main === module) main(process.argv[2], process.argv[3]);

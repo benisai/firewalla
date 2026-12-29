@@ -22,8 +22,14 @@ async function fixture(t) {
   let config = {enabled:false,target:'1.1.1.1',minutes:5};
   const results = [];
   let blocked = [], quarantined = [];
+  let auto = {enabled:false,approved:[],pending:[]};
   const deviceControl = {
-    state:()=>({rules:2+blocked.length,blocked,quarantined}),
+    state:()=>({rules:2+blocked.length,blocked,quarantined,auto}),
+    automatic:request=>{
+      if (request.approve) auto = {...auto,approved:[...auto.approved,request.approve],pending:[]};
+      else auto = {enabled:request.enabled,approved:request.known,pending:['02:00:00:00:00:AB']};
+      return deviceControl.state();
+    },
     quarantine:(target,on)=>{
       quarantined = on ? [target] : [];
       return deviceControl.state();
@@ -182,6 +188,14 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.getByRole('button',{name:'Unblock',exact:true}).click();
   await page.click('#allAccess');
   await page.waitForSelector('#devices button:text("Block internet")');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#autoAccess');
+  await page.waitForSelector('#autoAccess[aria-checked=true]');
+  await page.click('#pendingAccess');
+  assert.match(await page.locator('#devices').textContent(),/02:00:00:00:00:AB/);
+  await page.getByRole('button',{name:'Approve',exact:true}).click();
+  await page.waitForSelector('#devices td:text("No matching devices")');
+  await page.click('#allAccess');
   await page.getByText('Draft block').click();
   await page.click('#preview');
   await page.waitForSelector('#download:enabled');
@@ -341,4 +355,20 @@ test('quarantine requires login, a LAN MAC and a boolean, with offline release',
   assert.deepEqual((await (await request('/dashboard/json/stats.json')).json()).quarantined,[mac]);
   assert.equal((await request(path,body)).status,404);
   assert.deepEqual((await (await request(path,{quarantined:false})).json()).quarantined,[]);
+});
+
+test('automatic quarantine requires login, an observed baseline and a pending MAC',async t=>{
+  const {request,login} = await fixture(t);
+  const path = '/v1/policy/new-devices';
+  const body = {enabled:true,known:[mac]};
+  assert.equal((await request(path,body)).status,401);
+  await login();
+  assert.equal((await request(path,body,{origin:'https://other.test'})).status,403);
+  assert.equal((await request(path,{...body,enabled:'true'})).status,400);
+  assert.equal((await request(path,{...body,known:['02:00:00:00:00:99']})).status,409);
+  assert.deepEqual((await (await request(path,body)).json()).auto.approved,[mac]);
+  const approve = target=>request('/v1/host/'+target+'/approve',{approve:true});
+  assert.equal((await approve(mac)).status,404);
+  assert.equal((await approve('02:00:00:00:00:AB')).status,200);
+  assert.equal((await approve('02:00:00:00:00:AB')).status,404);
 });

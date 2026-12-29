@@ -77,3 +77,9 @@ button.quarantine:hover{background:#fce8e6}
   #mytable td:nth-child(5):before{content:"Last seen "}
   #mytable td:last-child{width:100%;margin-top:4px}
 }
+.autoAccess{margin-top:16px;padding:14px 16px;background:#f2f7f8;border-radius:10px;align-items:center}
+#accessTools .autoAccess p{margin-top:4px}
+#autoAccess{display:inline-flex;align-items:center;gap:8px;border-radius:20px;min-width:75px;justify-content:center}
+#autoAccess:before{content:"";width:12px;height:12px;background:#70858e;border-radius:50%}
+#autoAccess[aria-checked=true]{background:#086455;color:white;border-color:#086455;flex-direction:row-reverse}
+#autoAccess[aria-checked=true]:before{background:white}

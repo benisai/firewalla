@@ -256,3 +256,12 @@ See the [interactive setup change note](../CHG-NOTES/2026-12-29-interactive-setu
 - [ ] Verify both directions on Ubuntu, reboot persistence, release and lease recovery with a test device.
 
 See [device controls](POLICIES.md) and the [change note](../CHG-NOTES/2026-12-29-phase-5C-quarantine.md).
+
+## Phase 5D · Automatic new-device quarantine
+
+- [x] Add an opt-in switch, trust-list confirmation, pending filter and individual approval.
+- [x] Block unknown MACs before DHCP. Restore decisions on router startup and keep manual restrictions separate.
+- [x] Check the nftables discovery set in the installer and test mobile Chrome, API authorization and persistence.
+- [ ] On Ubuntu, connect an unknown MAC, verify no gateway access before approval, approve, renew DHCP and retest after reboot.
+
+See [device controls](POLICIES.md) and the [change note](../CHG-NOTES/2026-12-29-phase-5D-auto-quarantine.md).
