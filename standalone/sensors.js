@@ -3,9 +3,12 @@
 const {readFile} = require('node:fs/promises');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
-const {isIPv4} = require('node:net');
+const {isIPv4,isIPv6} = require('node:net');
 const {Address4} = require('ip-address');
 const isMacAddress = require('../net2/isMacAddress');
+const {arpTable} = require('../net2/hostIdentity');
+const {status} = require('./hosts');
+const Neighbor = require('../sensor/neighbor6')(class {});
 const leaseHost = require('../sensor/leaseHost');
 const exec = promisify(execFile);
 
@@ -50,17 +53,34 @@ function discover(lan, leases, neighbors, previous, now) {
     if (host) {
       host.firstFoundTimestamp = old.firstFoundTimestamp;
       host.lastActiveTimestamp ??= old.lastActiveTimestamp;
-    } else if (old.lastActiveTimestamp > now - 86400 && !byIP.has(old.ipv4) && valid(old.mac, old.ipv4)) {
-      hosts.set(old.mac, {...old, neighborState:undefined, leaseExpires:undefined});
     }
   }
   for (const host of hosts.values()) {
     host.firstFoundTimestamp ??= now;
     host.intf = lan.uuid;
-    host.status = !host.lastActiveTimestamp ? 'unknown' :
-      now - host.lastActiveTimestamp > 1800 ? 'idle' : 'recent';
+    host.status = status(host,now);
   }
   return [...hosts.values()];
+}
+
+// Correlate passive IPv6 evidence with a validated LAN MAC. Never grant access
+// or create a device from an IPv6 neighbor alone.
+function attachIPv6(lan, devices, text) {
+  const byMac = new Map(devices.map(d=>[d.mac,d]));
+  for (const d of devices) d.ipv6Addr = [];
+  const seen = new Set();
+  for (const line of text.split('\n')) {
+    const entry = Neighbor.parseNeighbor(line);
+    if (!entry || entry.intf !== lan.name || !isIPv6(entry.ip6) || entry.ip6.includes('%') ||
+        /^(ff|::)/i.test(entry.ip6) || lan.ip6_addresses?.includes(entry.ip6) ||
+        !Neighbor.isRecent(entry,null,300) || seen.has(entry.ip6)) continue;
+    const d = byMac.get(entry.mac);
+    if (d && d.ipv6Addr.length<8) {
+      d.ipv6Addr.push(entry.ip6);
+      seen.add(entry.ip6);
+    }
+  }
+  for (const d of devices) d.ipv6Addr.sort();
 }
 
 async function collect(interfaces, previous = [], monitored = interfaces) {
@@ -72,13 +92,22 @@ async function collect(interfaces, previous = [], monitored = interfaces) {
     catch (err) { errors.push(name + ': ' + err.message); return fallback; }
   }
   const ip = async args => JSON.parse((await exec('ip', ['-j', ...args], {timeout:3000})).stdout);
-  const [leases, neighbors, links, policies] = await Promise.all([
+  async function neighbors4() {
+    try { return await ip(['-4','neigh','show','dev',lan.name]); }
+    catch {
+      const table = arpTable(await readFile('/proc/net/arp','utf8'),lan.name);
+      return Object.values(table).map(h=>({dst:h.ipv4Addr,lladdr:h.mac,state:['STALE']}));
+    }
+  }
+  const [leases, neighbors, links, policies, ipv6] = await Promise.all([
     lan ? sensor('leases', () => readFile('/run/firewalla-network/leases','utf8'), '') : '',
-    lan ? sensor('neighbors', () => ip(['-4','neigh','show','dev',lan.name]), []) : [],
+    lan ? sensor('neighbors', neighbors4, []) : [],
     sensor('links', () => ip(['-s','link','show']), []),
-    lan ? sensor('policies', async () => JSON.parse(await readFile('/run/firewalla-network/policies.json','utf8')), null) : null
+    lan ? sensor('policies', async () => JSON.parse(await readFile('/run/firewalla-network/policies.json','utf8')), null) : null,
+    lan ? sensor('IPv6 neighbors', async ()=>(await exec('ip',['-6','-s','neigh','show'],{timeout:3000})).stdout, null) : null
   ]);
   const devices = lan ? discover(lan, leases, neighbors, previous.filter(d => d.intf === lan.uuid), Math.floor(Date.now()/1000)) : [];
+  if (lan && ipv6 !== null) attachIPv6(lan,devices,ipv6);
   return {devices, links:linkCounters(interfaces,links), policies, errors};
 }
 
@@ -90,4 +119,4 @@ function linkCounters(interfaces,links) {
   });
 }
 
-module.exports = {discover,collect,linkCounters};
+module.exports = {attachIPv6,discover,collect,linkCounters};

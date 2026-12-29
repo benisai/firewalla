@@ -5,6 +5,7 @@ self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
+hostModules=(net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
   firerouter/sensors/wan_probe.js firerouter/core/{interface_queries,validate_config,standalone,ubuntu}.js)
 cleanup() {
@@ -28,7 +29,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in "${routerModules[@]}" standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
+  for f in "${hostModules[@]}" "${routerModules[@]}" standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
     standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
@@ -110,7 +111,7 @@ case ${1:-} in
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
-  --foundation|--firerouter) [[ $# == 1 ]] || die 'Usage: --foundation or --firerouter' ;;
+  --foundation|--firerouter|--devices) [[ $# == 1 ]] || die 'Usage: --foundation, --firerouter or --devices' ;;
   --web-ui)
     [[ $# == 1 ]] || die "Usage: --web-ui"
     bash "$self" --device-controls
@@ -123,7 +124,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -145,7 +146,7 @@ files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service fir
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
-if [[ ${1:-} == --foundation || ${1:-} == --firerouter ]]; then
+if [[ ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed Firewalla installation required'
   [[ ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
   workers=(firewalla@{router,main,api,monitor,speed}.service)
@@ -166,9 +167,12 @@ if [[ ${1:-} == --foundation || ${1:-} == --firerouter ]]; then
   "$app/bin/node" --no-addons "$app/firerouter/core/ubuntu.js" "$profile" > "$work/current.json"
   "$app/bin/node" --no-addons "$work/app/firerouter/core/ubuntu.js" "$profile" > "$work/proposed.json"
   cmp -s "$work/current.json" "$work/proposed.json" || die 'Routing plan would change. No files updated.'
-  changes=(platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
+  if [[ $(redis-cli --raw exists host:active:mac) == 1 && $(redis-cli --raw get firewalla:standalone:host-index) != v1 ]]; then
+    die 'Existing Firewalla host index. Use a dedicated Redis database. No files changed.'
+  fi
+  changes=("${hostModules[@]}" platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
     net2/{InterfaceView,SysManager,Firewalla}.js standalone/{runtime,system,check-runtime,sensors,main,monitor,speed}.js
-    "${routerModules[@]}" api/local-server.js)
+    "${routerModules[@]}" api/local-server.js api/public/dashboard/js/local.js)
   for f in "${changes[@]}"; do
     [[ ! -L $app/$f && $(realpath -m "$app/$f") == "$app/$f" ]] || die "Unexpected symlink at $f"
     "$app/bin/node" --check "$work/app/$f"
@@ -200,11 +204,11 @@ if [[ ${1:-} == --foundation || ${1:-} == --firerouter ]]; then
       curl -q --noproxy '*' -fs --max-time 3 http://127.0.0.1:8837/v1/config/lans >/dev/null &&
       redis-cli --raw get firewalla:standalone:network | "$app/bin/node" -e '
       const s=JSON.parse(require("fs").readFileSync(0,"utf8").trim() || "null");
-      process.exit(s?.platform==="ubuntu" && s.observedAt>=Number(process.argv[1]) ? 0 : 1)' "$since" &&
+      process.exit(s?.platform==="ubuntu" && s.hostRecords===true && s.observedAt>=Number(process.argv[1]) ? 0 : 1)' "$since" &&
       [[ $(curl -q --noproxy '*' --max-time 3 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8838/v1/system/status) == 401 ]]; then
       for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc"; done
       trap cleanup EXIT
-      echo 'Ubuntu foundation and FireRouter ready. Sign back in. Routing and saved settings unchanged.'
+      echo 'FireRouter and local Redis device records ready. Sign back in. Routing and saved settings unchanged.'
       exit 0
     fi
     sleep 1
@@ -286,11 +290,11 @@ if [[ ${1:-} == --device-controls ]]; then
     fi
   done
   export NODE_PATH="$app/firerouter/node_modules"
-  changes=(standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
+  changes=(net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
            api/public/dashboard/local.html api/public/dashboard/css/local.css)
   for f in "${changes[@]}"; do
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
-    if [[ ( $f == standalone/quarantine.js || $f == standalone/runtime.js ) && ! -e $app/$f && ! -L $app/$f ]]; then continue; fi
+    if [[ ( $f == standalone/quarantine.js || $f == standalone/runtime.js || $f == standalone/hosts.js || $f == net2/hostIdentity.js ) && ! -e $app/$f && ! -L $app/$f ]]; then continue; fi
     [[ -f $app/$f && ! -L $app/$f ]] || die "Missing managed $f"
     install -D -m 0644 "$app/$f" "$work/old/$f"
   done
@@ -478,6 +482,9 @@ chmod 755 "$new" "$new/.standalone" "$bundle"
 )
 systemctl enable --now redis-server.service
 [[ $(redis-cli -h 127.0.0.1 ping) == PONG ]] || die 'Local Redis unavailable'
+if [[ $(redis-cli --raw exists host:active:mac) == 1 && $(redis-cli --raw get firewalla:standalone:host-index) != v1 ]]; then
+  die 'Existing Firewalla host index. Use a dedicated Redis database.'
+fi
 if (( !upgrade )); then
   [[ -z $(ss -H -ltn 'sport = :8837 or sport = :8838') ]] || die 'Ports 8837 and 8838 must be free'
 fi

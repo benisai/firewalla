@@ -151,23 +151,7 @@ module.exports = class {
     let fs = require('fs');
     try {
       fs.readFile('/proc/net/arp', (err, data) => {
-        let cols, i, lines;
-        this.arpTable = {};
-
-        if (err) return cb(err, this.arpTable);
-        lines = data.toString().split('\n');
-        for (i = 0; i < lines.length; i++) {
-          if (i === 0) continue;
-          cols = lines[i].replace(/ [ ]*/g, ' ').split(' ');
-          // flags 0x0 is an incomplete or failed entry, which can still carry the MAC of a device that has since changed IP
-          if ((cols.length > 3) && (cols[0].length !== 0) && (cols[3].length !== 0) && cols[2] !== '0x0' && cols[3] !== '00:00:00:00:00:00') {
-            let now = Date.now() / 1000;
-            let mac = cols[3].toUpperCase();
-            let ipv4 = cols[0];
-            let arpData = { ipv4Addr: cols[0], mac: mac, uid: ipv4, lastActiveTimestamp: now, firstFoundTimestamp: now };
-            this.arpTable[mac] = arpData;
-          }
-        }
+        this.arpTable = err ? {} : require('./hostIdentity').arpTable(data);
         cb(null, this.arpTable);
       });
     } catch (e) {

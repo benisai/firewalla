@@ -51,7 +51,7 @@ class DeviceOfflineSensor extends Sensor {
 
       const lastActiveTimestamp = Number(o.lastActiveTimestamp);
       const now = Date.now() / 1000;
-      const idleTime = now - lastActiveTimestamp;
+      const idleTime = require('../net2/hostIdentity').idleTime(o, now);
 
       if (idleTime > customizedOfflineIdle && idleTime < customizedOfflineIdle + 2 * this.interval) {
         // ensure that device offline message will be emitted at most twice

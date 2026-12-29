@@ -629,14 +629,7 @@ class Host extends Monitorable {
   }
 
   getAllIPs() {
-    let list = [];
-    list.push(this.o.ipv4Addr);
-    if (this.ipv6Addr && this.ipv6Addr.length > 0) {
-      for (let j in this['ipv6Addr']) {
-        list.push(this['ipv6Addr'][j]);
-      }
-    }
-    return list;
+    return require('./hostIdentity').allIPs(this.o.ipv4Addr, this.ipv6Addr);
   }
 
   getVPNClientRules(profileId, af = 4) {

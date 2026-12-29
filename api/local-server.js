@@ -166,8 +166,12 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       const devices = data.devices.map(d => ({
         ...d, macAddr:d.mac, ip:d.ipv4, name:getPreferredName({...d,name:names?.[d.mac],dhcpName:d.bname}) || d.mac
       }));
+      const offlineDevices = (data.offlineDevices || []).map(({mac,bname,lastActiveTimestamp})=>({
+        mac,lastActiveTimestamp,name:getPreferredName({name:names?.[mac],dhcpName:bname}) || mac,
+        status:'offline',saved:true
+      }));
       const pastDevices = history.targets(now()).filter(mac=>!devices.some(d=>d.mac===mac));
-      res.locals.snapshot = {...data,devices,pastDevices,blocks:null,quarantined:null,auto:null};
+      res.locals.snapshot = {...data,devices,offlineDevices,pastDevices,blocks:null,quarantined:null,auto:null};
       if (deviceControl && data.interfaces.some(i=>i.type === 'lan')) {
         try {
           const state = deviceControl.state();
@@ -308,7 +312,7 @@ async function start() {
   const dir = process.env.CREDENTIALS_DIRECTORY || join(__dirname,'../.standalone');
   const digest = readFileSync(join(dir,'admin.sha256'),'utf8').trim();
   const {call} = runtime.redis();
-  const names = 'firewalla:standalone:names';
+  const {names,rename} = require('../standalone/hosts');
   const history = openHistory(process.env.STATE_DIRECTORY ? join(process.env.STATE_DIRECTORY,'flows.sqlite') : ':memory:');
   const app = createApp({digest,history,store:{
     lan:require('../standalone/lan').lan(call),
@@ -317,7 +321,7 @@ async function start() {
     forSource:source=>quality(call,Date.now,source),
     snapshot:()=>call('get',runtime.config.snapshot),
     names:()=>call('hgetall',names),
-    rename:(mac,name)=>name ? call('hset',names,mac,name) : call('hdel',names,mac)
+    rename:(mac,name)=>rename(call,mac,name)
   }});
   const server = app.listen(runtime.config.apiPort,runtime.config.host);
   await once(server,'listening');

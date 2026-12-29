@@ -32,6 +32,9 @@ async function check() {
   assert.equal(system.getMonitoringInterfaces().length,0);
   assert.equal(system.myDefaultWanIp(),null);
   assert.equal(system.getInterface('inside'),undefined);
+  const {records} = require('./hosts').hostStore(()=>{throw Error('Unexpected Redis request');});
+  assert.equal(records.getIPEntryKey('192.0.2.10'),'host:ip4:192.0.2.10');
+  assert.equal(records.getIPEntryKey('fe80::1'),'host:ip6:fe80::1');
   require('./main');
   require('./monitor');
   require('./speed');

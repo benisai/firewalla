@@ -3339,8 +3339,7 @@ module.exports = class HostManager extends Monitorable {
   }
 
   getActiveHosts() {
-    const activeTimestampThreshold = Date.now() / 1000 - 7 * 86400;
-    return this.hosts.all.filter(host => host.o && host.o.lastActiveTimestamp > activeTimestampThreshold)
+    return require('./hostIdentity').activeHosts(this.hosts.all);
   }
 
   getAllMonitorables() {

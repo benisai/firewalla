@@ -26,12 +26,28 @@ async function start() {
   const system = require('../net2/SysManager');
   const platform = require('../platform/PlatformLoader').getPlatform();
   const {call} = redis();
+  const hosts = require('./hosts').hostStore(call);
   let previous = [];
   let ready = false;
   async function refresh() {
     try {
       const interfaces = system.refresh(await observe(config.routerPort));
-      const sensors = await collect(interfaces, previous, system.getMonitoringInterfaces());
+      const monitored = system.getMonitoringInterfaces();
+      const lan = monitored.find(i=>i.type==='lan' && i.subnet);
+      if (lan && !ready) {
+        const prior = JSON.parse(await call('get',key) || 'null');
+        if (Array.isArray(prior?.devices)) previous = prior.devices;
+      }
+      const sensors = await collect(interfaces, previous, monitored);
+      try {
+        if (lan) sensors.offlineDevices = await hosts.sync(lan,sensors.devices);
+        sensors.hostRecords = true;
+      } catch (err) {
+        // Keep live observations and policy controls available during a storage fault.
+        sensors.hostRecords = false;
+        sensors.errors.push('Device history unavailable. Check FireMain logs.');
+        console.error('Host records:',err.message);
+      }
       previous = sensors.devices;
       await call('setex',key,config.snapshotTTL,JSON.stringify({platform:platform.getName(),observedAt: Date.now(), interfaces, zeek:health(), ...sensors}));
       if (!ready) console.log('FireMain observing %d interface(s), %s', interfaces.length,

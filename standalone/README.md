@@ -56,7 +56,7 @@ VPN installation and sensors. It does not protect or route traffic.
 FireRouter serves GET /v1/config/interfaces on 127.0.0.1:8837. Local processes
 can read interface names, addresses and MACs. Interfaces with addresses are
 reported as unassigned. FireMain uses the original network conversion code and
-refreshes one Redis DB 0 key, `firewalla:standalone:network`, every 15 seconds
+refreshes the Redis DB 0 dashboard snapshot, `firewalla:standalone:network`, every 15 seconds
 with a 45-second TTL. A running process alone does not indicate readiness.
 Check the snapshot timestamp and logs. Use a local Redis instance reserved for
 this installation. The default is 127.0.0.1:6379.
@@ -337,3 +337,19 @@ installs include the same components.
 - [ ] Verify the full appliance runtime on its own hardware before deploying those paths.
 
 See the [Phase 6B change note](../CHG-NOTES/phase-6b-firerouter.md).
+
+
+## Phase 6C — Local Redis device management
+
+Existing managed installations can run `sudo bash install-firewalla-ubuntu.sh --devices`.
+This includes 6A and 6B and restarts the application workers. Sign back in after the
+upgrade. Fresh interactive installations include the same device store.
+
+- [x] Share HostTool MAC, IPv4 and IPv6 writes, key names, owner checks, merging and expiry settings.
+- [x] Index devices in `host:active:mac` and restore timestamps when a device returns.
+- [x] Use Host and HostManager address and activity helpers, passive LAN neighbor parsing and a LAN-only ARP fallback.
+- [x] Keep aliases, blocks, approvals and quarantine intact. Separate remembered devices from live observations.
+- [x] Test Redis save and restart, address takeover, alias clearing, expiry settings and a 512-device history window.
+- [ ] Verify Redis persistence, LAN discovery and device controls after a mini PC reboot.
+
+See the [Phase 6C change note](../CHG-NOTES/phase-6c-redis-devices.md).

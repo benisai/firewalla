@@ -453,3 +453,17 @@ test('revocation uses saved approvals, requires login, and rejects stale or malf
   assert.ok(!auto.approved.includes(mac));
   assert.equal((await request(path,body)).status,404);
 });
+
+test('remembered hosts stay outside live discovery, flow matching and automatic approval',async t=>{
+  const {request,login,snapshot} = await fixture(t);
+  await login();
+  await request('/v1/host/'+mac+'/name',{name:'Saved tablet'});
+  snapshot.offlineDevices = snapshot.devices;
+  snapshot.devices = [];
+  const stats = await (await request('/dashboard/json/stats.json')).json();
+  assert.equal(stats.offlineDevices[0].name,'Saved tablet');
+  assert.equal(stats.offlineDevices[0].ipv4,undefined);
+  assert.equal(stats.offlineDevices[0].saved,true);
+  assert.deepEqual(stats.devices,[]);
+  assert.equal((await request('/v1/policy/new-devices',{enabled:true,known:[mac]})).status,409);
+});

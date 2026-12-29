@@ -233,12 +233,13 @@ function devices() {
   el('isolatedAccess').textContent = 'Quarantined · '+isolatedSet.size;
   for (const button of document.querySelectorAll('.accessFilters button'))
     button.setAttribute('aria-pressed',String(button.id === accessFilter));
-  const live = new Set(data.devices.map(d=>d.mac));
+  const listed = [...data.devices,...(data.offlineDevices || [])];
+  const live = new Set(listed.map(d=>d.mac));
   const saved = reviewing ? approvedSet : new Set([...blockedSet,...isolatedSet,...pendingSet]);
   const offline = [...saved].filter(mac => !live.has(mac))
     .map(mac => ({mac,name:data.savedNames?.[mac] || (pendingSet.has(mac)?'New device':'Saved device'),status:'offline',saved:true}));
   const filters = {approvedAccess:approvedSet,pendingAccess:pendingSet,blockedAccess:blockedSet,isolatedAccess:isolatedSet};
-  const matches = [...data.devices,...offline].filter(d=>
+  const matches = [...listed,...offline].filter(d=>
     (!filters[accessFilter] || filters[accessFilter].has(d.mac)) &&
     [d.name,d.ip,d.mac].join(' ').toLowerCase().includes(q));
   const last = Math.ceil(matches.length/deviceLimit)-1;
@@ -251,7 +252,7 @@ function devices() {
   for (const d of matches.slice(first,first+deviceLimit)) {
     const pending = pendingSet.has(d.mac);
     const blocked = blockedSet.has(d.mac), isolated = isolatedSet.has(d.mac);
-    const tr = row('devices',[d.name,d.ip,d.mac,d.status,
+    const tr = row('devices',[d.name,d.ip || '—',d.mac,d.status,
       d.lastActiveTimestamp ? new Date(d.lastActiveTimestamp*1000).toLocaleString() : '—']);
     if (d.status === 'recent') tr.cells[3].className = 'recent';
     const actions = tr.insertCell();

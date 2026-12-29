@@ -52,8 +52,15 @@ sudo systemctl enable --now firewalla@api.service
 The dashboard polls every 15 seconds. A missing or expired snapshot displays
 a waiting message. Observation-only mode has no assigned LAN or live rule count.
 [Router mode](NETWORK.md) supplies devices and link counters. Renaming a device
-stores a local Redis alias in firewalla:standalone:names. Clearing it restores the
-discovered name. Drafts are browser-local. A downloaded draft is the complete
+updates the MAC record and keeps the local Redis alias in firewalla:standalone:names
+for compatibility. Clearing it restores the discovered name.
+
+Devices also shows remembered LAN clients with activity in the past seven days,
+drawn from the 512 most recent index entries. An offline row has no current IP.
+Only live observations can enter the initial approval list when automatic quarantine
+is enabled. An existing approval or block can still be managed while offline.
+
+Drafts are browser-local. A downloaded draft is the complete
 array you edited, **not a merge with current rules**. Review it against the
 existing file before using the [Ubuntu policy procedure](POLICIES.md).
 

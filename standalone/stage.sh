@@ -12,7 +12,7 @@ mkdir -p "$out"/{standalone,scripts,alarm,sensor,net2,util,api/{bin,routes,publi
 mkdir -p "$out"/{platform,firerouter/platform}
 cp platform/{PlatformLoader,UbuntuPlatform}.js "$out/platform/"
 cp "$router/platform/PlatformLoader.js" "$out/firerouter/platform/"
-cp standalone/{check-runtime.js,runtime.js,system.js,lan-web.js,firewalla-lan-web.service,firewalla-wan-web.service,wizard.py,safeguard.sh,firewalla-recover.service,preflight.py,lan.js,monitor.js,monitor.conf,speed.js,speed.conf,admin.js,firewalla-api.conf,main.js,sensors.js,hardening.js,firewalla-hardening.service,quarantine.js,quarantine.conf,device.conf,firewalla-device.socket,firewalla-device@.service,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
+cp standalone/{hosts.js,check-runtime.js,runtime.js,system.js,lan-web.js,firewalla-lan-web.service,firewalla-wan-web.service,wizard.py,safeguard.sh,firewalla-recover.service,preflight.py,lan.js,monitor.js,monitor.conf,speed.js,speed.conf,admin.js,firewalla-api.conf,main.js,sensors.js,hardening.js,firewalla-hardening.service,quarantine.js,quarantine.conf,device.conf,firewalla-device.socket,firewalla-device@.service,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
 zeek="$out/standalone/zeek"
 mkdir -p "$zeek/hooks"
 cp standalone/zeek/{capture.js,flows.js,history.js,probe.js,setup.sh,local.zeek,firewalla-zeek.service} "$zeek/"
@@ -31,8 +31,8 @@ cp api/public/dashboard/css/{bootstrap.min,local}.css "$out/api/public/dashboard
 cp api/public/dashboard/js/local.js "$out/api/public/dashboard/js/"
 cp util/hostNames.js "$out/util/"
 cp alarm/PolicyCore.js "$out/alarm/"
-cp sensor/{linkRates,leaseHost,pingStats,speedResults}.js "$out/sensor/"
-cp net2/{SysManager.js,Firewalla.js,InterfaceView.js,main.js,flowEndpoints.js,networkInfo.js,Constants.js,Iptables.js,isMacAddress.js} "$out/net2/"
+cp sensor/{neighbor6,linkRates,leaseHost,pingStats,speedResults}.js "$out/sensor/"
+cp net2/{HostRecords.js,hostIdentity.js,SysManager.js,Firewalla.js,InterfaceView.js,main.js,flowEndpoints.js,networkInfo.js,Constants.js,Iptables.js,isMacAddress.js} "$out/net2/"
 cp scripts/NODE_MODULES_REVISION.gold "$out/scripts/"
 cp "$router/service/bin/main.js" "$out/firerouter/service/bin/"
 for file in core/{standalone,ubuntu,ubuntu-network,interface_queries,validate_config}.js \
