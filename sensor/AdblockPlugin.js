@@ -54,7 +54,8 @@ const featureName = "adblock";
 const policyKeyName = "adblock";
 const adBlockRedisKeyPrefix = "adblock_list:"
 const configlistKey = "ads.list"
-const RELOAD_INTERVAL = 3600 * 24 * 1000;
+const adblock = require('./adblockCore');
+const {RELOAD_INTERVAL} = adblock;
 const adBlockConfigSuffix = "_adblock_filter.conf";
 const policyExtKeyName = "adblock_ext";
 
@@ -360,11 +361,7 @@ class AdblockPlugin extends Sensor {
       log.info("Applying adblock policy:", ip, policy);
       try {
         if (ip === '0.0.0.0') {
-          if (policy === true) {
-            this.systemSwitch = true;
-          } else {
-            this.systemSwitch = false;
-          }
+          this.systemSwitch = adblock.systemEnabled(policy);
           return this.applySystemAdblock();
         } else {
           if (!host)
@@ -683,17 +680,7 @@ class AdblockPlugin extends Sensor {
           const adlist = JSON.parse(data);
           // from redis
           const configObj = this.userconfig;
-          if (configObj == undefined) {
-            for (const key in adlist) {
-              const value = adlist[key];
-              if (value.default && value.default == true) result[key] = "on";
-              else result[key] = "off";
-            }
-          } else {
-            for (const key in configObj) {
-              if (Object.keys(adlist).includes(key)) result[key] = configObj[key]
-            }
-          }
+          return adblock.selectLists(adlist,configObj);
         }
       } catch(err) {
         log.error(`Got error when loading config from adblock`, err);
@@ -804,9 +791,8 @@ class AdblockPlugin extends Sensor {
         }
         try {
           if (arr.length > 0) {
-            await this.writeToFile(adBlockRedisKeyPrefix + key, arr, configFilePath + ".tmp", this.fastMode);
-            await fs.accessAsync(configFilePath + ".tmp", fs.constants.F_OK);
-            await fs.renameAsync(configFilePath + ".tmp", configFilePath);
+            await adblock.publish(configFilePath, tmp =>
+              this.writeToFile(adBlockRedisKeyPrefix + key, arr, tmp, this.fastMode));
           }
         } catch (err) {
           log.error(`Error when write to file: '${configFilePath}'`, err);
@@ -825,12 +811,7 @@ class AdblockPlugin extends Sensor {
 
     _cleanUpFilter(config) {
       try {
-        const result = []
-        if (typeof config == 'object') {
-          for (const key in config) {
-            if(config[key] == "on") result.push(key+adBlockConfigSuffix)
-          }
-        }
+        const result = adblock.enabledLists(config).map(key=>key+adBlockConfigSuffix);
         fs.readdirSync(dnsmasqConfigFolder).forEach(file => {
           if (file.endsWith(adBlockConfigSuffix) && !result.includes(file)) {
             fs.unlinkSync(`${dnsmasqConfigFolder}/${file}`);

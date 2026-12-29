@@ -1,0 +1,15 @@
+[Unit]
+Description=Refresh the local Firewalla DNS blocklist
+After=network-online.target firewalla-network.service
+ConditionPathExists=/etc/firewalla/adblock/servers
+
+[Service]
+Type=oneshot
+ExecStart=/opt/firewalla/standalone/adblock.sh update
+TimeoutStartSec=150
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/firewalla/adblock
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=512M

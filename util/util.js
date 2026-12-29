@@ -27,7 +27,7 @@ const { Address4, Address6 } = require('ip-address');
 const { getCanonicalizedDomainname } = require('./getCanonicalizedURL.js');
 
 const DEFAULT_LOCAL_DOMAIN_SUFFIX = "lan";
-const validDomainRegex = /^[a-zA-Z0-9-_.]+$/
+const {isDomainValid,isLocalDomainSuffixValid,isReservedLocalHostname} = require('./domainRules');
 const validVersionRegex = /^[0-9.]+/
 
 function extend(target) {
@@ -341,12 +341,6 @@ function formulateHostname(domain, stripWildcardPrefix = true) {
   return domain;
 }
 
-function isDomainValid(domain) {
-  if (!domain || !_.isString(domain))
-    return false;
-  return validDomainRegex.test(domain);
-}
-
 // what the box actually names local devices under, for every consumer of the stored suffix.
 // A suffix stored by an older build was never validated: it gets the same canonicalization the
 // hosts file entries get, so the block directive, the hosts file and the app agree on one name,
@@ -356,21 +350,6 @@ function getLocalDomainSuffix(stored) {
     return DEFAULT_LOCAL_DOMAIN_SUFFIX;
   const suffix = getCanonicalizedDomainname(stored.replace(/\s+/g, "."));
   return isLocalDomainSuffixValid(suffix) ? suffix : DEFAULT_LOCAL_DOMAIN_SUFFIX;
-}
-
-// the local domain suffix, which is interpolated into a dnsmasq directive. On top of the
-// character set, dnsmasq's own parser rejects a label longer than 63 or a name longer than
-// 253, and a config it rejects stops the DNS service from starting at all
-function isLocalDomainSuffixValid(suffix) {
-  if (!isDomainValid(suffix) || suffix.length > 253)
-    return false;
-  return suffix.split(".").every(label => label.length >= 1 && label.length <= 63);
-}
-
-// names only the user may publish for a device: localhost, and fire.walla, the box's own name.
-// Takes a canonicalized alias
-function isReservedLocalHostname(alias) {
-  return alias.split(".")[0] === "localhost" || alias === "fire.walla" || alias.endsWith(".fire.walla");
 }
 
 // a rule target or a TLS host, i.e. a domain name that may carry a leading "*." wildcard.

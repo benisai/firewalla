@@ -367,3 +367,22 @@ on managed installations. This includes 6A through 6C. Sign back in after the up
 - [ ] Verify live Ubuntu capture on enp5s0, Pixel totals and persistence after reboot.
 
 See the [Phase 6D change note](../CHG-NOTES/phase-6d-zeek-flows.md).
+
+## Phase 6E — LAN DNS ad blocking
+
+Fresh installs include the filter and daily timer. Filtering starts off.
+On an existing managed router, run `sudo bash install-firewalla-ubuntu.sh --adblock`
+to install and enable HaGeZi Normal, or append `local` for custom rules only.
+Reboot once after a successful upgrade to attach the DNS rules. The installer
+does not stop routing. Subsequent changes reload dnsmasq without a reboot.
+
+- [x] Share AdblockPlugin list selection, policy switch, file publication and Firewalla domain validation.
+- [x] Filter A and AAAA requests through the LAN resolver. Use no Encipher, Bone or Firewalla cloud services.
+- [x] Support local block and allow files, cached reapplication and daily Normal updates.
+- [x] Validate downloads and staged rules, then restore previous rules on a failed live DNS check.
+- [x] Check the full feed, subdomain exceptions and live disable with isolated dnsmasq.
+- [ ] Verify attachment after reboot, DNS, DHCP and timer refresh on the Ubuntu router.
+- [ ] Phase 6F — per-device overrides and DNS bypass controls.
+- [ ] Phase 6G — dashboard controls and block statistics.
+
+See the [Phase 6E operating instructions](../CHG-NOTES/phase-6e-adblock.md).

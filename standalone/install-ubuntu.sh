@@ -5,6 +5,7 @@ self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
+adModules=(sensor/adblockCore.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
 flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{flows,history}.js)
 hostModules=(net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
@@ -30,7 +31,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
+  for f in "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
     standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
@@ -109,6 +110,8 @@ case ${1:-} in
     install -m 755 "$work/installer" "$out"
     echo "$out"
     exit 0 ;;
+  --adblock)
+    [[ $# == 1 || ( $# == 2 && $2 == local ) ]] || die 'Usage: --adblock [local]' ;;
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
@@ -125,7 +128,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -147,6 +150,52 @@ files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service fir
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
+install_adblock() {
+  local dir=/etc/firewalla/adblock drop=firewalla-network.service.d/adblock.conf f
+  local timer=firewalla-adblock.timer svc=firewalla-adblock.service
+  for f in "$drop" "$timer" "$svc"; do
+    if [[ -e $units/$f || -L $units/$f ]]; then
+      [[ ! -L $units/$f ]] && cmp -s "$units/$f" "$app/standalone/${f##*/}" || die "Unexpected unit $f"
+    fi
+  done
+  [[ ! -L $dir ]] || die 'Unexpected ad block directory'
+  install -d -m 0755 "$dir"
+  for f in servers block.txt allow.txt; do
+    [[ ! -L $dir/$f ]] || die "Unexpected link at $dir/$f"
+    if [[ ! -e $dir/$f ]]; then
+      if [[ $f == servers ]]; then printf '# off\n' > "$dir/$f"
+      else install -m 0600 /dev/null "$dir/$f"; fi
+    fi
+  done
+  chmod 0644 "$dir/servers"
+  dnsmasq --test --conf-file="$dir/servers"
+  dnsmasq --test --conf-file=/dev/null --servers-file="$dir/servers"
+  install -m 0644 "$app/standalone/$timer" "$app/standalone/$svc" "$units/"
+  install -D -m 0644 "$app/standalone/adblock.conf" "$units/$drop"
+  systemctl daemon-reload
+  systemctl enable --now "$timer"
+}
+if [[ ${1:-} == --adblock ]]; then
+  [[ ! -L $app && -f $app/.firewalla-managed && ! -e /etc/firewalla/safeguard-checkpoint ]] ||
+    die 'Finish managed router setup first'
+  work=$(mktemp -d /opt/.firewalla-adblock.XXXXXXXX)
+  sources "$work/app"
+  cmp -s "$work/app/standalone/firewalla-network.service" "$units/firewalla-network.service" ||
+    die 'Unexpected network service. No changes applied.'
+  for f in "${adModules[@]}"; do
+    [[ ! -L $app/$f && $(realpath -m "$app/$f") == "$app/$f" ]] || die "Unexpected link at $f"
+    if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
+  done
+  for f in "${adModules[@]}"; do
+    mode=0644
+    if [[ $f == *.sh ]]; then mode=0755; fi
+    install -D -m "$mode" "$work/app/$f" "$work/new/$f"
+    mv -f "$work/new/$f" "$app/$f"
+  done
+  install_adblock
+  "$app/standalone/adblock.sh" "${2:-enable}"
+  exit 0
+fi
 if [[ ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices || ${1:-} == --flows ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed Firewalla installation required'
   [[ ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
@@ -587,6 +636,8 @@ for attempt in {1..30}; do
     elif systemctl is-active --quiet firewalla-zeek.service; then
       systemctl restart firewalla-zeek.service
     fi
+    install_adblock
+    echo 'Ad block installed. Use sudo /opt/firewalla/standalone/adblock.sh enable or local.'
     if (( interactive )); then launch_trial; fi
     exit 0
   fi

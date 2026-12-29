@@ -1,0 +1,149 @@
+'use strict';
+
+// Stock dnsmasq reads server-only rules at startup and on SIGHUP.
+// Nothing from a downloaded file is accepted as a dnsmasq directive.
+const fs = require('node:fs');
+const path = require('node:path');
+const {execFileSync} = require('node:child_process');
+const {isIP} = require('node:net');
+const {selectLists,enabledLists,systemEnabled,publish} = require('../sensor/adblockCore');
+const {isLocalDomainSuffixValid,isReservedLocalHostname} = require('../util/domainRules');
+const feed = 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/multi-onlydomains.txt';
+const root = '/etc/firewalla/adblock';
+const max = 24*1024*1024;
+const catalog = {normal:{default:true},custom:{default:true}};
+
+function domains(text, remote=false) {
+  const result = new Set();
+  if (Buffer.byteLength(text)>max) throw Error('List too large');
+  let i = 0;
+  for (const match of text.matchAll(/[^\n]+|\n/g)) {
+    const line = match[0];
+    if (line==='\n') { i++; continue; }
+    const name = line.trim().toLowerCase().replace(/\.$/,'');
+    if (!line.trim() || name.startsWith('#')) continue;
+    if (!isLocalDomainSuffixValid(name) || !name.includes('.') || name.startsWith('-') || isIP(name) ||
+        /\.(?:lan|localhost|local|arpa|[0-9]+)$/.test(name) || name==='fire.walla' ||
+        (isReservedLocalHostname(name) && !name.startsWith('localhost.')))
+      throw Error('Invalid domain on line '+(i+1));
+    result.add(name);
+    if (result.size>(remote ? 500000 : 50000)) throw Error('Too many domains');
+  }
+  if (remote) {
+    const count = text.match(/^# Number of entries: (\d+)\s*$/m);
+    if (!count || result.size<10000 || result.size!==Number(count[1]))
+      throw Error('Incomplete Normal feed');
+  }
+  return result;
+}
+
+function compile(mode,normal,block,allow) {
+  if (!['off','local','normal'].includes(mode)) throw Error('Unknown ad block mode');
+  if (!systemEnabled(mode!=='off')) return '# off\n';
+  const config = selectLists(catalog,mode==='local' ? {custom:'on'} : undefined);
+  const lists = {normal,custom:block};
+  const rules = new Set();
+  for (const key of enabledLists(config)) {
+    for (const name of domains(lists[key],key==='normal')) rules.add(name);
+  }
+  const exceptions = domains(allow);
+  function matches(set,name) {
+    while (name.includes('.')) {
+      if (set.has(name)) return true;
+      name = name.slice(name.indexOf('.')+1);
+    }
+    return false;
+  }
+  const lines = ['# '+mode];
+  for (const name of rules) {
+    if (!matches(exceptions,name)) lines.push('server=/'+name+'/');
+  }
+  // A more specific # rule restores the configured upstream under a blocked parent.
+  for (const name of exceptions) {
+    if (matches(rules,name.slice(name.indexOf('.')+1)))
+      lines.push('server=/'+name+'/#');
+  }
+  const result = lines.join('\n')+'\n';
+  if (Buffer.byteLength(result)>max) throw Error('Compiled rules exceed size limit');
+  return result;
+}
+
+const run = (cmd,args,opts={})=>execFileSync(cmd,args,{encoding:'utf8',timeout:15000,...opts});
+function download() {
+  return run('/usr/bin/curl',['-q','-fsS','--proto','=https','--max-filesize',String(max),
+    '--connect-timeout','10','--max-time','60',feed],{timeout:65000,maxBuffer:max});
+}
+
+function resolverPID() {
+  const pid = run('systemctl',['show','--value','-p','MainPID','firewalla-network.service']).trim();
+  if (!/^[1-9][0-9]*$/.test(pid)) return 0;
+  const args = fs.readFileSync('/proc/'+pid+'/cmdline','utf8').split('\0');
+  return args[0]==='/usr/sbin/dnsmasq' && args.includes('--servers-file='+root+'/servers') ? Number(pid) : 0;
+}
+
+function reload(body) {
+  const pid = resolverPID();
+  if (!pid) throw Error('LAN DNS changed during update');
+  process.kill(pid,'SIGHUP');
+  const {dhcp} = JSON.parse(fs.readFileSync('/etc/firewalla/network.json','utf8'));
+  const gateway = Object.values(dhcp)[0].gateway;
+  const probe = body.match(/^server=\/([^/]+)\/$/m)?.[1];
+  for (const type of ['A','AAAA']) {
+    // SIGHUP is asynchronous. Allow a busy resolver to finish rebuilding.
+    for (let attempt=0;attempt<5;attempt++) {
+      const answer = run('dig',['-r','+time=2','+tries=2','+noall','+comments','@'+gateway,
+        (probe || 'localhost')+'.',type]);
+      if ((probe ? /status: NXDOMAIN,/ : /status: (NXDOMAIN|NOERROR|REFUSED),/).test(answer)) break;
+      if (attempt===4) throw Error('LAN DNS check failed for '+type);
+      run('sleep',['0.25']);
+    }
+  }
+}
+
+async function apply(command,dir=root,io={download,attached:()=>resolverPID()>0,reload,
+  check:tmp=>run('dnsmasq',['--test','--conf-file='+tmp],{stdio:'pipe'})}) {
+  const file = name=>path.join(dir,name);
+  function read(name) {
+    if (fs.statSync(file(name)).size>max) throw Error('Oversized '+name);
+    return fs.readFileSync(file(name),'utf8');
+  }
+  const write = (name,text,mode=0o600)=>publish(file(name),tmp=>fs.promises.writeFile(tmp,text,{mode}));
+  const old = read('servers');
+  const current = old.split('\n',1)[0].slice(2);
+  const mode = ({enable:'normal',local:'local',disable:'off',apply:current,update:current,status:current})[command];
+  if (command==='update' && current!=='normal') return;
+  const live = io.attached();
+  let next = old;
+  if (command!=='status') {
+    const refresh = mode==='normal' && command!=='apply';
+    const normal = mode!=='normal' ? '' : refresh ? io.download() : read('normal.txt');
+    next = compile(mode,normal,mode==='off' ? '' : read('block.txt'),mode==='off' ? '' : read('allow.txt'));
+    if (next!==old) {
+      await publish(file('servers'),async tmp=>{
+        await fs.promises.writeFile(tmp,next,{mode:0o644});
+        await fs.promises.chmod(tmp,0o644); // readable after dnsmasq drops privileges
+        io.check(tmp);
+      });
+      try {
+        if (live) io.reload(next);
+      } catch (err) {
+        await write('servers',old,0o644);
+        io.reload(old);
+        throw err;
+      }
+    }
+    if (refresh) await write('normal.txt',normal);
+  }
+  return {mode,blocked:(next.match(/^server=\/[^/]+\/$/gm)||[]).length,live};
+}
+
+if (require.main===module) {
+  const command = process.argv[2];
+  if (!['enable','local','disable','apply','update','status'].includes(command))
+    throw Error('Expected enable, local, disable, apply, update or status');
+  apply(command).then(s=>{
+    if (s) console.log('Ad block '+s.mode+', '+s.blocked+' block rules. '+
+      (s.live ? 'LAN DNS attached.' : 'Pending router startup. Reboot to attach LAN DNS.'));
+  }).catch(err=>{console.error(err.message);process.exitCode=1;});
+}
+module.exports = {domains,compile,apply};
