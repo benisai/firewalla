@@ -382,7 +382,23 @@ does not stop routing. Subsequent changes reload dnsmasq without a reboot.
 - [x] Validate downloads and staged rules, then restore previous rules on a failed live DNS check.
 - [x] Check the full feed, subdomain exceptions and live disable with isolated dnsmasq.
 - [ ] Verify attachment after reboot, DNS, DHCP and timer refresh on the Ubuntu router.
-- [ ] Phase 6F — per-device overrides and DNS bypass controls.
+- [x] Phase 6F — per-device overrides and DNS bypass controls.
 - [ ] Phase 6G — dashboard controls and block statistics.
 
 See the [Phase 6E operating instructions](../CHG-NOTES/phase-6e-adblock.md).
+
+## Phase 6F — Device DNS policy
+
+Run `sudo bash install-firewalla-ubuntu.sh --dns-policy` to preserve the current
+filter mode and lists. If the LAN resolver already has Phase 6E attached, the
+upgrade activates without restarting routing. Otherwise reboot once when prompted.
+New interactive installations include the DNS services.
+
+- [x] Share AdblockPlugin's on, off and inherit states, MAC validation, FireRouter profile checks and Firewalla DNS redirect rules.
+- [x] Route exempt devices to a separate LAN DNS cache and reject direct access to that listener.
+- [x] Redirect routed LAN TCP/UDP 53 by default. Offer a separate port 853 block, initially off.
+- [x] Validate both firewall tables, undo failed updates and persist overrides by MAC.
+- [x] Probe both DNS paths before and after the interactive setup countdown.
+- [ ] Verify live MAC selection, external DNS redirection, quarantine and restart on Ubuntu.
+
+See the [Phase 6F commands and checks](../CHG-NOTES/phase-6f-device-dns.md).

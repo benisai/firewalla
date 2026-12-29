@@ -134,7 +134,7 @@ function wanAction(action) {
   } else throw Error('Invalid WAN web action');
 }
 
-module.exports = {listener,rule,wanSettings,checkedSettings};
+module.exports = {profile,listener,rule,wanSettings,checkedSettings};
 if (require.main === module) {
   const [action,lan,network,gateway] = process.argv.slice(2);
   if (action.endsWith('-wan')) wanAction(action);

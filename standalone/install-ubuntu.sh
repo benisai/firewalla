@@ -5,7 +5,7 @@ self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
-adModules=(sensor/adblockCore.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
+adModules=(standalone/{dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/adblockCore.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
 flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{flows,history}.js)
 hostModules=(net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
@@ -110,6 +110,7 @@ case ${1:-} in
     install -m 755 "$work/installer" "$out"
     echo "$out"
     exit 0 ;;
+  --dns-policy) [[ $# == 1 ]] || die 'Usage: --dns-policy' ;;
   --adblock)
     [[ $# == 1 || ( $# == 2 && $2 == local ) ]] || die 'Usage: --adblock [local]' ;;
   --interactive)
@@ -128,7 +129,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -150,6 +151,40 @@ files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service fir
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
+dnsPolicy=firewalla-dns-policy.service
+dnsPlain=firewalla-dns-plain.service
+check_dns_policy() {
+  local src=$1 f
+  for f in "$dnsPolicy" "$dnsPlain"; do
+    if [[ -e $units/$f || -L $units/$f ]]; then
+      [[ ! -L $units/$f ]] && cmp -s "$units/$f" "$src/standalone/$f" || die "Unexpected unit $f"
+    fi
+  done
+  if ! systemctl is-active --quiet "$dnsPlain"; then
+    [[ -z $(ss -H -lntu 'sport = :1053') ]] || die 'DNS port 1053 already in use'
+  fi
+  NODE_PATH="$app/firerouter/node_modules" unshare --net "$app/bin/node" --no-addons "$src/standalone/dns-policy.js" selftest
+}
+activate_dns_policy() {
+  if ! systemctl is-active --quiet firewalla-network.service ||
+     ! systemctl is-active --quiet firewalla-hardening.service ||
+     ! "$app/bin/node" --no-addons -e 'process.exit(require(process.argv[1]).resolverPID()?0:1)' "$app/standalone/adblock.js"; then
+    echo 'DNS policy installed. It activates on the next confirmed, hardened router startup.'
+    return
+  fi
+  if systemctl restart "$dnsPolicy" && systemctl start "$dnsPlain"; then
+    for _ in {1..12}; do
+      if systemctl is-active --quiet "$dnsPolicy" && systemctl is-active --quiet "$dnsPlain" &&
+         "$app/bin/node" --no-addons "$app/standalone/dns-policy.js" probe 2>/dev/null; then
+        echo 'LAN DNS redirection and device controls ready.'
+        return
+      fi
+      sleep 1
+    done
+  fi
+  systemctl disable --now "$dnsPolicy"
+  die 'DNS policy failed and was disabled. Check the DNS policy and plain resolver journals.'
+}
 install_adblock() {
   local dir=/etc/firewalla/adblock drop=firewalla-network.service.d/adblock.conf f
   local timer=firewalla-adblock.timer svc=firewalla-adblock.service
@@ -170,18 +205,24 @@ install_adblock() {
   chmod 0644 "$dir/servers"
   dnsmasq --test --conf-file="$dir/servers"
   dnsmasq --test --conf-file=/dev/null --servers-file="$dir/servers"
+  install -m 0644 "$app/standalone/$dnsPolicy" "$app/standalone/$dnsPlain" "$units/"
   install -m 0644 "$app/standalone/$timer" "$app/standalone/$svc" "$units/"
   install -D -m 0644 "$app/standalone/adblock.conf" "$units/$drop"
   systemctl daemon-reload
+  systemctl enable "$dnsPolicy"
   systemctl enable --now "$timer"
 }
-if [[ ${1:-} == --adblock ]]; then
+if [[ ${1:-} == --adblock || ${1:-} == --dns-policy ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed && ! -e /etc/firewalla/safeguard-checkpoint ]] ||
     die 'Finish managed router setup first'
   work=$(mktemp -d /opt/.firewalla-adblock.XXXXXXXX)
   sources "$work/app"
   cmp -s "$work/app/standalone/firewalla-network.service" "$units/firewalla-network.service" ||
     die 'Unexpected network service. No changes applied.'
+  check_dns_policy "$work/app"
+  for f in net2/{Iptables,isMacAddress}.js standalone/quarantine.js firerouter/core/ubuntu.js; do
+    cmp -s "$app/$f" "$work/app/$f" || die "Incompatible installation at $f"
+  done
   for f in "${adModules[@]}"; do
     [[ ! -L $app/$f && $(realpath -m "$app/$f") == "$app/$f" ]] || die "Unexpected link at $f"
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
@@ -193,7 +234,9 @@ if [[ ${1:-} == --adblock ]]; then
     mv -f "$work/new/$f" "$app/$f"
   done
   install_adblock
-  "$app/standalone/adblock.sh" "${2:-enable}"
+  if [[ $1 == --adblock ]]; then "$app/standalone/adblock.sh" "${2:-enable}"; fi
+  activate_dns_policy
+  "$app/standalone/adblock.sh" status
   exit 0
 fi
 if [[ ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices || ${1:-} == --flows ]]; then
@@ -636,6 +679,7 @@ for attempt in {1..30}; do
     elif systemctl is-active --quiet firewalla-zeek.service; then
       systemctl restart firewalla-zeek.service
     fi
+    check_dns_policy "$app"
     install_adblock
     echo 'Ad block installed. Use sudo /opt/firewalla/standalone/adblock.sh enable or local.'
     if (( interactive )); then launch_trial; fi

@@ -64,6 +64,7 @@ test('cancellation writes no settings',t=>wizard(t,['','','','n']));
 function sandbox(t,scenario) {
   const dir = directory(t);
   const src = fs.readFileSync('standalone/safeguard.sh','utf8')
+    .replaceAll('"$app/bin/node"','test_node')
     .replace('settings=/etc/firewalla','settings=$PWD')
     .replace('stage=/run/firewalla-setup','stage=$PWD/stage')
     .replace('/proc/sys/kernel/random/boot_id','boot')
@@ -73,6 +74,7 @@ systemctl() { echo "$*" >> actions; }
 sync() { :; }
 sha256sum() { echo digest; }
 unshare() { touch hardening.json; }
+test_node() { echo "$*" >> actions; [[ "$scenario" != dns_failure ]]; }
 bash() { echo "$*" >> actions; [[ "$scenario" != failure ]]; }
 sleep() {
   [[ "$1" == 300 && -f "$checkpoint" && -f "$stage/testing" ]] || exit 98
@@ -94,6 +96,7 @@ test('timer starts after controls and checks, then enables boot and removes chec
   const result = run('trial');
   assert.equal(result.status,0,result.stderr);
   assert.match(actions(),/--device-controls[\s\S]*is-active[\s\S]*sleep 300[\s\S]*enable firewalla-hardening/);
+  assert.match(actions(),/dns-policy.js probe[\s\S]*sleep 300[\s\S]*dns-policy.js probe/);
   assert.ok(!has('safeguard-checkpoint') && has('stage/kept'));
   assert.equal(run('recover').status,0);
   assert.ok(has('network.json'));
@@ -113,6 +116,14 @@ test('activation failure rolls back before countdown',t=>{
   const {run,has,actions} = sandbox(t,'failure');
   assert.equal(run('trial').status,1);
   assert.match(actions(),/stop firewalla-network/);
+  assert.doesNotMatch(actions(),/sleep 300/);
+  assert.ok(!has('network.json'));
+});
+
+test('resolver failure rolls back before the safeguard countdown',t=>{
+  const {run,has,actions} = sandbox(t,'dns_failure');
+  assert.equal(run('trial').status,1);
+  assert.match(actions(),/dns-policy.js probe[\s\S]*stop firewalla-network/);
   assert.doesNotMatch(actions(),/sleep 300/);
   assert.ok(!has('network.json'));
 });

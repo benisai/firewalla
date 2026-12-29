@@ -1,0 +1,192 @@
+'use strict';
+
+const fs = require('node:fs');
+const {execFileSync} = require('node:child_process');
+const {Rule,getDNSRedirectChain} = require('../net2/Iptables');
+const {deviceState,deviceAction,publish} = require('../sensor/adblockCore');
+const {validate} = require('./quarantine');
+const path = '/etc/firewalla/adblock/devices.json';
+const runtime = '/run/firewalla-dns-policy';
+const port = 1053;
+const redirect = getDNSRedirectChain('local');
+const plain = 'FW_DNS_PLAIN', forward = 'FW_DNS_FORWARD';
+const defaults = {default:true,protect:true,encrypted:false,devices:{}};
+const protocols = ['udp','tcp'];
+
+function check(s) {
+  if (!s || !['default','protect','encrypted'].every(k=>typeof s[k]==='boolean') ||
+      !s.devices || Object.getPrototypeOf(s.devices)!==Object.prototype ||
+      Object.values(s.devices).some(v=>v!==1 && v!==-1)) throw Error('Invalid DNS policy');
+  validate(Object.keys(s.devices));
+  return s;
+}
+
+function edit(old,[action,arg,value,...extra]) {
+  const next = structuredClone(check(old));
+  if (extra.length) throw Error('Unexpected arguments');
+  if (action==='device' && ['on','off','inherit'].includes(value)) {
+    const mac = arg.toUpperCase();
+    validate([mac]);
+    const state = deviceState({on:true,off:null,inherit:false}[value]);
+    if (state) next.devices[mac] = state;
+    else delete next.devices[mac];
+  } else if (['default','protect','encrypted'].includes(action) &&
+             ['on','off'].includes(arg) && value===undefined) next[action] = arg==='on';
+  else throw Error('Expected device MAC on|off|inherit, or default|protect|encrypted on|off');
+  return check(next);
+}
+
+// Keep the DHCP resolver as the filtered path. Only the DNS-only listener
+// receives exceptions. Its configuration cannot contain leases or filters.
+function resolver({gateway,dnsmasq}) {
+  const upstream = dnsmasq.split('\n').filter(line=>line.startsWith('server='));
+  if (!upstream.length) throw Error('Missing upstream DNS');
+  return ['port='+port,'listen-address='+gateway,'bind-interfaces','no-hosts','no-resolv',
+    'domain-needed','bogus-priv','strict-order','cache-size=1000','pid-file=',...upstream,''].join('\n');
+}
+
+function rules({lan,network,gateway},settings) {
+  const {devices,protect,encrypted} = check(settings);
+  const filter = [], nat = [];
+  const overrides = Object.entries(devices).filter(([,state])=>(deviceAction(state)==='on')!==settings.default);
+  for (const proto of protocols) {
+    const inbound = ()=>new Rule().chn(plain).pro(proto).mdl('conntrack',
+      '--ctstate DNAT --ctproto '+proto+' --ctorigdstport 53');
+    // Recheck the MAC even for cached DNAT connections after an override changes.
+    for (const [mac,state] of [...overrides,[null,settings.default ? 1 : -1]]) {
+      const filtered = deviceAction(state)==='on';
+      const match = r=>mac ? r.mdl('mac','--mac-source '+mac) : r;
+      const target = gateway+':'+(filtered ? 53 : port);
+      const rule = match(new Rule('nat').chn(redirect).pro(proto).dport(53));
+      if (!protect) rule.dst(gateway);
+      nat.push('-A '+rule.dnat(target).essential());
+      filter.push('-A '+match(inbound())
+        .jmp(filtered ? 'DROP' : 'RETURN').essential());
+    }
+    for (const dest of [protect && 53,encrypted && 853].filter(Boolean))
+      filter.push('-A '+new Rule().chn(forward).pro(proto).dport(dest).jmp('DROP').essential());
+  }
+  filter.push('-A '+plain+' -j DROP');
+  // Goto returns past FIREWALLA_IN only for authorized redirected queries.
+  const scope = '-i '+lan+' -s '+network;
+  return {
+    filter:{chains:[plain,forward],hooks:[
+      ...protocols.map(p=>'FIREWALLA_IN '+scope+' -d '+gateway+' -p '+p+' --dport '+port+' -g '+plain),
+      'FIREWALLA_FWD '+scope+' -j '+forward],lines:filter},
+    nat:{chains:[redirect],hooks:protocols.map(p=>
+      'PREROUTING '+scope+' -p '+p+' --dport 53 -j '+redirect),lines:nat}
+  };
+}
+
+function transaction(table,{chains,hooks,lines},op) {
+  const text=['*'+table];
+  if (op==='up') text.push(...chains.map(c=>'-N '+c),...hooks.map(h=>'-I '+h));
+  else if (op==='down') text.push(...hooks.map(h=>'-D '+h));
+  if (op!=='up') text.push(...chains.map(c=>'-F '+c));
+  if (op==='down') text.push(...chains.map(c=>'-X '+c));
+  else text.push(...lines);
+  return [...text,'COMMIT',''].join('\n');
+}
+
+function restore(input,test) {
+  execFileSync('/usr/sbin/iptables-restore',['--wait','5','--noflush',...(test?['--test']:[])],
+    {input,timeout:15000,stdio:['pipe','pipe','pipe']});
+}
+
+// Each table commits atomically. Validate both first, then undo the first
+// commit if the second fails. Never flush a router or administrator chain.
+function install(plan,next,old,run=restore) {
+  const op = !old ? 'up' : !next ? 'down' : 'replace';
+  const specs = rules(plan,next || old);
+  const [first,last] = op==='down' ? ['nat','filter'] : ['filter','nat'];
+  const input = key=>transaction(key,specs[key],op);
+  run(input(first),true);
+  run(input(last),true);
+  run(input(first),false);
+  try { run(input(last),false); }
+  catch (err) {
+    run(transaction(first,rules(plan,old || next)[first],!old?'down':!next?'up':'replace'),false);
+    throw err;
+  }
+}
+
+async function change(plan,old,args,save,commit=install) {
+  const next = edit(old,args);
+  commit(plan,next,old);
+  try { await save(next); }
+  catch (err) { commit(plan,old,next); throw err; }
+  return next;
+}
+
+module.exports={defaults,edit,check,rules,transaction,install,change,resolver};
+
+const read = file=>JSON.parse(fs.readFileSync(file,'utf8'));
+const run = (cmd,args)=>execFileSync(cmd,args,{encoding:'utf8',timeout:10000}).trim();
+
+function selftest() {
+  if (fs.readlinkSync('/proc/self/ns/net')===fs.readlinkSync('/proc/1/ns/net'))
+    throw Error('Expected an isolated network namespace');
+  const plan = require('../firerouter/core/ubuntu').render(require('../firerouter/network/ubuntu.example.json'));
+  const next = edit({...defaults,encrypted:true},['device','02:00:00:00:00:01','off']);
+  restore('*filter\n:FIREWALLA_IN - [0:0]\n:FIREWALLA_FWD - [0:0]\nCOMMIT\n',false);
+  install(plan,next,null);
+  install(plan,defaults,next);
+  install(plan,null,defaults);
+  execFileSync('dnsmasq',['--test','--conf-file=-'],{input:resolver(plan),stdio:['pipe','pipe','pipe']});
+}
+
+async function main(args) {
+  if (process.platform!=='linux' || process.getuid()!==0) throw Error('Ubuntu root helper only');
+  const [action] = args;
+  if (action==='selftest') return selftest();
+  const owner = runtime+'/owner.json';
+  if (action==='down') {
+    if (fs.existsSync(owner)) {
+      install(read(owner),null,defaults);
+      fs.unlinkSync(owner);
+    }
+    return;
+  }
+  if (action==='probe') {
+    const {gateway} = read(owner);
+    for (const p of [53,port]) {
+      const result = run('dig',['-r','+time=1','+tries=3','+comments','@'+gateway,'-p',String(p),'localhost.','A']);
+      if (!/status: (NXDOMAIN|NOERROR|REFUSED),/.test(result)) throw Error('DNS unavailable on port '+p);
+    }
+    return;
+  }
+  const old = fs.existsSync(path) ? check(read(path)) : defaults;
+  if (action==='devices') {
+    console.log(JSON.stringify({...old,devices:Object.fromEntries(Object.entries(old.devices)
+      .map(([mac,state])=>[mac,deviceAction(state)])),active:fs.existsSync(owner)},null,2));
+    return;
+  }
+  const plan = require('../firerouter/core/ubuntu').render(read('/etc/firewalla/network.json'));
+  const {lan,network,gateway} = require('./lan-web').profile();
+  if (plan.lan!==lan || plan.gateway!==gateway || plan.network!==network)
+    throw Error('Router configuration changed');
+  if (!require('./adblock').resolverPID()) throw Error('Reboot to attach the LAN DNS filter first');
+  run('iptables',['-w','5','-C','INPUT','-j','FIREWALLA_IN']);
+  run('iptables',['-w','5','-C','FORWARD','-j','FIREWALLA_FWD']);
+  if (action==='up') {
+    if (fs.existsSync(owner)) throw Error('DNS rules already installed');
+    for (const [table,{chains}] of Object.entries(rules(plan,old))) {
+      const existing = run('iptables',['-w','5','-t',table,'-S']).split('\n');
+      if (chains.some(c=>existing.includes('-N '+c))) throw Error('Reserved DNS chain already exists');
+    }
+    fs.writeFileSync(runtime+'/plain.conf',resolver(plan),{mode:0o644});
+    run('dnsmasq',['--test','--conf-file='+runtime+'/plain.conf']);
+    install(plan,old,null);
+    try { fs.writeFileSync(owner,JSON.stringify({lan,network,gateway}),{mode:0o600,flag:'wx'}); }
+    catch (err) { install(plan,null,old); throw err; }
+    return;
+  }
+  run('systemctl',['is-active','--quiet','firewalla-dns-plain.service']);
+  const active = read(owner);
+  if (active.lan!==lan || active.network!==network || active.gateway!==gateway)
+    throw Error('Restart DNS policy after changing the router configuration');
+  const next = await change(plan,old,args,s=>publish(path,tmp=>
+    fs.promises.writeFile(tmp,JSON.stringify(s)+'\n',{mode:0o600})));
+  console.log('DNS policy saved. Device overrides:',Object.keys(next.devices).length);
+}
+if (require.main===module) main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});

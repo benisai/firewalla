@@ -12,7 +12,7 @@ mkdir -p "$out"/{standalone,scripts,alarm,sensor,net2,util,api/{bin,routes,publi
 mkdir -p "$out"/{platform,firerouter/platform}
 cp platform/{PlatformLoader,UbuntuPlatform}.js "$out/platform/"
 cp "$router/platform/PlatformLoader.js" "$out/firerouter/platform/"
-cp standalone/{adblock.sh,adblock.js,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer} "$out/standalone/"
+cp standalone/{dns-policy.js,firewalla-dns-policy.service,firewalla-dns-plain.service,adblock.sh,adblock.js,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer} "$out/standalone/"
 cp sensor/adblockCore.js "$out/sensor/"
 cp util/domainRules.js "$out/util/"
 cp standalone/{hosts.js,check-runtime.js,runtime.js,system.js,lan-web.js,firewalla-lan-web.service,firewalla-wan-web.service,wizard.py,safeguard.sh,firewalla-recover.service,preflight.py,lan.js,monitor.js,monitor.conf,speed.js,speed.conf,admin.js,firewalla-api.conf,main.js,sensors.js,hardening.js,firewalla-hardening.service,quarantine.js,quarantine.conf,device.conf,firewalla-device.socket,firewalla-device@.service,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"

@@ -1,0 +1,21 @@
+[Unit]
+Description=Firewalla LAN DNS redirection and device rules
+After=firewalla-network.service firewalla-hardening.service
+BindsTo=firewalla-network.service
+Requisite=firewalla-hardening.service
+PartOf=firewalla-network.service firewalla-hardening.service
+Wants=firewalla-dns-plain.service
+ConditionPathExists=/etc/firewalla/confirmed
+ConditionPathExists=/etc/firewalla/hardening.json
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=firewalla-dns-policy
+RuntimeDirectoryPreserve=yes
+Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
+ExecStart=/usr/bin/flock -w 30 /run/firewalla-dns.lock /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/dns-policy.js up
+ExecStopPost=/usr/bin/flock -w 30 /run/firewalla-dns.lock /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/dns-policy.js down
+
+[Install]
+WantedBy=firewalla-network.service

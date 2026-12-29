@@ -146,4 +146,4 @@ if (require.main===module) {
       (s.live ? 'LAN DNS attached.' : 'Pending router startup. Reboot to attach LAN DNS.'));
   }).catch(err=>{console.error(err.message);process.exitCode=1;});
 }
-module.exports = {domains,compile,apply};
+module.exports = {domains,compile,apply,resolverPID};

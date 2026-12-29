@@ -22,6 +22,19 @@ function systemEnabled(policy) {
   return policy === true;
 }
 
+// AdblockPlugin uses false for inheritance and null for an explicit exemption.
+function deviceState(policy) {
+  if (policy === true) return 1;
+  if (policy === false) return 0;
+  if (policy === null) return -1;
+}
+
+function deviceAction(state) {
+  if (state == 1) return 'on';
+  if (state == -1) return 'off';
+  return 'inherit';
+}
+
 function selectLists(adlist, configObj) {
   const result = {};
   if (configObj == undefined) {
@@ -55,4 +68,4 @@ async function publish(file, write) {
   }
 }
 
-module.exports = {systemEnabled,selectLists,enabledLists,publish,RELOAD_INTERVAL};
+module.exports = {deviceState,deviceAction,systemEnabled,selectLists,enabledLists,publish,RELOAD_INTERVAL};

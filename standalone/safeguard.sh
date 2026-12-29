@@ -32,9 +32,10 @@ failed() {
 
 healthy() {
   local service
-  for service in "$network" "$guard" firewalla-device.socket firewalla-lan-web firewalla-zeek firewalla@{api,router,main,monitor,speed}; do
+  for service in "$network" "$guard" firewalla-device.socket firewalla-dns-policy firewalla-dns-plain firewalla-lan-web firewalla-zeek firewalla@{api,router,main,monitor,speed}; do
     systemctl is-active --quiet "$service" || return 1
   done
+  "$app/bin/node" --no-addons "$app/standalone/dns-policy.js" probe
   [[ $(cat /proc/sys/net/ipv4/ip_forward) == 1 ]]
 }
 
@@ -51,6 +52,7 @@ trial() {
   systemctl start "$network"
   bash "$stage/installer" --device-controls
   bash "$stage/installer" --lan-web
+  systemctl start firewalla-dns-policy firewalla-dns-plain
   healthy
   echo 'Test SSH, dashboard and Wi-Fi now. Reboot within 300 seconds to revert networking.'
   touch "$stage/testing"

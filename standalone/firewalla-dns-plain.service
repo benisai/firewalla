@@ -1,0 +1,17 @@
+[Unit]
+Description=Firewalla DNS for devices exempt from filtering
+After=firewalla-dns-policy.service
+BindsTo=firewalla-dns-policy.service
+PartOf=firewalla-dns-policy.service
+
+[Service]
+Type=exec
+DynamicUser=yes
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/run/firewalla-dns-policy/plain.conf
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=

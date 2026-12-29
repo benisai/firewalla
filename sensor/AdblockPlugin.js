@@ -398,12 +398,8 @@ class AdblockPlugin extends Sensor {
             case "Host": {
               const macAddress = host && host.o && host.o.mac;
               if (macAddress) {
-                if (policy === true)
-                  this.macAddressSettings[macAddress] = 1;
-                if (policy === false)
-                  this.macAddressSettings[macAddress] = 0;
-                if (policy === null)
-                  this.macAddressSettings[macAddress] = -1;
+                const state = adblock.deviceState(policy);
+                if (state !== undefined) this.macAddressSettings[macAddress] = state;
                 await this.applyDeviceAdblock(macAddress);
               }
               break;
@@ -497,9 +493,10 @@ class AdblockPlugin extends Sensor {
     }
   
     async applyDeviceAdblock(macAddress) {
-      if (this.macAddressSettings[macAddress] == 1)
+      const action = adblock.deviceAction(this.macAddressSettings[macAddress]);
+      if (action === 'on')
         return this.perDeviceStart(macAddress);
-      if (this.macAddressSettings[macAddress] == -1)
+      if (action === 'off')
         return this.perDeviceStop(macAddress);
       return this.perDeviceReset(macAddress);
     }
