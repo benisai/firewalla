@@ -73,3 +73,23 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 The local adapter skips the original dashboard's cloud latency, Wi-Fi station
 and VIP queries. No Encipher routes, external scripts or privileged network
 commands are exposed by this API.
+
+## Navigation
+
+Use the fixed sidebar on a desktop or the menu button on a phone. Page links
+such as `/dashboard/#/devices` can be bookmarked. All pages share the same
+local sign-in.
+
+| Page | Contents |
+|---|---|
+| Dashboard | Device counts, pending approvals, local rule count, traffic and link summary |
+| Devices | Search, filters, approvals, quarantine and blocking, 12 devices per page |
+| Network | Interface traffic, roles, addresses, link state and counters |
+| Flows | Connections by device, history and pagination |
+| Rules | Preview and download an outbound policy draft |
+| Internet quality | Ping, DNS, packet loss, schedules and history |
+| Speed tests | Ubuntu Internet and LAN tests |
+
+Choose **Flows** on a device to open that client's history. Back returns to
+the list. **Draft block** opens Rules. Drafts survive navigation within this
+tab and clear when the page reloads or you sign out.

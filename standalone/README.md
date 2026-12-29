@@ -274,3 +274,11 @@ See [device controls](POLICIES.md) and the [change note](../CHG-NOTES/2026-12-29
 - [ ] Verify live revocation, client isolation at the router, reboot persistence and reapproval on Ubuntu.
 
 See [device controls](POLICIES.md) and the [change note](../CHG-NOTES/2026-12-29-phase-5E-approvals.md).
+
+## Dashboard navigation
+
+- [x] Split the overview, devices, network, flows, rules, quality and speed tests into linked pages.
+- [x] Add desktop sidebar, mobile menu, pending approval shortcut and paginated device results.
+- [x] Test navigation, browser history, search, cross-page drafts, reloading and logout in Chrome.
+
+See [navigation](DASHBOARD.md#navigation) and the [change note](../CHG-NOTES/2026-12-29-dashboard-navigation.md).

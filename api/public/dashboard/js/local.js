@@ -6,10 +6,78 @@ async function api(path, body) {
     method:'POST',headers:{'Content-Type':'application/json','X-Firewalla':'1'},body:JSON.stringify(body)
   });
 }
+const narrow = matchMedia('(max-width: 900px)');
+const navLinks = [...el('navigation').querySelectorAll('a')];
+const panels = [...document.querySelectorAll('[data-pages]')];
+let page = '', deviceScroll = 0;
+history.scrollRestoration = 'manual';
+
+function menu(open = false) {
+  const signedIn = !el('dashboard').hidden;
+  el('menuToggle').hidden = !signedIn || !narrow.matches;
+  el('navigation').hidden = !signedIn || (narrow.matches && !open);
+  el('menuToggle').setAttribute('aria-expanded',String(open && signedIn));
+}
+el('menuToggle').onclick = () => menu(el('navigation').hidden);
+narrow.addEventListener('change',()=>menu());
+document.addEventListener('keydown',event=>{
+  if (event.key === 'Escape' && narrow.matches && !el('navigation').hidden) {
+    menu();
+    el('menuToggle').focus();
+  }
+});
+document.addEventListener('click',event=>{
+  if (narrow.matches && !event.target.closest('header')) menu();
+});
+el('navigation').onclick = event=>{
+  if (event.target.closest('a')) menu();
+};
+
+function refreshPage() {
+  if (page === 'dashboard' || page === 'network') refreshTraffic();
+  if (page === 'flows') refreshFlows();
+  if (page === 'devices') devices();
+  if (page === 'quality') refreshQuality();
+  if (page === 'speed') {
+    refreshSpeed();
+    refreshLan();
+  }
+}
+function route() {
+  if (el('dashboard').hidden) return;
+  const link = navLinks.find(a=>a.hash === location.hash) || navLinks[0];
+  const previous = page;
+  if (previous === 'devices') deviceScroll = window.scrollY;
+  page = link.hash.slice(2);
+  for (const a of navLinks) {
+    if (a === link) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  }
+  for (const panel of panels) panel.hidden = !panel.dataset.pages.split(' ').includes(page);
+  if (page === 'rules') el('editor').open = true;
+  const title = link.getAttribute('aria-label');
+  el('pageTitle').textContent = title;
+  document.title = title+' · Firewalla';
+  menu();
+  if (data && !el('snapshot').hidden) refreshPage();
+  el('pageTitle').focus({preventScroll:true});
+  window.scrollTo(0,page === 'devices' && ['flows','rules'].includes(previous) ? deviceScroll : 0);
+}
+window.addEventListener('hashchange',route);
 function session(active) {
+  const entering = active && el('dashboard').hidden;
+  document.body.classList.toggle('signedIn',active);
   el('login').hidden = active;
   el('dashboard').hidden = el('logout').hidden = !active;
+  if (entering) route();
   if (!active) {
+    menu();
+    page = '';
+    deviceScroll = 0;
+    document.title = 'Firewalla · Local firewall';
+    el('pendingCount').hidden = true;
+    el('pendingCount').textContent = '';
+    el('linkSummary').replaceChildren();
     generation++;
     flowPage = 0;
     clearQuality();
@@ -21,7 +89,9 @@ function session(active) {
     clearLan();
     data = null;
     for (const id of ['devices','interfaces','cards','output','errors','status','flows','flowSummary','flowTarget']) el(id).replaceChildren();
+    delete el('flowTable').dataset.view;
     el('flowTable').hidden = true;
+    devicePage = 0;
     accessFilter = 'allAccess';
     el('approvalResult').textContent = '';
     el('accessTools').hidden = true;
@@ -42,10 +112,14 @@ function bytes(value) {
   const unit = Math.min(4, Math.floor(Math.log2(Math.max(value,1))/10));
   return (value/1024**unit).toFixed(unit ? 1 : 0) + ' ' + ['B','KiB','MiB','GiB','TiB'][unit];
 }
-let changing = false, accessFilter = 'allAccess';
+let changing = false, accessFilter = 'allAccess', devicePage = 0;
+const deviceLimit = 12;
+el('prevDevices').onclick = () => { devicePage--; devices(); };
+el('nextDevices').onclick = () => { devicePage++; devices(); };
 for (const button of document.querySelectorAll('.accessFilters button')) {
   button.onclick = () => {
     el('approvalResult').textContent = '';
+    devicePage = 0;
     accessFilter = button.id;
     devices();
   };
@@ -128,13 +202,20 @@ function devices() {
   const saved = reviewing ? approvedSet : new Set([...blockedSet,...isolatedSet,...pendingSet]);
   const offline = [...saved].filter(mac => !live.has(mac))
     .map(mac => ({mac,name:data.savedNames?.[mac] || (pendingSet.has(mac)?'New device':'Saved device'),status:'offline',saved:true}));
-  for (const d of [...data.devices,...offline]) {
-    if (reviewing && !approvedSet.has(d.mac)) continue;
+  const filters = {approvedAccess:approvedSet,pendingAccess:pendingSet,blockedAccess:blockedSet,isolatedAccess:isolatedSet};
+  const matches = [...data.devices,...offline].filter(d=>
+    (!filters[accessFilter] || filters[accessFilter].has(d.mac)) &&
+    [d.name,d.ip,d.mac].join(' ').toLowerCase().includes(q));
+  const last = Math.ceil(matches.length/deviceLimit)-1;
+  devicePage = Math.max(0,Math.min(last,devicePage));
+  const first = devicePage*deviceLimit;
+  el('devicePages').hidden = last<1;
+  el('deviceRange').textContent = (first+1)+'–'+Math.min(first+deviceLimit,matches.length)+' of '+matches.length;
+  el('prevDevices').disabled = !devicePage;
+  el('nextDevices').disabled = devicePage>=last;
+  for (const d of matches.slice(first,first+deviceLimit)) {
     const pending = pendingSet.has(d.mac);
-    if (accessFilter === 'pendingAccess' && !pending) continue;
     const blocked = blockedSet.has(d.mac), isolated = isolatedSet.has(d.mac);
-    if ((accessFilter === 'blockedAccess' && !blocked) || (accessFilter === 'isolatedAccess' && !isolated)) continue;
-    if (![d.name,d.ip,d.mac].join(' ').toLowerCase().includes(q)) continue;
     const tr = row('devices',[d.name,d.ip,d.mac,d.status,
       d.lastActiveTimestamp ? new Date(d.lastActiveTimestamp*1000).toLocaleString() : '—']);
     if (d.status === 'recent') tr.cells[3].className = 'recent';
@@ -188,23 +269,28 @@ function devices() {
 function showFlows(device) {
   flowPage = 0;
   el('flowTarget').value = device.mac;
-  refreshFlows();
-  el('flowPanel').scrollIntoView({block:'start'});
+  location.hash = '/flows';
 }
 let flowRequest = 0, flowPage = 0;
 async function refreshFlows() {
   const target = el('flowTarget').value;
   const seq = ++flowRequest, current = generation;
   const summary = el('flowSummary');
-  el('flows').replaceChildren();
-  el('flowTable').hidden = true;
-  el('flowPages').hidden = true;
-  summary.textContent = 'Loading connections…';
+  const keep = el('flowTable').dataset.view === target+'/'+flowPage;
+  if (!keep) {
+    el('flowTable').scrollTop = 0;
+    el('flows').replaceChildren();
+    el('flowTable').hidden = el('flowPages').hidden = true;
+    summary.textContent = 'Loading connections…';
+  }
   const res = await api('/v1/flows/'+encodeURIComponent(target)+'/'+flowPage).catch(()=>null);
   const result = await res?.json().catch(()=>null);
   if (seq !== flowRequest || current !== generation) return;
   if (res?.status === 401) return session(false);
+  el('flows').replaceChildren();
+  el('flowTable').dataset.view = target+'/'+flowPage;
   if (!res?.ok || !result?.flows) {
+    el('flowTable').hidden = el('flowPages').hidden = true;
     summary.textContent = result?.error || 'Unable to load flows.';
     return;
   }
@@ -242,40 +328,62 @@ function render() {
       el('uplink').add(new Option(i.name+' · '+i.ip_address,i.name,false,i.name===oldSource));
   }
   if (oldSource!==el('uplink').value) clearQuality();
-  refreshTraffic();
-  refreshQuality();
-  refreshSpeed();
-  refreshLan();
   el('status').textContent = 'Updated ' + new Date(data.observedAt).toLocaleTimeString() + ' · Refreshes every 15 seconds';
   if (data.zeek) {
     const z = data.zeek;
-    el('status').textContent += ' · Zeek ' + z.state + (z.interface ? ' on ' + z.interface + ' · ' + bytes(z.bytes) + ' of logs' : '');
+    el('status').textContent += ' · Zeek ' + z.state + (z.interface ? ' on ' + z.interface : '') + (Number.isFinite(z.bytes) ? ' · ' + bytes(z.bytes) + ' of logs' : '');
   }
   el('errors').textContent = (data.errors || []).join(' · ');
   el('cards').replaceChildren();
-  for (const [label,value] of [['Devices',data.devices.length],['Recent',data.devices.filter(d=>d.status==='recent').length],
-    ['Local rules',data.policies?.rules ?? '—']]) {
-    const card = document.createElement('div');
+  const pending = data.auto?.pending?.length ?? 0;
+  el('pendingCount').hidden = !pending;
+  el('pendingCount').textContent = pending;
+  for (const [label,value,target,filter] of [
+    ['Devices',data.devices.length,'devices','allAccess'],
+    ['Pending approval',pending,'devices','pendingAccess'],
+    ['Local rules',data.policies?.rules ?? '—','rules']
+  ]) {
+    const card = document.createElement('a');
+    card.href = '#/'+target;
+    if (filter) card.onclick = () => {
+      devicePage = 0;
+      accessFilter = filter;
+      el('search').value = '';
+      deviceScroll = 0;
+    };
     for (const [tag,text] of [['span',label],['strong',value]]) {
       const node = document.createElement(tag);
       node.textContent = text;
       card.append(node);
     }
+    if (filter === 'allAccess') {
+      const recent = document.createElement('small');
+      recent.textContent = data.devices.filter(d=>d.status==='recent').length+' recent';
+      card.append(recent);
+    }
     el('cards').append(card);
   }
-  devices();
   const select = el('flowTarget'), selected = select.value;
   select.replaceChildren(new Option('This firewall','self'));
   for (const d of data.devices) select.add(new Option(d.name+' · '+d.ip,d.mac));
   for (const mac of data.pastDevices || []) select.add(new Option(mac+' · saved',mac));
   if ([...select.options].some(o=>o.value === selected)) select.value = selected;
   else flowPage = 0;
-  refreshFlows();
+  el('linkSummary').replaceChildren();
   el('interfaces').replaceChildren();
   for (const i of data.interfaces) {
     const link = data.links?.find(l=>l.name===i.name);
+    const entry = document.createElement('div');
+    for (const [tag,text] of [['strong',i.type?.toUpperCase()],['span',i.name],['span',i.ip_address || i.subnet],['b',link?.state]]) {
+      const part = document.createElement(tag);
+      part.textContent = text || '—';
+      if (tag === 'b' && text?.toUpperCase() === 'UP') part.className = 'recent';
+      entry.append(part);
+    }
+    el('linkSummary').append(entry);
     row('interfaces',[i.name,i.type,i.subnet || i.ip6_subnets?.[0],link?.state,bytes(link?.rxBytes),bytes(link?.txBytes)]);
   }
+  refreshPage();
 }
 async function refresh() {
   const request = ++generation;
@@ -330,7 +438,7 @@ function draft(d) {
     el('draft').value = JSON.stringify(list,null,2);
     el('draft').oninput();
     el('editor').open = true;
-    el('editor').scrollIntoView();
+    location.hash = '/rules';
   } catch { alert('Fix the JSON array in your draft first.'); }
 }
 el('draft').oninput = () => { el('download').disabled = true; el('output').textContent = ''; };
@@ -352,7 +460,7 @@ el('download').onclick = () => {
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
-el('search').oninput = () => { if (data) devices(); };
+el('search').oninput = () => { devicePage = 0; if (data) devices(); };
 el('refresh').onclick = refresh;
 for (const event of ['keydown','pointerdown']) document.addEventListener(event,()=>{
   if (!el('dashboard').hidden && Date.now()-lastActivity > 60000) {
