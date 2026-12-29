@@ -89,3 +89,61 @@ test('failed NAT and DHCP subnet overlap both roll back without enabling forward
     assert.equal(log.at(-1),'restored');
   }
 });
+
+test('FireRouter validation runs before Ubuntu changes and preserves the input profile',()=>{
+  const config = structuredClone(sample);
+  render(config);
+  assert.deepEqual(config,sample);
+  for (const [edit,expected] of [
+    [c=>c.interface.phy.enp1s0.meta.uuid='bad',/uuid/],
+    [c=>c.interface.phy.enp1s0.meta.label='invalid\nlabel',/control character/],
+    [c=>c.routing.global.default.viaIntf2='bad interface',/viaIntf/],
+    [c=>c.routing.global.default.viaIntf2='enp3s0',/one default WAN/],
+    [c=>c.dhcp.enp2s0.extraOptions={invalid:'value'},/option code/],
+    [c=>c.dhcp.enp2s0.relay={servers:['192.0.2.1']},/relay/],
+    [c=>c.interface.phy.enp1s0.ipv4='10.10.0.3/24',/conflicts/]
+  ]) {
+    const c = structuredClone(sample);
+    edit(c);
+    const {sys,log} = host();
+    assert.throws(()=>apply(c,sys),expected);
+    assert.deepEqual(log,[]);
+  }
+});
+
+test('read-only plugin queries separate configured ports and tolerate missing carrier data',async()=>{
+  const {queries} = require('../core/standalone');
+  const addr=cidr=>[{family:'IPv4',cidr}];
+  const entries=interfaces({eth0:addr('192.0.2.5/24'),eth1:addr('10.10.0.1/24'),other:addr('198.51.100.1/24')},
+    {wan:'eth0',lan:'eth1',gateway:'192.0.2.1'});
+  const view=queries(entries,async file=>{
+    if (!file.includes('/eth0/')) throw Error('no carrier');
+    await new Promise(resolve=>setImmediate(resolve));
+    return {carrier:'1\n',operstate:'up\n',speed:'1000\n'}[file.split('/').pop()];
+  });
+  const wans=await view.getWANs();
+  assert.deepEqual(Object.keys(wans),['eth0']);
+  assert.equal(wans.eth0.state.speed,1000);
+  assert.deepEqual(await view.wanLinks(),{eth0:{carrierReady:true,gateway:'192.0.2.1'}});
+  assert.deepEqual(Object.keys(await view.getLANs()),['eth1']);
+  assert.equal((await view.getInterface('eth1')).state.speed,null);
+  assert.equal((await view.getInterface('other',false)).config.meta.type,'unassigned');
+  assert.equal(await view.getInterface('absent'),null);
+  assert.deepEqual(Object.keys(await view.getInterfaces()),['eth0','eth1','other']);
+});
+
+test('WAN probe uses the original success threshold',()=>{
+  const {pingPassed}=require('../sensors/wan_probe');
+  assert.equal(pingPassed(5,10),true);
+  assert.equal(pingPassed(4,10),false);
+  assert.equal(pingPassed(5,10,0.75),false);
+});
+
+test('original FireRouter default and four-port profiles pass the shared validator',()=>{
+  const validate = require('../core/validate_config');
+  for (const file of ['default_setup','default_4ports']) {
+    const config = structuredClone(require('../network/'+file+'.json'));
+    const plugins = Object.keys(config).map(config_path=>({config_path}));
+    assert.deepEqual(validate(config,{},{plugins}),[]);
+  }
+});

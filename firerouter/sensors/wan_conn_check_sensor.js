@@ -73,7 +73,7 @@ class WanConnCheckSensor extends Sensor {
       return;
     }
     const t1 = Date.now() / 1000;
-    const wanIntfPlugins = Object.keys(pl.getPluginInstances("interface")).filter(name => !_.isArray(ifaces) || ifaces.includes(name)).map(name => pl.getPluginInstance("interface", name)).filter(ifacePlugin => ifacePlugin && ifacePlugin.isWAN());
+    const wanIntfPlugins = require('./wan_probe').wanPlugins(pl, ifaces);
     const defaultPingTestIP = this.config.ping_test_ip || ["1.1.1.1", "8.8.8.8", "9.9.9.9"];
     const defaultPingTestCount = this.config.ping_test_count || 8;
     const defaultPingSuccessRate = this.config.ping_success_rate || 0.5;

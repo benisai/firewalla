@@ -319,3 +319,21 @@ the restart. Fresh interactive installs already include these modules.
 - [ ] Verify appliance-mode integration on original hardware before deploying there.
 
 See the [Phase 6A change note](../CHG-NOTES/phase-6a-ubuntu-foundation.md).
+
+## Phase 6B — FireRouter integration
+
+For a managed Ubuntu installation run `sudo bash install-firewalla-ubuntu.sh --firerouter`.
+This also includes Phase 6A. It checks for an identical rendered plan before upgrading
+and restarts the five application services. Sign back in afterwards. Fresh interactive
+installs include the same components.
+
+- [x] Share the original network configuration validator, routing interface selection and DNS rendering.
+- [x] Retain the shared DHCP and MASQUERADE renderers.
+- [x] Reuse plugin lookups, NetworkSetup queries, interface roles and physical link readings.
+- [x] Use the original WAN selection and ping threshold with local, opt-in quality probes.
+- [x] Check the current and proposed plans before replacing files. Test failed upgrade recovery.
+- [x] Keep Ubuntu networkd, Netplan, firewall guards, SSH protection and rollback.
+- [ ] Confirm lease renewal, DNS, outbound NAT and reboot recovery on the mini PC.
+- [ ] Verify the full appliance runtime on its own hardware before deploying those paths.
+
+See the [Phase 6B change note](../CHG-NOTES/phase-6b-firerouter.md).

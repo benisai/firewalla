@@ -35,7 +35,8 @@ cp sensor/{linkRates,leaseHost,pingStats,speedResults}.js "$out/sensor/"
 cp net2/{SysManager.js,Firewalla.js,InterfaceView.js,main.js,flowEndpoints.js,networkInfo.js,Constants.js,Iptables.js,isMacAddress.js} "$out/net2/"
 cp scripts/NODE_MODULES_REVISION.gold "$out/scripts/"
 cp "$router/service/bin/main.js" "$out/firerouter/service/bin/"
-for file in core/{standalone,ubuntu,ubuntu-network}.js plugins/{dhcp/render,nat/masquerade}.js etc/dnsmasq.dns.conf.template network/ubuntu.example.json; do
+for file in core/{standalone,ubuntu,ubuntu-network,interface_queries,validate_config}.js \
+  plugins/{registry,interface/link,dns/render,dhcp/render,nat/masquerade}.js sensors/wan_probe.js util/{validation,wan_names}.js etc/dnsmasq.dns.conf.template network/ubuntu.example.json; do
   mkdir -p "$out/firerouter/$(dirname "$file")"
   cp "$router/$file" "$out/firerouter/$file"
 done

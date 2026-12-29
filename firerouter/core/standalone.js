@@ -36,16 +36,68 @@ function interfaces(source = os.networkInterfaces(), roles = {}) {
   return result;
 }
 
+// Only the read side of the plugin registry is available to the loopback API.
+class ObservedLink extends require('../plugins/interface/link')(class {}) {
+  constructor(name, entry, read) {
+    super();
+    this.name = name;
+    this.networkConfig = entry.config;
+    this.observed = entry.state;
+    this.read = read;
+  }
+
+  async _getSysFSClassNetValue(key) {
+    if (!/^[a-zA-Z0-9_.:@-]{1,15}$/.test(this.name) || this.name === '..' || this.name === '.') return null;
+    try { return (await this.read('/sys/class/net/'+this.name+'/'+key,'utf8')).trim(); }
+    catch { return null; } // Virtual NICs and disconnected ports may lack link data.
+  }
+
+  async state() {
+    const [carrier,operstate,speed] = await Promise.all([this.carrierState(),this.operstateState(),this.linkSpeed()]);
+    return {...this.observed,carrier,operstate,speed:speed>0 ? speed : null};
+  }
+}
+
+function queries(entries, read=fs.promises.readFile) {
+  const links = Object.create(null);
+  for (const [name,entry] of Object.entries(entries)) links[name] = new ObservedLink(name,entry,read);
+  const registry = require('../plugins/registry')(()=>({interface:links}));
+  const InterfaceQueries = require('./interface_queries')(registry);
+  // NetworkSetup populates objects as asynchronous state reads finish. Preserve
+  // the host's interface order even when a driver responds later than its peers.
+  class OrderedQueries extends InterfaceQueries {
+    async getInterfaces() {
+      const states = await super.getInterfaces();
+      return Object.fromEntries(Object.keys(links).map(name=>[name,states[name]]));
+    }
+  }
+  const view = new OrderedQueries();
+  view.wanLinks = async () => {
+    const plugins = require('../sensors/wan_probe').wanPlugins(registry);
+    return Object.fromEntries(await Promise.all(plugins.map(async plugin=>
+      [plugin.name,{carrierReady:await plugin.readyToConnect(),gateway:plugin.observed.gateway}])));
+  };
+  return view;
+}
+
+const routes = new Map([
+  ['/v1/config/interfaces','getInterfaces'],
+  ['/v1/config/wans','getWANs'],
+  ['/v1/config/lans','getLANs'],
+  ['/v1/config/wan/links','wanLinks']
+]);
+
 async function start(port = config.routerPort) {
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
-    if (req.method !== 'GET' || req.url !== '/v1/config/interfaces') {
+    if (req.method !== 'GET' || !routes.has(req.url)) {
       res.writeHead(404).end('{}');
       return;
     }
     try {
-      res.end(JSON.stringify(interfaces(os.networkInterfaces(), activeRoles())));
+      const view = queries(interfaces(os.networkInterfaces(),activeRoles()));
+      res.end(JSON.stringify(await view[routes.get(req.url)]()));
     } catch (err) {
       console.error(err.message);
       res.writeHead(503).end('{}');
@@ -57,4 +109,4 @@ async function start(port = config.routerPort) {
   return server;
 }
 
-module.exports = {start, interfaces};
+module.exports = {start, interfaces, queries};

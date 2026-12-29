@@ -86,6 +86,12 @@ test('all five standalone services start with loopback TCP only and recover from
     const url = 'http://127.0.0.1:' + port + '/v1/config/';
     assert.equal((await fetch(url+'set', {method:'POST'})).status, 404);
     const observed = await (await fetch(url+'interfaces')).json();
+    for (const path of ['wans','lans','wan/links']) {
+      const response = await fetch(url+path);
+      assert.equal(response.status,200);
+      assert.equal(typeof (await response.json()),'object');
+      assert.equal((await fetch(url+path,{method:'POST'})).status,404);
+    }
     const exited = once(router, 'exit');
     router.kill();
     await exited;

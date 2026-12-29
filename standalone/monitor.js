@@ -122,6 +122,12 @@ function quality(call,now=Date.now,source) {
       console.error('Quality probe:',err.message);
       sample = {at,error:true};
     }
+    // Reuse FireRouter's per-target threshold on the existing opt-in probes only.
+    if (source?.type === 'wan' && Number.isFinite(sample.loss)) {
+      const received = Math.round(count * (100 - sample.loss) / 100);
+      sample.ping = require('../firerouter/sensors/wan_probe').pingPassed(received,count);
+      sample.pingReplied = received > 0;
+    }
     const history = prefix+target;
     await call('zadd',history,at,JSON.stringify(sample));
     await call('zremrangebyscore',history,'-inf',at-day);

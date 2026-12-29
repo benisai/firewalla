@@ -5,6 +5,8 @@ self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
+routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
+  firerouter/sensors/wan_probe.js firerouter/core/{interface_queries,validate_config,standalone,ubuntu}.js)
 cleanup() {
   if [[ -n $work && -d $work ]]; then rm -rf -- "$work"; fi
 }
@@ -26,7 +28,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
+  for f in "${routerModules[@]}" standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
     standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
@@ -108,7 +110,7 @@ case ${1:-} in
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
-  --foundation) [[ $# == 1 ]] || die 'Usage: --foundation' ;;
+  --foundation|--firerouter) [[ $# == 1 ]] || die 'Usage: --foundation or --firerouter' ;;
   --web-ui)
     [[ $# == 1 ]] || die "Usage: --web-ui"
     bash "$self" --device-controls
@@ -121,7 +123,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -143,20 +145,30 @@ files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service fir
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
-if [[ ${1:-} == --foundation ]]; then
+if [[ ${1:-} == --foundation || ${1:-} == --firerouter ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed Firewalla installation required'
   [[ ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
   workers=(firewalla@{router,main,api,monitor,speed}.service)
   for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc" || die "Start $svc first"; done
   work=$(mktemp -d /opt/.firewalla-foundation.XXXXXXXX)
   sources "$work/app"
-  for f in scripts/NODE_MODULES_REVISION.gold net2/networkInfo.js standalone/start.sh api/app-local.js standalone/lan.js; do
+  for f in scripts/NODE_MODULES_REVISION.gold net2/networkInfo.js standalone/start.sh api/app-local.js standalone/lan.js \
+      firerouter/{core/ubuntu-network.js,etc/dnsmasq.dns.conf.template,plugins/dhcp/render.js,plugins/nat/masquerade.js}; do
     cmp -s "$app/$f" "$work/app/$f" || die "Incompatible installation at $f"
   done
   export NODE_PATH="$app/firerouter/node_modules" FIREWALLA_STANDALONE=1
+  # Never activate a different DHCP, DNS, Netplan or firewall plan during an upgrade.
+  profile=/etc/firewalla/network.json
+  if [[ ! -f $profile ]]; then
+    if systemctl is-active --quiet firewalla-network; then die 'Active router profile missing'; fi
+    profile="$work/app/firerouter/network/ubuntu.example.json"
+  fi
+  "$app/bin/node" --no-addons "$app/firerouter/core/ubuntu.js" "$profile" > "$work/current.json"
+  "$app/bin/node" --no-addons "$work/app/firerouter/core/ubuntu.js" "$profile" > "$work/proposed.json"
+  cmp -s "$work/current.json" "$work/proposed.json" || die 'Routing plan would change. No files updated.'
   changes=(platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
     net2/{InterfaceView,SysManager,Firewalla}.js standalone/{runtime,system,check-runtime,sensors,main,monitor,speed}.js
-    firerouter/core/standalone.js api/local-server.js)
+    "${routerModules[@]}" api/local-server.js)
   for f in "${changes[@]}"; do
     [[ ! -L $app/$f && $(realpath -m "$app/$f") == "$app/$f" ]] || die "Unexpected symlink at $f"
     "$app/bin/node" --check "$work/app/$f"
@@ -166,7 +178,8 @@ if [[ ${1:-} == --foundation ]]; then
   rollback_foundation() {
     trap - EXIT
     set +e
-    for f in "${changes[@]}"; do
+    for ((i=${#changes[@]}-1; i>=0; i--)); do
+      f=${changes[i]}
       if [[ -f $work/old/$f ]]; then mv -f "$work/old/$f" "$app/$f"
       else rm -f "$app/$f"; fi
     done
@@ -183,13 +196,15 @@ if [[ ${1:-} == --foundation ]]; then
   since=$(date +%s%3N)
   systemctl restart "${workers[@]}"
   for _ in {1..20}; do
-    if redis-cli --raw get firewalla:standalone:network | "$app/bin/node" -e '
+    if curl -q --noproxy '*' -fs --max-time 3 http://127.0.0.1:8837/v1/config/wans >/dev/null &&
+      curl -q --noproxy '*' -fs --max-time 3 http://127.0.0.1:8837/v1/config/lans >/dev/null &&
+      redis-cli --raw get firewalla:standalone:network | "$app/bin/node" -e '
       const s=JSON.parse(require("fs").readFileSync(0,"utf8").trim() || "null");
       process.exit(s?.platform==="ubuntu" && s.observedAt>=Number(process.argv[1]) ? 0 : 1)' "$since" &&
       [[ $(curl -q --noproxy '*' --max-time 3 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8838/v1/system/status) == 401 ]]; then
       for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc"; done
       trap cleanup EXIT
-      echo 'Ubuntu foundation ready. Sign back in. Routing and saved settings unchanged.'
+      echo 'Ubuntu foundation and FireRouter ready. Sign back in. Routing and saved settings unchanged.'
       exit 0
     fi
     sleep 1

@@ -16,7 +16,6 @@
 'use strict';
 
 const _ = require('lodash');
-const {Address4, Address6} = require('ip-address');
 const Plugin = require('../plugin.js');
 const pl = require('../plugin_loader.js');
 const event = require('../../core/event.js');
@@ -36,6 +35,7 @@ const log = require('../../util/logger.js')('DNSPlugin');
 
 let _restartTask = null;
 
+const dns = require('./render');
 const dnsConfTemplate = r.getFireRouterHome() + "/etc/dnsmasq.dns.conf.template";
 
 class DNSPlugin extends Plugin {
@@ -299,7 +299,7 @@ class DNSPlugin extends Plugin {
   async _applyResolv(routingPluginName) {
     if (this.networkConfig.nameservers || this.networkConfig.dns6Servers) {
       let dnsservers = this.networkConfig.nameservers || [];
-      dnsservers = dnsservers.filter(i => new Address4(i).isValid());
+      dnsservers = dns.ipv4Servers(dnsservers);
       if (this.networkConfig.dns6Servers && _.isArray(this.networkConfig.dns6Servers))
         dnsservers = dnsservers.concat(this.networkConfig.dns6Servers.filter(i => util.isValidIPCidr(i, 6, true)));
       if (dnsservers.length == 0) {
@@ -326,8 +326,7 @@ class DNSPlugin extends Plugin {
   // true if dnsmasq has to restart for the conf or its upstream
   async writeDNSConfFile() {
     let content = await fs.readFileAsync(dnsConfTemplate, {encoding: "utf8"});
-    content = content.replace(/%INTERFACE%/g, this.name);
-    content = content.replace(/%INTERFACE_UUID%/g, this._intfUuid);
+    content = dns.render(content, this.name, this._intfUuid);
     const confPath = this._getConfFilePath();
     let restart = false;
     if (await fs.readFileAsync(confPath, {encoding: "utf8"}).catch(() => null) !== content) {

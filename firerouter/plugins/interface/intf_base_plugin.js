@@ -127,7 +127,7 @@ const STATE_CHANGE_EVENTS = new Set([event.EVENT_IF_UP, event.EVENT_IF_DOWN, eve
   event.EVENT_IP_CHANGE, event.EVENT_IP6_CHANGE, event.EVENT_DNS6_CHANGE, event.EVENT_IF_PRESENT, event.EVENT_IF_DISAPPEAR,
   event.EVENT_WPA_CONNECTED, event.EVENT_WPA_DISCONNECTED]);
 
-class InterfaceBasePlugin extends Plugin {
+class InterfaceBasePlugin extends require('./link')(Plugin) {
 
   static async preparePlugin() {
     await fs.mkdirAsync(`${ndppdConfDir}`, { recursive: true }).catch((err) => { });
@@ -383,31 +383,6 @@ class InterfaceBasePlugin extends Plugin {
     if (version.startsWith("6."))
       return `/var/lib/dhcpcd5/dhcpcd-${this.name}.lease6`;
     return `/var/lib/dhcpcd/${this.name}.lease6`;
-  }
-
-  isWAN() {
-    if (!this.networkConfig)
-      return false;
-    // user defined type in meta supersedes default determination logic
-    if (this.networkConfig.meta && this.networkConfig.meta.type === "wan") {
-      return true;
-    }
-    if (this.networkConfig.dhcp || ((this.networkConfig.ipv4 || this.networkConfig.ipv4s) && this.networkConfig.gateway))
-      return true;
-    return false;
-  }
-
-  isLAN() {
-    if (!this.networkConfig)
-      return false;
-    // user defined type in meta supersedes default determination logic
-    if (this.networkConfig.meta && this.networkConfig.meta.type === "lan") {
-      return true;
-    }
-    if ((this.networkConfig.ipv4 || this.networkConfig.ipv4s) && (!this.networkConfig.dhcp && !this.networkConfig.gateway))
-      // ip address is set but neither dhcp nor gateway is set, considered as LAN interface
-      return true;
-    return false;
   }
 
   getBaseIntf() {
@@ -1839,28 +1814,6 @@ class InterfaceBasePlugin extends Plugin {
     return false;
   }
 
-  // use a dedicated carrier state for fast processing
-  async carrierState() {
-    const state = await this._getSysFSClassNetValue("carrier");
-    return state;
-  }
-
-  async operstateState() {
-    const state = await this._getSysFSClassNetValue("operstate");
-    return state;
-  }
-
-  async linkSpeed() {
-    const speed = Number(await this._getSysFSClassNetValue("speed"));
-    return !isNaN(speed) ? speed : 0;
-  }
-
-  // is the interface physically ready to connect
-  async readyToConnect() {
-    const carrierState = await this.carrierState();
-    return carrierState === "1";
-  }
-
   async checkHttpStatus(defaultTestURL = "https://check.firewalla.com", defaultExpectedCode = 204, expectedContent = null) {
     if (!this.isWAN()) {
       this.log.error(`${this.name} is not a wan, checkHttpStatus is not supported`);
@@ -2077,7 +2030,7 @@ class InterfaceBasePlugin extends Plugin {
         let cmd = `sudo ping -n -q -m ${rtid} -c ${pingTestCount} -W ${pingTestTimeout} -i 1 ${ip} | grep "received" | awk '{print $4}'`;
         return exec(cmd).then((result) => {
           const received = (result && result.stdout) ? Number(result.stdout.trim()) : 0;
-          const passed = received >= pingTestCount * pingSuccessRate;
+          const passed = require('../../sensors/wan_probe').pingPassed(received, pingTestCount, pingSuccessRate);
           if (passed) {
             if (sendEvent)
               era.addStateEvent(EventConstants.EVENT_PING_STATE, this.name+"-"+ip, 0, {

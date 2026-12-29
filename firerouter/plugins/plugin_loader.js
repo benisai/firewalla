@@ -94,13 +94,7 @@ function createPluginInstance(category, name, constructor, config = null) {
   return instance;
 }
 
-function getPluginInstances(category) {
-  return pluginCategoryMap[category];
-}
-
-function getPluginInstance(category, name) {
-  return pluginCategoryMap[category] && pluginCategoryMap[category][name];
-}
+const {getPluginInstances, getPluginInstance} = require('./registry')(() => pluginCategoryMap);
 
 function _isConfigEqual(c1, c2) {
   if (!c1 || !c2)

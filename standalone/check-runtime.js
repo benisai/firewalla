@@ -17,6 +17,10 @@ async function check() {
   const intfNameMap = router.interfaces({
     outside:addr('192.0.2.2/24'),inside:addr('10.10.0.1/24'),spare:addr('198.51.100.1/24')
   },{wan:'outside',lan:'inside',gateway:'192.0.2.1'});
+  const view = router.queries(intfNameMap,async path=>path.endsWith('/carrier')?'1':'');
+  assert.deepEqual(Object.keys(await view.getWANs()),['outside']);
+  assert.deepEqual(Object.keys(await view.getLANs()),['inside']);
+  assert.equal((await view.wanLinks()).outside.carrierReady,true);
   const snapshot = await require('../net2/networkInfo')({intfNameMap,mode:'observe',dhcpMode:'dhcp'});
   assert.equal(system.refresh(snapshot).length,3);
   assert.deepEqual(system.getInterfaces().map(i=>i.name),['inside']);
