@@ -1,0 +1,118 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const {execFileSync,spawnSync} = require('node:child_process');
+const {render} = require(process.cwd()+'/firerouter/core/ubuntu');
+const {rules} = require(process.cwd()+'/standalone/hardening');
+
+function directory(t) {
+  const dir = fs.mkdtempSync(require('node:os').tmpdir()+'/wizard-');
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  return dir;
+}
+
+function wizard(t,answers,ssh='10.0.0.103 45678 10.0.5.252 22') {
+  const dir = directory(t);
+  const program = `
+import sys, json
+from unittest.mock import patch
+from pathlib import Path
+sys.path.insert(0,'standalone')
+import wizard
+wan = {'ifname':'enp4s0','address':'aa','link_type':'ether','addr_info':[{'family':'inet','dynamic':True,'local':'10.0.5.252'}]}
+lan = {'ifname':'enp5s0','address':'bb','link_type':'ether','addr_info':[]}
+wizard.query = lambda *args: [{'dst':'default','dev':'enp4s0'},{'dst':'10.0.5.0/24'}]
+wizard.subprocess.check_output = lambda *args: json.dumps([wan,lan])
+with patch.object(Path,'exists',lambda path:path.name=='device'):
+    wizard.main(Path(sys.argv[1]),sys.argv[2])
+`;
+  const result = spawnSync('python3',['-IB','-c',program,dir,ssh],{input:answers.join('\n')+'\n',encoding:'utf8'});
+  if (answers.at(-1)==='n') {
+    assert.match(result.stderr,/Cancelled/);
+    assert.deepEqual(fs.readdirSync(dir),[]);
+    return;
+  }
+  assert.equal(result.status,0,result.stderr);
+  const profile = JSON.parse(fs.readFileSync(dir+'/network.json'));
+  const admin = JSON.parse(fs.readFileSync(dir+'/admin.json'));
+  return {plan:render(profile),firewall:rules(profile,admin,'iptables'),output:result.stdout};
+}
+
+test('SSH defaults render through FireRouter and pin the real administrator',t=>{
+  const {plan,firewall} = wizard(t,['','','','y']);
+  assert.equal(plan.lan,'enp5s0');
+  assert.equal(plan.wan,'enp4s0');
+  assert.match(plan.dnsmasq,/10.10.0.100,10.10.0.249,255.255.255.0,86400/);
+  assert.match(firewall.join('\n'),/10.0.0.103\/32 -i enp4s0 .*--dport 22/);
+});
+
+test('console accepts custom LAN IP and derives DHCP, DNS and NAT after rejecting collisions',t=>{
+  const {plan,output} = wizard(t,['2','1','1','2','10.0.0.100','','10.0.5.1','192.168.50.150','192.168.50.9','y'],'');
+  assert.match(output,/overlaps/);
+  assert.match(output,/reserved for DHCP/);
+  assert.equal(plan.network,'192.168.50.0/24');
+  assert.match(plan.dnsmasq,/192.168.50.100,192.168.50.249/);
+  assert.match(plan.dnsmasq,/enp5s0,6,192.168.50.9/);
+  assert.ok(plan.nat.includes(plan.network));
+});
+
+test('cancellation writes no settings',t=>wizard(t,['','','','n']));
+
+// Execute the real trial logic against a temporary filesystem and simulated host tools.
+function sandbox(t,scenario) {
+  const dir = directory(t);
+  const src = fs.readFileSync('standalone/safeguard.sh','utf8')
+    .replace('settings=/etc/firewalla','settings=$PWD')
+    .replace('stage=/run/firewalla-setup','stage=$PWD/stage')
+    .replace('/proc/sys/kernel/random/boot_id','boot')
+    .replace('/proc/sys/net/ipv4/ip_forward','forward')
+    .replace('case ${1:-} in',`
+systemctl() { echo "$*" >> actions; }
+sync() { :; }
+sha256sum() { echo digest; }
+unshare() { touch hardening.json; }
+bash() { echo "$*" >> actions; [[ "$scenario" != failure ]]; }
+sleep() {
+  [[ "$1" == 300 && -f "$checkpoint" && -f "$stage/testing" ]] || exit 98
+  echo "sleep $1" >> actions
+  if [[ "$scenario" == reboot ]]; then trap - EXIT; exit 77; fi
+}
+case "$1" in`);
+  fs.mkdirSync(dir+'/stage');
+  for (const file of ['stage/network.json','boot','safeguard-checkpoint','forward','admin.sha256'])
+    fs.writeFileSync(dir+'/'+file,'1');
+  const run = action=>spawnSync('bash',['-c',src,'mock',action],{cwd:dir,encoding:'utf8',env:{scenario}});
+  const has = file=>fs.existsSync(dir+'/'+file);
+  const actions = ()=>fs.readFileSync(dir+'/actions','utf8');
+  return {run,has,actions};
+}
+
+test('timer starts after controls and checks, then enables boot and removes checkpoint',t=>{
+  const {run,has,actions} = sandbox(t,'success');
+  const result = run('trial');
+  assert.equal(result.status,0,result.stderr);
+  assert.match(actions(),/--device-controls[\s\S]*is-active[\s\S]*sleep 300[\s\S]*enable firewalla-hardening/);
+  assert.ok(!has('safeguard-checkpoint') && has('stage/kept'));
+  assert.equal(run('recover').status,0);
+  assert.ok(has('network.json'));
+});
+
+test('power interruption leaves durable marker and next boot clears only trial state',t=>{
+  const {run,has,actions} = sandbox(t,'reboot');
+  assert.equal(run('trial').status,77);
+  assert.ok(has('safeguard-checkpoint'));
+  assert.equal(run('recover').status,0);
+  assert.match(actions(),/disable firewalla-network/);
+  for (const name of ['network.json','confirmed','hardening.json','safeguard-checkpoint']) assert.ok(!has(name));
+  assert.ok(has('admin.sha256'));
+});
+
+test('activation failure rolls back before countdown',t=>{
+  const {run,has,actions} = sandbox(t,'failure');
+  assert.equal(run('trial').status,1);
+  assert.match(actions(),/stop firewalla-network/);
+  assert.doesNotMatch(actions(),/sleep 300/);
+  assert.ok(!has('network.json'));
+});

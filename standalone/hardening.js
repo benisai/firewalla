@@ -21,6 +21,12 @@ const hooks = {
 };
 
 function management(connection) {
+  if (connection && typeof connection === 'object') {
+    const {client,port} = connection;
+    if (!isIPv4(client) || typeof port !== 'string' || !/^[1-9]\d{0,4}$/.test(port) || +port > 65535)
+      throw Error('Invalid administrator address or SSH port');
+    return {client,port};
+  }
   const parts = (connection || '').split(' ');
   const [client, source, server, port] = parts;
   const validPort = p => /^[1-9]\d{0,4}$/.test(p) && +p <= 65535;
@@ -145,12 +151,13 @@ async function main(action, connection) {
       return;
     }
   }
-  const settings = JSON.parse(read(config));
+  const settings = action === 'wizard' ?
+    {connection:JSON.parse(read(connection)),profile:hash(text)} : JSON.parse(read(config));
   if (settings.profile !== hash(text)) throw Error('Network profile changed');
   const plan = Object.fromEntries(['ip6tables','iptables'].map(tool =>
     [tool, rules(profile, settings.connection, tool)]));
   const id = hash(JSON.stringify(plan));
-  if (action === 'selftest') {
+  if (action === 'selftest' || action === 'wizard') {
     // Installer runs this in a disposable Linux network namespace.
     if (fs.readlinkSync('/proc/self/ns/net') === fs.readlinkSync('/proc/1/ns/net'))
       throw Error('Isolated network namespace required');
@@ -166,6 +173,7 @@ async function main(action, connection) {
     } finally {
       fs.rmSync(journal, {recursive:true});
     }
+    if (action === 'wizard') save(config, {...settings,approved:id});
     return;
   }
   if (action === 'confirm') {

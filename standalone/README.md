@@ -1,5 +1,52 @@
 # Ubuntu standalone startup
 
+## Interactive two-port installation
+
+Use a dedicated Ubuntu Server amd64 host with systemd-networkd, one working DHCPv4
+Ethernet uplink behind an existing router and a spare unaddressed Ethernet port
+connected to an isolated switch or bridged AP with DHCP off. Keep the console
+available. The wizard refuses an active or configured Firewalla router.
+
+Download the [single installer](../install-firewalla-ubuntu.sh) and run
+
+```sh
+sudo bash install-firewalla-ubuntu.sh --interactive "${SSH_CONNECTION:-}"
+```
+
+1. Choose ports by number or name. WAN must match the current default route.
+   SSH supplies your administrator IPv4 and port. At a console, enter the remote
+   computer's address and SSH port. Reserve that client address upstream.
+2. Enter a private LAN gateway, e.g. `192.168.50.1`. Enter accepts `10.10.0.1`.
+   The wizard uses /24, DHCP .100–.249 for 24 hours and the selected LAN address
+   for gateway and DNS. DNS forwards via Ubuntu's resolver. Choose a gateway
+   outside the pool and a subnet separate from existing routes.
+3. Review and approve once. Save the administrator key when displayed. The installer
+   starts observation, monitoring, speed tests and Zeek, then activates protected
+   routing and device controls. All are included. No additional installer flags
+   or manual service confirmations are needed.
+4. When the 300-second countdown starts, test a **new** SSH login, DHCP, DNS,
+   client internet and the dashboard through the SSH tunnel below. With no second
+   confirmation, a running, healthy trial automatically becomes permanent.
+   Disconnecting SSH, closing the terminal or losing client connectivity alone
+   does **not** cancel the trial. Reboot or power cycle before time runs out to revert.
+
+The durable marker is `/etc/firewalla/safeguard-checkpoint`. It is written just
+before network activation. The timer runs independently under systemd only
+after the service checks pass. Check `sudo journalctl -fu firewalla-trial` after
+reconnecting. Successful completion enables routing and hardening at boot and
+removes the marker. Startup or final health failure triggers immediate network
+rollback. A boot with the marker removes trial network and firewall settings,
+disables their boot startup and clears the marker. Ubuntu's original Netplan
+files remain in place. The base installation, administrator credential, Zeek,
+dashboard and saved data remain. Check `sudo journalctl -b -u firewalla-recover`
+and rerun the wizard after reverting.
+
+The saved profile is `/etc/firewalla/network.json`. Changes to subnet, DHCP or
+DNS require coordinated updates and renewed approval of the profile and firewall.
+Use the console and review [network recovery](NETWORK.md) before making changes.
+
+## Observation-only installation and references
+
 See [Phase 3D dashboard setup and sign-in](DASHBOARD.md). The default is observation only. [Phase 3C](POLICIES.md) adds outbound policies and LAN sensors when routing is active. [Phase 3B](NETWORK.md) adds an optional privileged IPv4 router service for a dedicated Ubuntu host.
 
 Phase 3A runs a limited observation profile through the FireRouter and FireMain
@@ -189,3 +236,13 @@ See [trial instructions](NETWORK.md#phase-5a) and [change note](../CHG-NOTES/202
 - [ ] Verify Pixel block, counters, reboot persistence and unblock on Ubuntu.
 
 See [instructions](POLICIES.md#phase-5b) and [change note](../CHG-NOTES/2026-12-29-phase-5B-devices.md).
+
+## Interactive installer checklist
+
+- [x] Collect SSH or console management details, Ethernet roles and a user-selected LAN IP before installation.
+- [x] Validate /24, DHCP .100–.249, gateway DNS and collisions. Preview before applying.
+- [x] Include all standalone features through 5B, with Zeek, firewall, device controls and startup required.
+- [x] Run a single 300-second final trial independent of SSH. Simulate successful save, interrupted boot and startup failure.
+- [ ] Test both an interrupted trial and a completed install on a clean Ubuntu host. Verify reboot, firewall, DHCP, DNS, Zeek flows and device blocking.
+
+See the [interactive setup change note](../CHG-NOTES/2026-12-29-interactive-setup.md).

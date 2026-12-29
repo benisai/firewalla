@@ -1,0 +1,14 @@
+[Unit]
+Description=Undo interrupted Firewalla network setup
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target firewalla-hardening.service firewalla-network.service
+ConditionPathExists=/etc/firewalla/safeguard-checkpoint
+ConditionPathExists=!/run/firewalla-setup
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/firewalla/standalone/safeguard.sh recover
+
+[Install]
+WantedBy=sysinit.target

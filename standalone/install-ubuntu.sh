@@ -26,7 +26,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
+  for f in standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -39,6 +39,47 @@ sources() {
     grep -q 'process.env.FIREWALLA_STANDALONE' "$dest/$f" || die "Missing standalone support in $f"
   done
 }
+launch_trial() {
+  local stage=/run/firewalla-setup marker=/etc/firewalla/safeguard-checkpoint
+  local helper=$app/standalone/safeguard.sh
+  "$app/bin/node" --no-addons "$app/firerouter/core/ubuntu.js" "$work/network.json" >/dev/null
+  install -d -m 0700 "$stage"
+  install -m 0600 "$work/network.json" "$work/admin.json" "$stage/"
+  install -m 0600 "$work/installer" "$stage/installer"
+  install -m 0644 "$app/standalone/"firewalla-{recover,hardening}.service "$units/"
+  systemctl daemon-reload
+  systemctl enable firewalla-recover.service
+  sync -f "$units"
+  # A power cut must leave either no network changes or a durable recovery marker.
+  (set -C; umask 077; cat /proc/sys/kernel/random/boot_id > "$marker")
+  sync -f "$marker"
+  echo 'Activating the router. If SSH disconnects, reconnect and check sudo journalctl -fu firewalla-trial'
+  echo 'Reboot before the checkpoint clears to revert. Disconnecting SSH alone will keep the settings.'
+  flock -u 9
+  systemd-run --unit=firewalla-trial --collect --service-type=exec /bin/bash "$helper" trial
+  while [[ ! -e $stage/kept ]]; do
+    if [[ -e $stage/testing ]]; then
+      echo '300-second test window started. Check a new SSH login, dashboard, DHCP, DNS and internet now.'
+      echo 'Reboot to revert or leave powered on to keep. No confirmation needed.'
+      local started=$SECONDS remaining
+      while [[ -e $marker ]] && systemctl is-active --quiet firewalla-trial; do
+        remaining=$((300 - SECONDS + started))
+        if (( remaining > 0 )); then printf '\rApproximately %3d seconds remaining ' "$remaining"; fi
+        sleep 1
+      done
+      echo
+      break
+    fi
+    systemctl is-active --quiet firewalla-trial || break
+    sleep 1
+  done
+  for _ in {1..5}; do
+    if [[ -e $stage/kept ]]; then echo 'Setup saved. Firewall and routing enabled at boot.'; return; fi
+    sleep 1
+  done
+  die 'Trial did not finish. Check sudo journalctl -u firewalla-trial and reboot if the checkpoint remains.'
+}
+interactive=0
 zeek_interface=
 case ${1:-} in
   --bundle|--check|--preflight)
@@ -60,6 +101,9 @@ case ${1:-} in
     install -m 755 "$work/installer" "$out"
     echo "$out"
     exit 0 ;;
+  --interactive)
+    [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
+    interactive=1 ;;
   --device-controls) [[ $# == 1 ]] || die "Usage: --device-controls" ;;
   --harden|--confirm-hardening)
     [[ $# == 2 && -n $2 ]] || die 'Pass "$SSH_CONNECTION" from a WAN IPv4 SSH session' ;;
@@ -67,7 +111,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--preflight|--check|--bundle|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -227,6 +271,23 @@ else
 fi
 install -d /opt
 work=$(mktemp -d /opt/.firewalla-install.XXXXXXXX)
+if (( interactive )); then
+  install -m 0600 "$self" "$work/installer"
+  self=$work/installer
+  sources "$work/app"
+  for file in /etc/firewalla/{network.json,confirmed,hardening.json,safeguard-checkpoint} /run/firewalla-setup; do
+    [[ ! -e $file && ! -L $file ]] || die "Existing router state at $file. Clean setup only."
+  done
+  for file in firewalla-hardening.service firewalla-recover.service; do
+    if [[ -e $units/$file || -L $units/$file ]]; then
+      [[ ! -L $units/$file ]] && cmp -s "$units/$file" "$work/app/standalone/$file" || die "Unexpected existing $file"
+    fi
+  done
+  systemctl is-active --quiet systemd-networkd || die 'Use Ubuntu Server with systemd-networkd'
+  [[ $(cat /proc/sys/net/ipv4/ip_forward) == 0 ]] || die 'Use a dedicated host with forwarding off'
+  python3 -IB "$work/app/standalone/wizard.py" "$work" "${2:-${SSH_CONNECTION:-}}"
+  zeek_interface=$(cat "$work/lan")
+fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 for package in redis-server redis-tools; do
@@ -239,7 +300,7 @@ if ! dpkg-query -W -f='${Status}' iperf3 2>/dev/null | grep -qx 'install ok inst
 fi
 apt-get install -y --no-install-recommends ca-certificates curl git openssl xz-utils \
   redis-server redis-tools iputils-ping bind9-dnsutils iperf3 iproute2 iptables dnsmasq-base netplan.io procps
-sources "$work/app"
+if (( !interactive )); then sources "$work/app"; fi
 new=$work/app
 source "$new/standalone/zeek/setup.sh"
 if [[ -n $zeek_interface ]]; then
@@ -357,6 +418,7 @@ for attempt in {1..30}; do
     elif systemctl is-active --quiet firewalla-zeek.service; then
       systemctl restart firewalla-zeek.service
     fi
+    if (( interactive )); then launch_trial; fi
     exit 0
   fi
   sleep 2
