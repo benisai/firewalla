@@ -265,3 +265,12 @@ See [device controls](POLICIES.md) and the [change note](../CHG-NOTES/2026-12-29
 - [ ] On Ubuntu, connect an unknown MAC, verify no gateway access before approval, approve, renew DHCP and retest after reboot.
 
 See [device controls](POLICIES.md) and the [change note](../CHG-NOTES/2026-12-29-phase-5D-auto-quarantine.md).
+
+## Phase 5E · Approved device management
+
+- [x] List and search approved MACs, including offline devices and saved names.
+- [x] Confirm revocation, quarantine immediately and support reapproval with automatic quarantine on or off.
+- [x] Extend installer checks, API authorization, mobile Chrome, persistence and failure tests.
+- [ ] Verify live revocation, client isolation at the router, reboot persistence and reapproval on Ubuntu.
+
+See [device controls](POLICIES.md) and the [change note](../CHG-NOTES/2026-12-29-phase-5E-approvals.md).

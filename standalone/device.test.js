@@ -150,3 +150,41 @@ test('invalid baseline or rejected firewall change cannot enable automatic quara
   assert.ok(!fs.existsSync(opts.config+'new-devices.json'));
   assert.equal(JSON.parse(fs.readFileSync(opts.runtime+'policies.json')).auto.enabled,false);
 });
+
+test('revoke immediately denies a trusted MAC and persists until reapproved with either switch setting',t=>{
+  const opts = fixture(t);
+  let input;
+  opts.discover = ()=>[];
+  opts.isolate = (manual,action,auto)=>{input=quarantine.batch('lan0',manual,true,auto);};
+  automatic({enabled:true,known:[mac,fresh]},opts);
+  update('device',{mac,blocked:true},opts);
+  update('device',{mac:fresh,quarantined:true},opts);
+  const revoked = automatic({revoke:mac},opts);
+  assert.deepEqual(revoked.auto,{enabled:true,approved:[fresh],pending:[mac]});
+  assert.doesNotMatch(input,/fw_approved .*02:00:00:00:00:AB/);
+  assert.match(input,/ingress_mac counter drop/);
+  assert.throws(()=>automatic({revoke:mac},opts));
+  assert.deepEqual(update('init',null,opts).auto,revoked.auto);
+  automatic({approve:mac},opts);
+  automatic({enabled:false,known:[]},opts);
+  automatic({revoke:mac},opts);
+  assert.match(input,/fw_quarantine_macs .*02:00:00:00:00:AB/);
+  const restored = automatic({approve:mac},opts);
+  assert.deepEqual(restored.blocked,[mac]);
+  assert.deepEqual(restored.quarantined,[fresh]);
+  assert.deepEqual(restored.auto.pending,[]);
+  assert.doesNotMatch(input,/fw_quarantine_macs .*02:00:00:00:00:AB/);
+});
+
+test('failed revoke never publishes a false quarantine or loses approval',t=>{
+  const opts = fixture(t);
+  opts.discover = ()=>[];
+  opts.isolate = ()=>{};
+  automatic({enabled:true,known:[mac]},opts);
+  assert.throws(()=>automatic({revoke:mac,extra:true},opts));
+  assert.throws(()=>automatic({revoke:fresh},opts));
+  opts.isolate = ()=>{throw Error('kernel failed');};
+  assert.throws(()=>automatic({revoke:mac},opts),/kernel failed/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(opts.config+'new-devices.json')).approved,[mac]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(opts.runtime+'policies.json')).auto.approved,[mac]);
+});

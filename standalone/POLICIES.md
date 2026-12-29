@@ -117,3 +117,15 @@ are stored. Unknown devices stay blocked while enabled even if the pending
 queue fills or the dashboard is offline. Discovery resumes on new traffic.
 A MAC identifies an interface, not a person. This does not isolate peers
 on the same switch or Wi-Fi bridge. Keep upstream SSH or console access.
+
+## Phase 5E · Approved devices
+
+Under **Devices → Approved**, search by name, IP or MAC. The list includes
+offline approvals. Match the MAC to your client before choosing **Revoke &
+quarantine**. Avoid selecting the AP or another shared network device.
+
+After confirmation, the device moves to **Pending approval** and the router
+blocks it even with automatic quarantine off. Use **Approve** to reverse the
+decision. Renew DHCP or reconnect Wi-Fi if needed. Manual quarantine and
+internet blocks remain independent. If all 512 pending slots are occupied,
+review the queue first. Traffic switched entirely within the AP bypasses the router.

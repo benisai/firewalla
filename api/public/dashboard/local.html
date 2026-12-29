@@ -100,10 +100,13 @@
         </div>
         <div class="accessFilters" role="group" aria-label="Filter device access">
           <button id="allAccess" aria-pressed="true">All</button>
+          <button id="approvedAccess" aria-pressed="false">Approved</button>
           <button id="pendingAccess" aria-pressed="false">Pending approval</button>
           <button id="blockedAccess" aria-pressed="false">Internet blocked</button>
           <button id="isolatedAccess" aria-pressed="false">Quarantined</button>
         </div>
+        <p id="approvalHelp" hidden></p>
+        <p id="approvalResult" role="status"></p>
         <p>Quarantine blocks router access in both directions, including DHCP and DNS. Devices on the same Wi-Fi or switch may still reach each other.</p>
       </div>
       <div class="table-responsive"><table id="mytable" class="table table-striped table-condensed table-hover">

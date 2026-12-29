@@ -23,6 +23,7 @@ function session(active) {
     for (const id of ['devices','interfaces','cards','output','errors','status','flows','flowSummary','flowTarget']) el(id).replaceChildren();
     el('flowTable').hidden = true;
     accessFilter = 'allAccess';
+    el('approvalResult').textContent = '';
     el('accessTools').hidden = true;
     el('draft').value = '[]';
     el('search').value = el('key').value = '';
@@ -44,6 +45,7 @@ function bytes(value) {
 let changing = false, accessFilter = 'allAccess';
 for (const button of document.querySelectorAll('.accessFilters button')) {
   button.onclick = () => {
+    el('approvalResult').textContent = '';
     accessFilter = button.id;
     devices();
   };
@@ -67,18 +69,29 @@ el('autoAccess').onclick = () => {
     'Stop quarantining new devices? Devices already pending will still need approval.';
   if (confirm(message)) return controlDevice(null,'new-devices',{enabled,known:known.map(d=>d.mac)});
 };
+function revokeDevice(device) {
+  if (!confirm('Revoke approval and quarantine '+device.name+' ('+device.mac+')?\n\nThis blocks internet and router access until you approve this MAC again. Check that this is not your access point.')) return;
+  return controlDevice(device,'revoke',{revoke:true});
+}
 function approveDevice(device) {
   return controlDevice(device,'approve',{approve:true});
 }
 async function controlDevice(device,action,body) {
   if (changing) return;
   changing = true;
+  el('approvalResult').textContent = '';
   devices();
   try {
     const path = device ? '/v1/host/'+encodeURIComponent(device.mac)+'/'+action : '/v1/policy/'+action;
     const res = await api(path,body);
     if (res.status === 401) return session(false);
+    if (res.status === 409 && action === 'revoke') {
+      alert('Pending approval is full. Review the queue before revoking another device.');
+      return;
+    }
     if (!res.ok) throw Error();
+    if (data && action === 'revoke')
+      el('approvalResult').textContent = device.mac+' quarantined. To restore approval, open Pending approval.';
     await refresh();
   } catch { alert('Unable to verify the change. Refresh and check the device policy service.'); }
   finally {
@@ -91,6 +104,8 @@ function devices() {
   const q = el('search').value.trim().toLowerCase();
   const blockedSet = new Set(data.blocks || []);
   const isolatedSet = new Set(data.quarantined || []);
+  const approvedSet = new Set(data.auto?.approved || []);
+  const reviewing = accessFilter === 'approvedAccess';
   const pendingSet = new Set(data.auto?.pending || []);
   const enabled = !!data.auto?.enabled;
   el('autoAccess').disabled = changing || !data.auto;
@@ -98,6 +113,10 @@ function devices() {
   el('autoAccess').textContent = enabled ? 'On' : 'Off';
   el('autoInfo').textContent = enabled ? 'Approve each new MAC to allow router access. Reconnect Wi-Fi after approval.' :
     'New devices can connect.'+(pendingSet.size ? ' Existing requests still need approval.' : '');
+  el('approvedAccess').textContent = 'Approved · '+approvedSet.size;
+  el('approvalHelp').hidden = !reviewing;
+  el('approvalHelp').textContent = pendingSet.size>=512 ? 'Pending approval is full. Review the queue before revoking another device.' :
+    'Includes saved approvals for offline devices. Revoking moves a MAC to Pending approval, even when automatic quarantine is off.';
   el('pendingAccess').textContent = 'Pending approval · '+pendingSet.size;
   el('accessTools').hidden = !data.blocks;
   if (!data.blocks) accessFilter = 'allAccess';
@@ -105,9 +124,12 @@ function devices() {
   el('isolatedAccess').textContent = 'Quarantined · '+isolatedSet.size;
   for (const button of document.querySelectorAll('.accessFilters button'))
     button.setAttribute('aria-pressed',String(button.id === accessFilter));
-  const offline = [...new Set([...blockedSet,...isolatedSet,...pendingSet])].filter(mac => !data.devices.some(d => d.mac === mac))
-    .map(mac => ({mac,name:pendingSet.has(mac)?'New device':'Saved device',status:'offline',saved:true}));
+  const live = new Set(data.devices.map(d=>d.mac));
+  const saved = reviewing ? approvedSet : new Set([...blockedSet,...isolatedSet,...pendingSet]);
+  const offline = [...saved].filter(mac => !live.has(mac))
+    .map(mac => ({mac,name:data.savedNames?.[mac] || (pendingSet.has(mac)?'New device':'Saved device'),status:'offline',saved:true}));
   for (const d of [...data.devices,...offline]) {
+    if (reviewing && !approvedSet.has(d.mac)) continue;
     const pending = pendingSet.has(d.mac);
     if (accessFilter === 'pendingAccess' && !pending) continue;
     const blocked = blockedSet.has(d.mac), isolated = isolatedSet.has(d.mac);
@@ -128,15 +150,20 @@ function devices() {
           tr.cells[3].append(badge);
         }
       }
-      if (data.quarantined && (isolated || !d.saved))
+      if (data.quarantined && (isolated || (!reviewing && !d.saved)))
         buttons.unshift([isolated ? 'Release' : 'Quarantine',toggleQuarantine]);
       if (blocked || (!d.saved && !isolated))
         buttons.unshift([blocked ? 'Unblock' : 'Block internet',toggleInternet]);
     }
+    if (reviewing) buttons.unshift(['Revoke & quarantine',revokeDevice]);
     if (pending) buttons.unshift(['Approve',approveDevice]);
     for (const [label,fn] of buttons) {
       const b = document.createElement('button');
       b.textContent = label;
+      if (fn === revokeDevice) {
+        b.disabled = changing || pendingSet.size >= 512;
+        b.className = 'quarantine';
+      }
       if (fn === approveDevice) {
         b.disabled = changing;
         b.className = 'primary';
@@ -156,7 +183,7 @@ function devices() {
     }
   }
   if (!el('devices').children.length)
-    row('devices',[q || accessFilter !== 'allAccess' ? 'No matching devices' : 'No LAN devices observed']).cells[0].colSpan = 6;
+    row('devices',[reviewing && !q ? 'No approved devices' : q || accessFilter !== 'allAccess' ? 'No matching devices' : 'No LAN devices observed']).cells[0].colSpan = 6;
 }
 function showFlows(device) {
   flowPage = 0;

@@ -155,6 +155,9 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
           res.locals.snapshot.quarantined = state.quarantined || [];
           res.locals.snapshot.policies = state;
           res.locals.snapshot.auto = state.auto || {enabled:false,pending:[],approved:[]};
+          const {approved,pending} = res.locals.snapshot.auto;
+          res.locals.snapshot.savedNames = Object.fromEntries([...approved,...pending]
+            .filter(mac=>typeof names?.[mac] === 'string' && names[mac]).map(mac=>[mac,names[mac]]));
           if (app.locals.discoveryError && state.auto?.enabled)
             res.locals.snapshot.errors = [...(data.errors || []),'New device discovery failed. Check the firewall service.'];
         } catch { /* Inactive router. Keep the rest of the dashboard available. */ }
@@ -237,13 +240,19 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     try { res.json(await deviceControl.automatic({enabled,known})); }
     catch { res.sendStatus(503); }
   });
-  app.post('/v1/host/:mac/approve',async (req,res) => {
-    const mac = req.params.mac.toUpperCase();
-    if (!validMac(mac) || req.body?.approve!==true || Object.keys(req.body).length!==1) return res.sendStatus(400);
-    if (!res.locals.snapshot.auto?.pending.includes(mac)) return res.sendStatus(404);
-    try { res.json(await deviceControl.automatic({approve:mac})); }
-    catch { res.sendStatus(503); }
-  });
+  for (const [action,list] of [['approve','pending'],['revoke','approved']]) {
+    app.post('/v1/host/:mac/'+action,async (req,res) => {
+      const mac = req.params.mac.toUpperCase();
+      if (!validMac(mac) || req.body?.[action]!==true || Object.keys(req.body).length!==1)
+        return res.sendStatus(400);
+      const {auto} = res.locals.snapshot;
+      if (!auto) return res.sendStatus(503);
+      if (!auto[list].includes(mac)) return res.sendStatus(404);
+      if (action==='revoke' && auto.pending.length>=512) return res.sendStatus(409);
+      try { res.json(await deviceControl.automatic({[action]:mac})); }
+      catch { res.sendStatus(503); }
+    });
+  }
   function deviceAction(key,method) {
     return async (req,res) => {
       const mac = req.params.mac.toUpperCase();

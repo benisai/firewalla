@@ -108,6 +108,10 @@ function selftest() {
   commit(batch('testlan',[],true,{enabled:true,approved:['02:00:00:00:00:01'],pending:[]}));
   commit('add element '+table+' fw_pending { 02:00:00:00:00:ab }\n');
   if (!seen().includes('02:00:00:00:00:AB')) throw Error('Cannot read pending MAC addresses');
+  // Revocation must also isolate a saved MAC when new-device filtering is off.
+  const revoked = '02:00:00:00:00:01';
+  commit(batch('testlan',[],true,{enabled:false,approved:[],pending:[revoked]}));
+  nft(['get','element','netdev','firewalla_quarantine','fw_quarantine_macs','{',revoked,'}']);
   commit(batch('testlan',[],true));
 }
 

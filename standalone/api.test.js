@@ -27,6 +27,8 @@ async function fixture(t) {
     state:()=>({rules:2+blocked.length,blocked,quarantined,auto}),
     automatic:request=>{
       if (request.approve) auto = {...auto,approved:[...auto.approved,request.approve],pending:[]};
+      else if (request.revoke) auto = {...auto,approved:auto.approved.filter(m=>m!==request.revoke),
+        pending:[...auto.pending,request.revoke]};
       else auto = {enabled:request.enabled,approved:request.known,pending:['02:00:00:00:00:AB']};
       return deviceControl.state();
     },
@@ -195,6 +197,20 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.match(await page.locator('#devices').textContent(),/02:00:00:00:00:AB/);
   await page.getByRole('button',{name:'Approve',exact:true}).click();
   await page.waitForSelector('#devices td:text("No matching devices")');
+  await page.click('#approvedAccess');
+  assert.equal(await page.locator('#approvedAccess').textContent(),'Approved · 2');
+  await page.fill('#search','00:AB');
+  const revoke = page.getByRole('button',{name:'Revoke & quarantine',exact:true});
+  page.once('dialog',dialog=>dialog.dismiss());
+  await revoke.click();
+  assert.equal(await revoke.count(),1);
+  page.once('dialog',dialog=>dialog.accept());
+  await revoke.click();
+  await page.waitForSelector('#approvedAccess:text("Approved · 1")');
+  await page.click('#pendingAccess');
+  await page.getByRole('button',{name:'Approve',exact:true}).click();
+  await page.waitForSelector('#approvedAccess:text("Approved · 2")');
+  await page.fill('#search','');
   await page.click('#allAccess');
   await page.getByText('Draft block').click();
   await page.click('#preview');
@@ -371,4 +387,27 @@ test('automatic quarantine requires login, an observed baseline and a pending MA
   assert.equal((await approve(mac)).status,404);
   assert.equal((await approve('02:00:00:00:00:AB')).status,200);
   assert.equal((await approve('02:00:00:00:00:AB')).status,404);
+});
+
+test('revocation uses saved approvals, requires login, and rejects stale or malformed requests',async t=>{
+  const {request,login,snapshot} = await fixture(t);
+  const path = '/v1/host/'+mac+'/revoke';
+  const body = {revoke:true};
+  assert.equal((await request(path,body)).status,401);
+  await login();
+  assert.equal((await request(path,body,{origin:'https://other.test'})).status,403);
+  assert.equal((await request(path,{revoke:false})).status,400);
+  assert.equal((await request(path,{...body,approve:true})).status,400);
+  assert.equal((await request(path,body)).status,404);
+  await request('/v1/host/'+mac+'/name',{name:'Kitchen tablet'});
+  await request('/v1/policy/new-devices',{enabled:true,known:[mac]});
+  snapshot.devices = [];
+  const stats = await (await request('/dashboard/json/stats.json')).json();
+  assert.equal(stats.savedNames[mac],'Kitchen tablet');
+  const response = await request(path,body);
+  assert.equal(response.status,200);
+  const {auto} = await response.json();
+  assert.ok(auto.pending.includes(mac));
+  assert.ok(!auto.approved.includes(mac));
+  assert.equal((await request(path,body)).status,404);
 });

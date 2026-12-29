@@ -65,6 +65,7 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 | POST /v1/host/:mac/name | Save the name field for a discovered MAC |
 | POST /v1/policy/new-devices | Toggle automatic quarantine with enabled and a reviewed known LAN MAC list |
 | POST /v1/host/:mac/approve | Approve a pending MAC with approve set to true |
+| POST /v1/host/:mac/revoke | Move a saved approval to pending quarantine with revoke set to true |
 | POST /v1/host/:mac/quarantine | Set quarantined to true or false. Release also works for saved offline devices. |
 | POST /v1/host/:mac/internet | Set blocked to true or false with device controls enabled |
 | POST /v1/policy/preview | Validate a policy array and return the proposed rules |

@@ -207,7 +207,7 @@ if [[ ${1:-} == --device-controls ]]; then
   setpriv --reuid=nobody --regid=firewalla-device --clear-groups "$app/bin/node" --no-addons "$app/standalone/policies.js" probe
   if systemctl restart firewalla@api && curl -q -fsS --noproxy '*' --retry 5 --retry-connrefused --max-time 5 http://127.0.0.1:8838/dashboard/ >/dev/null; then
     trap cleanup EXIT
-    echo 'Device controls ready. Sign back in and manage automatic quarantine under Devices. Routing unchanged.'
+    echo 'Device controls ready. Sign back in and review Devices > Approved. Routing unchanged.'
     exit 0
   fi
   die 'Dashboard failed its startup check.'

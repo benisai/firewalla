@@ -89,6 +89,11 @@ function automatic(request, {config='/etc/firewalla/',runtime='/run/firewalla-ne
     throw Error('Automatic quarantine state mismatch');
   const approved = new Set(prior.approved), pending = new Set(prior.pending);
   let enabled = prior.enabled;
+  // Reserve the last queue slot for an explicit revocation before polling new arrivals.
+  const revoking = Object.keys(request || {}).length === 1 && validMac(request?.revoke);
+  if (revoking && (!approved.delete(request.revoke) || pending.size >= 512))
+    throw Error('Approval unavailable or pending queue full');
+  if (revoking) pending.add(request.revoke);
   if (enabled) {
     for (const mac of discover()) {
       if (pending.size < 512 && !approved.has(mac)) pending.add(mac);
@@ -105,7 +110,7 @@ function automatic(request, {config='/etc/firewalla/',runtime='/run/firewalla-ne
   } else if (Object.keys(request || {}).length === 1 && validMac(request?.approve) &&
              pending.delete(request.approve)) {
     approved.add(request.approve);
-  } else throw Error('Invalid automatic quarantine request');
+  } else if (!revoking) throw Error('Invalid automatic quarantine request');
   const auto = {enabled,approved:[...approved],pending:[...pending]};
   quarantine.check(auto);
   const next = {...current,auto};
@@ -231,7 +236,7 @@ function main(action, arg) {
   execFileSync('/usr/bin/systemctl',['is-active','--quiet','firewalla-network.service']);
   const message = JSON.parse(buffer.toString('utf8',0,size));
   const state = message === 'status' ? JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8')) :
-    message === 'sync' || message?.enabled !== undefined || message?.approve !== undefined ?
+    message === 'sync' || message?.enabled !== undefined || message?.approve !== undefined || message?.revoke !== undefined ?
       automatic(message) : update(action,message);
   const response = Buffer.from(JSON.stringify(state));
   let offset = 0;
