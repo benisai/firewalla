@@ -33,7 +33,41 @@ el('navigation').onclick = event=>{
   if (event.target.closest('a')) menu();
 };
 
+let wanBusy = false;
+async function wanWeb(change) {
+  if (wanBusy) return;
+  const button = el('wanWeb'), status = el('wanWebStatus');
+  wanBusy = true;
+  button.disabled = true;
+  try {
+    if (change !== undefined) {
+      const result = await api('/v1/wan-web',{enabled:change});
+      if (!result.ok) throw Error();
+    }
+    const response = await api('/v1/wan-web');
+    if (!response.ok) throw Error();
+    const {enabled,address} = await response.json();
+    button.setAttribute('aria-checked',String(enabled));
+    button.textContent = enabled ? 'On · Turn off' : 'Off · Turn on';
+    button.disabled = false;
+    status.textContent = enabled ? 'Available at http://'+address+'/' : 'WAN access is off.';
+  } catch {
+    button.textContent = 'Retry';
+    button.removeAttribute('aria-checked');
+    button.disabled = false;
+    status.textContent = change === false ? 'Connection interrupted. Verify access from the LAN.' :
+      'Check the router services, private WAN IPv4 address and port 80 availability.';
+  } finally { wanBusy = false; }
+}
+el('wanWeb').onclick = () => {
+  const state = el('wanWeb').getAttribute('aria-checked');
+  if (state === null) return wanWeb();
+  if (state === 'false' && !confirm('Allow anyone who can reach the WAN address to open the dashboard login for two hours? HTTP is unencrypted.')) return;
+  wanWeb(state === 'false');
+};
+
 function refreshPage() {
+  if (page === 'network') wanWeb();
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();

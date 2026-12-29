@@ -26,6 +26,16 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
   set: (mac,blocked) => sendDevice({mac,blocked}),
   automatic: sendDevice,
+  wanState: () => {
+    try {
+      const {address} = JSON.parse(readFileSync('/run/firewalla-network/wan-web.json.active','utf8'));
+      return {enabled:true,address};
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      return {enabled:false};
+    }
+  },
+  wanWeb: enabled => sendDevice(enabled ? 'wan-web-on' : 'wan-web-off'),
   quarantine: (mac,quarantined) => sendDevice({mac,quarantined})
 } : null;
 
@@ -90,6 +100,16 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     res.set('Set-Cookie','firewalla_session=; Max-Age=0; ' + ttl).sendStatus(204);
   });
   app.post('/v1/session/keepalive', (req,res) => res.sendStatus(204));
+  app.get('/v1/wan-web',(req,res)=>{
+    try { res.json(deviceControl.wanState()); }
+    catch { res.sendStatus(503); }
+  });
+  app.post('/v1/wan-web',async (req,res)=>{
+    if (typeof req.body?.enabled !== 'boolean' || Object.keys(req.body).length !== 1)
+      return res.sendStatus(400);
+    try { res.json(await deviceControl.wanWeb(req.body.enabled)); }
+    catch { res.sendStatus(503); }
+  });
   app.get('/v1/lan-test',async (req,res)=>{
     try { res.json(await store.lan.read()); }
     catch { res.sendStatus(503); }

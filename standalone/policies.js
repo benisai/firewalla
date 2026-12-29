@@ -235,6 +235,12 @@ function main(action, arg) {
   if (size > 12288) throw Error('Oversized device request');
   execFileSync('/usr/bin/systemctl',['is-active','--quiet','firewalla-network.service']);
   const message = JSON.parse(buffer.toString('utf8',0,size));
+  if (message === 'wan-web-on' || message === 'wan-web-off') {
+    // Fixed unit and verbs only. A WAN client may be closing its own connection.
+    const enable = message === 'wan-web-on';
+    execFileSync('/usr/bin/systemctl',[enable ? 'start' : 'stop','firewalla-wan-web.service']);
+    return fs.writeSync(1,JSON.stringify({enabled:enable}));
+  }
   const state = message === 'status' ? JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8')) :
     message === 'sync' || message?.enabled !== undefined || message?.approve !== undefined || message?.revoke !== undefined ?
       automatic(message) : update(action,message);

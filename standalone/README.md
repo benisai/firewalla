@@ -291,3 +291,12 @@ See [navigation](DASHBOARD.md#navigation) and the [change note](../CHG-NOTES/202
 - [ ] Confirm access from the mini PC LAN, WAN denial and reboot persistence.
 
 See the [LAN access change note](../CHG-NOTES/2026-12-29-lan-dashboard.md).
+
+## WAN dashboard testing
+
+- [x] Default to LAN access with the optional WAN listener stopped.
+- [x] Add an authenticated Network switch for any client reaching the private WAN IPv4 address on port 80.
+- [x] Test WAN cookie separation, login requirements, switch input validation and Chrome interaction.
+- [ ] Verify firewall counters, two-hour expiry, manual shutdown and reboot on Ubuntu.
+
+See the [WAN access change note](../CHG-NOTES/2026-12-29-wan-web.md).

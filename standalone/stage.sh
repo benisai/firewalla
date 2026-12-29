@@ -9,7 +9,7 @@ rev=$(cat scripts/NODE_MODULES_REVISION.gold)
 grep -q 'process.env.FIREWALLA_STANDALONE' "$router/service/bin/main.js"
 out=$(mktemp -d "${FIREWALLA_STAGE_PARENT:-.standalone}/stage.XXXXXXXX")
 mkdir -p "$out"/{standalone,scripts,alarm,sensor,net2,util,api/{bin,routes,public/dashboard/{css,js}},firerouter/{service/bin,core}} "$out/.standalone"
-cp standalone/{lan-web.js,firewalla-lan-web.service,wizard.py,safeguard.sh,firewalla-recover.service,preflight.py,lan.js,monitor.js,monitor.conf,speed.js,speed.conf,admin.js,firewalla-api.conf,main.js,sensors.js,hardening.js,firewalla-hardening.service,quarantine.js,quarantine.conf,device.conf,firewalla-device.socket,firewalla-device@.service,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
+cp standalone/{lan-web.js,firewalla-lan-web.service,firewalla-wan-web.service,wizard.py,safeguard.sh,firewalla-recover.service,preflight.py,lan.js,monitor.js,monitor.conf,speed.js,speed.conf,admin.js,firewalla-api.conf,main.js,sensors.js,hardening.js,firewalla-hardening.service,quarantine.js,quarantine.conf,device.conf,firewalla-device.socket,firewalla-device@.service,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
 zeek="$out/standalone/zeek"
 mkdir -p "$zeek/hooks"
 cp standalone/zeek/{capture.js,flows.js,history.js,probe.js,setup.sh,local.zeek,firewalla-zeek.service} "$zeek/"

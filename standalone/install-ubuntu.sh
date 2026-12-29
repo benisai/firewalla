@@ -26,7 +26,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in standalone/lan-web.js standalone/firewalla-lan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
+  for f in standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -106,6 +106,10 @@ case ${1:-} in
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
+  --web-ui)
+    [[ $# == 1 ]] || die "Usage: --web-ui"
+    bash "$self" --device-controls
+    exec bash "$self" --lan-web ;;
   --lan-web) [[ $# == 1 ]] || die "Usage: --lan-web" ;;
   --device-controls) [[ $# == 1 ]] || die "Usage: --device-controls" ;;
   --harden|--confirm-hardening)
@@ -114,7 +118,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -144,7 +148,12 @@ if [[ ${1:-} == --lan-web ]]; then
   work=$(mktemp -d /run/firewalla.XXXXXXXX)
   sources "$work/app"
   web=firewalla-lan-web.service
+  wanweb=firewalla-wan-web.service
   webdir=/etc/firewalla/lan-web
+  if [[ -e $units/$wanweb || -L $units/$wanweb ]]; then
+    [[ ! -L $units/$wanweb && -f $webdir/wan-managed ]] && cmp -s "$units/$wanweb" "$webdir/wan-managed" || die "Unmanaged $wanweb"
+    systemctl stop "$wanweb"
+  fi
   helper="$app/standalone/lan-web.js"
   [[ ! -L $webdir && ! -L $helper && ! -L $units/$web ]] || die 'Unexpected LAN web symlink'
   if [[ -e $units/$web ]]; then
@@ -166,6 +175,8 @@ if [[ ${1:-} == --lan-web ]]; then
   if [[ -e $units/$web ]]; then systemctl stop "$web"; fi
   install -m 0644 "$work/app/standalone/lan-web.js" "$helper"
   install -m 0644 "$work/$web" "$units/$web"
+  install -m 0644 "$work/app/standalone/$wanweb" "$units/$wanweb"
+  install -m 0600 "$work/app/standalone/$wanweb" "$webdir/wan-managed"
   install -m 0600 "$work/$web" "$webdir/managed"
   systemctl daemon-reload
   url="http://$gateway/dashboard/"
@@ -173,6 +184,7 @@ if [[ ${1:-} == --lan-web ]]; then
      curl -q --noproxy '*' --retry 5 --retry-connrefused --max-time 4 -fs "$url" >/dev/null &&
      [[ $(curl -q --noproxy '*' --max-time 4 -s -o /dev/null -w '%{http_code}' "http://$gateway/v1/system/status") == 401 ]]; then
     systemctl enable "$web"
+    echo 'WAN HTTP is off. For temporary access open Network > WAN dashboard access.'
     echo "Dashboard ready at http://$gateway/ ($lan only). HTTP is unencrypted. Use a trusted LAN."
     exit 0
   fi

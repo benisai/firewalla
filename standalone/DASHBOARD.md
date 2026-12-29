@@ -108,3 +108,20 @@ local sign-in.
 Choose **Flows** on a device to open that client's history. Back returns to
 the list. **Draft block** opens Rules. Drafts survive navigation within this
 tab and clear when the page reloads or you sign out.
+
+## Temporary WAN testing
+
+A fresh interactive router install enables LAN HTTP automatically and leaves WAN access off.
+For an existing confirmed router, run `sudo bash install-firewalla-ubuntu.sh --web-ui`.
+This updates device controls and the dashboard, restarts FireApi and signs you out.
+
+From LAN or the SSH tunnel, sign in and open **Network → WAN dashboard access**.
+Choose **Turn on** and confirm. The page displays the current WAN URL.
+Any IPv4 client that can reach that address can open the login page. The router must
+have one private WAN IPv4 address. Never forward this port from the Internet.
+HTTP exposes the key and session cookie to anyone able to intercept the connection.
+
+Choose **Turn off** or run `sudo systemctl stop firewalla-wan-web`.
+Disconnecting your own WAN session interrupts the request. Verify from LAN.
+The test ends after two hours or a reboot. If DHCP changes the WAN IP, turn
+access off and back on from LAN to bind the new address.
