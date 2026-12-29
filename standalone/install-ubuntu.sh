@@ -5,6 +5,7 @@ self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
+flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{flows,history}.js)
 hostModules=(net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
   firerouter/sensors/wan_probe.js firerouter/core/{interface_queries,validate_config,standalone,ubuntu}.js)
@@ -29,7 +30,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in "${hostModules[@]}" "${routerModules[@]}" standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
+  for f in "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
     standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
@@ -111,7 +112,7 @@ case ${1:-} in
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
-  --foundation|--firerouter|--devices) [[ $# == 1 ]] || die 'Usage: --foundation, --firerouter or --devices' ;;
+  --foundation|--firerouter|--devices|--flows) [[ $# == 1 ]] || die 'Usage: --foundation, --firerouter, --devices or --flows' ;;
   --web-ui)
     [[ $# == 1 ]] || die "Usage: --web-ui"
     bash "$self" --device-controls
@@ -124,7 +125,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -146,10 +147,15 @@ files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service fir
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
-if [[ ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices ]]; then
+if [[ ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices || ${1:-} == --flows ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed Firewalla installation required'
   [[ ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
   workers=(firewalla@{router,main,api,monitor,speed}.service)
+  capture=0
+  if systemctl is-active --quiet firewalla-zeek.service; then
+    capture=1
+    workers+=(firewalla-zeek.service)
+  fi
   for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc" || die "Start $svc first"; done
   work=$(mktemp -d /opt/.firewalla-foundation.XXXXXXXX)
   sources "$work/app"
@@ -170,12 +176,12 @@ if [[ ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices ]]
   if [[ $(redis-cli --raw exists host:active:mac) == 1 && $(redis-cli --raw get firewalla:standalone:host-index) != v1 ]]; then
     die 'Existing Firewalla host index. Use a dedicated Redis database. No files changed.'
   fi
-  changes=("${hostModules[@]}" platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
+  changes=("${flowModules[@]}" "${hostModules[@]}" platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
     net2/{InterfaceView,SysManager,Firewalla}.js standalone/{runtime,system,check-runtime,sensors,main,monitor,speed}.js
-    "${routerModules[@]}" api/local-server.js api/public/dashboard/js/local.js)
+    "${routerModules[@]}" api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
   for f in "${changes[@]}"; do
     [[ ! -L $app/$f && $(realpath -m "$app/$f") == "$app/$f" ]] || die "Unexpected symlink at $f"
-    "$app/bin/node" --check "$work/app/$f"
+    if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
     if [[ -e $app/$f ]]; then install -D -m 0644 "$app/$f" "$work/old/$f"; fi
   done
   unshare --net "$app/bin/node" --no-addons "$work/app/standalone/check-runtime.js"
@@ -199,7 +205,13 @@ if [[ ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices ]]
   done
   since=$(date +%s%3N)
   systemctl restart "${workers[@]}"
-  for _ in {1..20}; do
+  for ((attempt=0; attempt<20+capture*120; attempt++)); do
+    if (( capture )) && ! "$app/bin/node" -e '
+      const s=JSON.parse(require("fs").readFileSync("/run/firewalla-zeek/status.json","utf8"));
+      process.exit(s.checkedAt>=Number(process.argv[1]) && s.state==="running" && !s.flowError ? 0 : 1)' "$since" 2>/dev/null; then
+      sleep 1
+      continue
+    fi
     if curl -q --noproxy '*' -fs --max-time 3 http://127.0.0.1:8837/v1/config/wans >/dev/null &&
       curl -q --noproxy '*' -fs --max-time 3 http://127.0.0.1:8837/v1/config/lans >/dev/null &&
       redis-cli --raw get firewalla:standalone:network | "$app/bin/node" -e '
@@ -208,7 +220,7 @@ if [[ ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices ]]
       [[ $(curl -q --noproxy '*' --max-time 3 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8838/v1/system/status) == 401 ]]; then
       for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc"; done
       trap cleanup EXIT
-      echo 'FireRouter and local Redis device records ready. Sign back in. Routing and saved settings unchanged.'
+      echo 'FireRouter, local device records and flow history ready. Sign back in. Routing and saved settings unchanged.'
       exit 0
     fi
     sleep 1

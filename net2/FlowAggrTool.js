@@ -45,8 +45,9 @@ const SUMFLOW_HOURS_KEPT = 27
 
 function toInt(n){ return Math.floor(Number(n)) }
 
-class FlowAggrTool {
+class FlowAggrTool extends require('./flowStats').Intervals {
   constructor() {
+    super();
     if(!instance) {
       instance = this;
       this.deviceLastFlowTsCache = new LRU({max: 4096, maxAge: 3600 * 1000});
@@ -347,29 +348,6 @@ class FlowAggrTool {
 
     // MUST device first, destIP second!!
     return rclient.zscoreAsync(key, JSON.stringify({device:mac, destIP: destIP}));
-  }
-
-  getIntervalTick(ts, interval) {
-    let i = toInt(interval);
-    return toInt(ts / i) * i;
-  }
-
-  getLargerIntervalTick(ts, interval) {
-    let i = toInt(interval);
-    return toInt(ts / i) * i + i;
-  }
-
-  // Find all the tick points in this range
-  getTicks(begin, end, interval) {
-    let x = this.getLargerIntervalTick(begin, interval);
-    let y = this.getIntervalTick(end, interval);
-
-    let ticks = [];
-    for(let i = x; i <= y; i += interval) {
-      ticks.push(i);
-    }
-
-    return ticks;
   }
 
   async removeAggrFlowsAllTag(tag) {

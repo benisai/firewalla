@@ -124,6 +124,7 @@ function session(active) {
     clearLan();
     data = null;
     for (const id of ['devices','interfaces','cards','output','errors','status','flows','flowSummary','flowTarget']) el(id).replaceChildren();
+    showTotals();
     delete el('flowTable').dataset.view;
     el('flowTable').hidden = true;
     devicePage = 0;
@@ -308,12 +309,28 @@ function showFlows(device) {
   location.hash = '/flows';
 }
 let flowRequest = 0, flowPage = 0;
+function showTotals(totals) {
+  el('flowTotals').hidden = !totals?.daily.length;
+  const render = () => {
+    const period = el('flowPeriod').value;
+    el('trafficRows').replaceChildren();
+    for (const t of totals?.[period] || []) {
+      const start = new Date(t.start*1000).toISOString().slice(0,period==='daily' ? 10 : 16).replace('T',' ');
+      row('trafficRows',[start,t.connections,bytes(t.upload),bytes(t.download)]);
+    }
+    if (!el('trafficRows').children.length && totals)
+      row('trafficRows',['No activity in this interval']).cells[0].colSpan = 4;
+  };
+  el('flowPeriod').onchange = render;
+  render();
+}
 async function refreshFlows() {
   const target = el('flowTarget').value;
   const seq = ++flowRequest, current = generation;
   const summary = el('flowSummary');
   const keep = el('flowTable').dataset.view === target+'/'+flowPage;
   if (!keep) {
+    showTotals();
     el('flowTable').scrollTop = 0;
     el('flows').replaceChildren();
     el('flowTable').hidden = el('flowPages').hidden = true;
@@ -325,6 +342,7 @@ async function refreshFlows() {
   if (res?.status === 401) return session(false);
   el('flows').replaceChildren();
   el('flowTable').dataset.view = target+'/'+flowPage;
+  showTotals(result?.summary);
   if (!res?.ok || !result?.flows) {
     el('flowTable').hidden = el('flowPages').hidden = true;
     summary.textContent = result?.error || 'Unable to load flows.';
@@ -335,7 +353,7 @@ async function refreshFlows() {
     sent += f.upload;
     received += f.download;
     const ip = f.ip.includes(':') ? '['+f.ip+']' : f.ip;
-    row('flows',[new Date(f.ts*1000).toLocaleString(),f.direction,ip+':'+f.port,f.host,
+    row('flows',[new Date(f.ts*1000).toLocaleString(),f.direction,ip+':'+f.port,f.source==='dns-answer' ? f.host+' (DNS hint)' : f.host,
       [f.protocol,f.service].filter(Boolean).join(' · '),bytes(f.upload),bytes(f.download),
       f.duration.toFixed(1)+' s'+(f.ongoing ? ' · active' : '')]);
   }
@@ -345,8 +363,8 @@ async function refreshFlows() {
   el('newer').disabled = flowPage === 0;
   el('pageNumber').textContent = 'Page '+(flowPage+1);
   summary.textContent = result.flows.length ?
-    (result.live ? '' : 'Saved history · ')+result.flows.length+' connections · '+bytes(sent)+' sent · '+bytes(received)+' received' :
-    flowPage ? 'This page has expired. Select Newer.' : 'No matches in '+result.records+' captured connections on '+data.zeek?.interface+
+    (result.live ? '' : 'Saved history · ')+result.flows.length+' connections on this page · '+bytes(sent)+' sent · '+bytes(received)+' received' :
+    flowPage ? 'This page has expired. Select Newer.' : result.summary?.daily.length ? 'Only traffic totals remain for this device.' : 'No matches in '+result.records+' captured connections on '+data.zeek?.interface+
       ' for '+(target === 'self' ? result.addresses.join(', ') || 'an unaddressed interface' : target)+'.';
 }
 el('flowTarget').onchange = () => { flowPage = 0; refreshFlows(); };

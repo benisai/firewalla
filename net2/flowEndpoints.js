@@ -14,6 +14,8 @@
  */
 'use strict';
 
+const stats = require('./flowStats');
+
 // Shared with the standalone Zeek reader. Keep the appliance direction convention.
 module.exports = function flowEndpoints(flow, f = {}) {
   f.protocol = flow.pr;
@@ -32,13 +34,11 @@ module.exports = function flowEndpoints(flow, f = {}) {
   if(flow.lh === flow.sh) {
     f.ip = flow.dh;
     f.deviceIP = flow.sh;
-    f.upload = flow.ob;
-    f.download = flow.rb;
   } else {
     f.ip = flow.sh;
     f.deviceIP = flow.dh;
-    f.upload = flow.rb;
-    f.download = flow.ob;
   }
+  f.upload = stats.getUploadTraffic(flow);
+  f.download = stats.getDownloadTraffic(flow);
   return f;
 };

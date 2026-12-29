@@ -14,6 +14,7 @@
  */
 'use strict';
 
+const stats = require('./flowStats');
 const flowEndpoints = require('./flowEndpoints');
 const log = require('./logger.js')(__filename);
 
@@ -54,8 +55,7 @@ class FlowTool extends LogQuery {
   }
 
   mergeLog(targetFlow, flow) {
-    targetFlow.download += flow.download;
-    targetFlow.upload += flow.upload;
+    stats.mergeTraffic(targetFlow,flow);
     targetFlow.duration += flow.duration;
     if (targetFlow.ts < flow.ts) { // ts had been converted to the _ts: update/record time
       targetFlow.ts = flow.ts;
@@ -380,19 +380,11 @@ class FlowTool extends LogQuery {
   }
 
   getDownloadTraffic(flow) {
-    if(flow.lh === flow.sh) {
-      return flow.rb;
-    } else {
-      return flow.ob;
-    }
+    return stats.getDownloadTraffic(flow);
   }
 
   getUploadTraffic(flow) {
-    if(flow.lh === flow.sh) {
-      return flow.ob;
-    } else {
-      return flow.rb;
-    }
+    return stats.getUploadTraffic(flow);
   }
 
   async getDeviceLogs(options) {

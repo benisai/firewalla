@@ -49,7 +49,12 @@ test('all five standalone services start with loopback TCP only and recover from
     const dir = fs.mkdtempSync(require('node:os').tmpdir()+'/offline-');
     t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
     fs.writeFileSync(dir+'/admin.sha256','a'.repeat(64));
+    let stopping = false;
     const server = net.createServer(socket => {
+      // Killed workers can reset a socket while a final stub reply is pending.
+      socket.on('error',err=>{
+        if (!stopping || err.code !== 'ECONNRESET') throw err;
+      });
       let buffer = '';
       socket.on('data', chunk => {
         buffer += chunk;
@@ -68,7 +73,7 @@ test('all five standalone services start with loopback TCP only and recover from
       });
     });
     server.listen(0, '127.0.0.1');
-    t.after(() => server.close());
+    t.after(() => { stopping = true; server.close(); });
     await once(server, 'listening');
     function launch(role, port) {
       const child = spawn('bash', ['standalone/start.sh', role], {

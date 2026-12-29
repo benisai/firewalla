@@ -4,9 +4,15 @@ const {DatabaseSync} = require('node:sqlite');
 const linkRates = require('../../sensor/linkRates');
 const {project} = require('./flows');
 
+const {Intervals,addTraffic,mergeTraffic} = require('../../net2/flowStats');
+const {subtractPrevious} = require('../../net2/zeekRecords');
+const ticks = new Intervals();
+const hour = 3600;
 const day = 86400;
 const pageSize = 100;
 const capacity = 500000;
+
+const earliest = now => ticks.getIntervalTick(now/1000,day)-6*day;
 
 // Store attributed endpoints, never raw HTTP requests or unrelated multicast traffic.
 function openHistory(file, limit = capacity) {
@@ -23,6 +29,35 @@ function openHistory(file, limit = capacity) {
     CREATE INDEX IF NOT EXISTS recent ON history(target,activity DESC,identity DESC);
     CREATE INDEX IF NOT EXISTS expiry ON history(activity);
   `);
+  // Atomic, one-time backfill from the existing archive. No raw logs required.
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='traffic_hours'").get()) {
+    db.exec(`BEGIN IMMEDIATE;
+      CREATE TABLE traffic_hours(target TEXT, start INTEGER, upload INTEGER, download INTEGER,
+        connections INTEGER, PRIMARY KEY(target,start));
+      CREATE INDEX traffic_expiry ON traffic_hours(start);
+      INSERT INTO traffic_hours SELECT target,CAST(activity/3600 AS INTEGER)*3600,
+        SUM(json_extract(body,'$.upload')),SUM(json_extract(body,'$.download')),COUNT(*)
+        FROM history GROUP BY 1,2;
+      COMMIT;`);
+  }
+  const prior = db.prepare('SELECT activity,body FROM history WHERE target=? AND identity=?');
+  const increment = db.prepare(`INSERT INTO traffic_hours VALUES(?,?,?,?,?)
+    ON CONFLICT(target,start) DO UPDATE SET upload=upload+excluded.upload,
+      download=download+excluded.download, connections=connections+excluded.connections`);
+  const trimTotals = db.prepare('DELETE FROM traffic_hours WHERE start<?');
+  const hours = db.prepare('SELECT start,upload,download,connections FROM traffic_hours WHERE target=? AND start>=? ORDER BY start DESC');
+  function summary(target,now) {
+    const hourly = [], days = new Map();
+    for (const row of hours.all(target,earliest(now))) {
+      if (row.start >= ticks.getIntervalTick(now/1000,hour)-23*hour) hourly.push(row);
+      const start = ticks.getIntervalTick(row.start,day);
+      const total = days.get(start) || {start,upload:0,download:0,connections:0};
+      mergeTraffic(total,row);
+      total.connections += row.connections;
+      days.set(start,total);
+    }
+    return {hourly,daily:[...days.values()]};
+  }
   const putRate = db.prepare('INSERT OR IGNORE INTO bandwidth VALUES(?,?,?,?)');
   const trimRates = db.prepare('DELETE FROM bandwidth WHERE at < ?');
   const getRates = db.prepare('SELECT at,rx,tx FROM bandwidth WHERE name=? AND at>=? ORDER BY at');
@@ -52,6 +87,7 @@ function openHistory(file, limit = capacity) {
     ORDER BY activity DESC,identity DESC LIMIT ? OFFSET ?`);
   let previous = new Map();
   function prune(now) {
+    trimTotals.run(earliest(now));
     trimRates.run(now-day*1000);
     expired.run(now/1000-day);
     const excess = count.get().n-limit;
@@ -60,7 +96,10 @@ function openHistory(file, limit = capacity) {
   function ingest(batch,intf,devices,now) {
     const clients = new Map();
     if (intf.type === 'lan') {
-      for (const d of devices) if (d.intf === intf.uuid) clients.set(d.ipv4,d);
+      for (const d of devices) if (d.intf === intf.uuid) {
+        clients.set(d.ipv4,d);
+        for (const ip of d.ipv6Addr || []) clients.set(ip,d);
+      }
     }
     const next = new Map();
     db.exec('BEGIN');
@@ -75,7 +114,25 @@ function openHistory(file, limit = capacity) {
           const target = device ? device.mac.toUpperCase() : 'self';
           const body = JSON.stringify({...flow,interface:intf.name});
           const key = target+id;
-          if (previous.get(key) !== body) save.run(target,id,activity,body);
+          if (previous.get(key) !== body) {
+            // Zeek republishes cumulative counters. Only charge the increase,
+            // including across restarts and when the final record arrives.
+            const saved = prior.get(target,id);
+            const old = saved ? JSON.parse(saved.body) : previous.has(key) ? JSON.parse(previous.get(key)) : null;
+            const inbound = flow.direction === 'Inbound';
+            const delta = {orig_bytes:c.ob,resp_bytes:c.rb};
+            if (old) {
+              if (saved?.activity > activity || (!old.ongoing && flow.ongoing)) return;
+              subtractPrevious(delta,{orig_bytes:inbound ? old.download : old.upload,
+                resp_bytes:inbound ? old.upload : old.download});
+              if (delta.orig_bytes<0 || delta.resp_bytes<0) return;
+            }
+            if (save.run(target,id,activity,body).changes && (!old || delta.orig_bytes || delta.resp_bytes)) {
+              const bytes = {upload:0,download:0};
+              addTraffic(bytes,inbound ? 'out' : 'in',delta.orig_bytes,delta.resp_bytes);
+              increment.run(target,ticks.getIntervalTick(activity,hour),bytes.upload,bytes.download,old ? 0 : 1);
+            }
+          }
           next.set(key,body);
         }
         record();
@@ -91,22 +148,15 @@ function openHistory(file, limit = capacity) {
   }
   function page(target,index,now) {
     const rows = select.all(target,now/1000-day,pageSize+1,index*pageSize);
-    return {more:rows.length>pageSize,flows:rows.slice(0,pageSize).map(row=>{
+    return {summary:summary(target,now),more:rows.length>pageSize,flows:rows.slice(0,pageSize).map(row=>{
       const flow = JSON.parse(row.body);
       if (row.activity < now/1000-210) flow.ongoing = false;
       return flow;
     })};
   }
-  // Seek to the next device in the index instead of scanning half a million flows per refresh.
-  const nextTarget = db.prepare('SELECT target,activity FROM history WHERE target>? ORDER BY target,activity DESC LIMIT 1');
+  const listTargets = db.prepare("SELECT DISTINCT target FROM traffic_hours WHERE target!='self' AND start>=? ORDER BY target");
   function targets(now) {
-    const result = [];
-    let key = '';
-    for (let row; (row = nextTarget.get(key));) {
-      key = row.target;
-      if (key !== 'self' && row.activity >= now/1000-day) result.push(key);
-    }
-    return result;
+    return listTargets.all(earliest(now)).map(row=>row.target);
   }
   return {ingest,prune,page,targets,recordLinks,bandwidth,close:()=>db.close()};
 }

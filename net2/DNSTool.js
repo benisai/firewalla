@@ -24,7 +24,7 @@ const iptool = require('ip')
 const { Address4, Address6 } = require('ip-address')
 const _ = require('lodash');
 
-const util = require('util');
+const {dnsKey} = require('./zeekRecords');
 
 const LRU = require('lru-cache');
 
@@ -117,7 +117,7 @@ class DNSTool {
   }
 
   getDNSKey(ip) {
-    return util.format("rdns:ip:%s", ip);
+    return dnsKey(ip);
   }
 
   getReverseDNSKey(domainName) {

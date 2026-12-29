@@ -136,3 +136,15 @@ For emergency shutdown from SSH, run
 `sudo rm -f /etc/firewalla/wan-web.enabled && sudo systemctl stop firewalla-wan-web`.
 The unit is installed as a LAN service dependency. Its boot condition checks the saved
 preference, so use `systemctl is-active firewalla-wan-web` to check actual availability.
+
+## Traffic totals
+
+Open **Flows**, choose a device or **This firewall**, then expand **Traffic totals**.
+Select hourly or daily to see active UTC intervals across all pages. Sent and
+received are relative to the selected device. The short summary above the table
+covers only the current page. A DNS hint is an inferred name and may be inaccurate
+when multiple sites use one IP. Direct TLS and HTTP names take precedence.
+
+Details expire after 24 hours or when the shared 500,000-row cap is reached.
+Hourly totals cover the current hour and 23 prior hours. Daily totals cover today
+and six prior UTC days. Missing intervals can also mean capture was offline.

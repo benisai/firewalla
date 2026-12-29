@@ -153,3 +153,6 @@ header .brand{gap:10px}
 #devicePages span{margin-right:auto;font-size:13px}
 #devicePages button{margin-left:0;padding:5px 9px}
 @media(max-width:1050px){#cards small{display:none}}
+
+#flowTotals summary{cursor:pointer;font-weight:600;margin:12px 0}
+#flowTotals .table-responsive{max-height:30vh;overflow:auto}

@@ -139,6 +139,18 @@
     <section class="panel" data-pages="flows" id="flowPanel">
       <div class="bar"><h2>Recent flows · 24 hours</h2><select id="flowTarget" aria-label="View flows for"></select></div>
       <p id="flowSummary" role="status"></p>
+      <details id="flowTotals" hidden>
+        <summary>Traffic totals</summary>
+        <select id="flowPeriod" aria-label="Traffic interval">
+          <option value="hourly">Hourly · 24 hours</option>
+          <option value="daily">Daily · 7 days</option>
+        </select>
+        <p>Active intervals only, in UTC. Bytes count when observed. Connections count once.</p>
+        <div class="table-responsive"><table class="table table-striped">
+          <thead><tr><th>Start (UTC)</th><th>New connections</th><th>Sent</th><th>Received</th></tr></thead>
+          <tbody id="trafficRows"></tbody>
+        </table></div>
+      </details>
       <div id="flowPages" hidden>
         <button id="newer">Newer</button> <span id="pageNumber"></span> <button id="older">Older</button>
       </div>

@@ -187,6 +187,11 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.equal(new URL(page.url()).hash,'#/flows');
   assert.match(await page.locator('#flows').textContent(),/flow.test/);
   assert.match(await page.locator('#flowSummary').textContent(),/48 B sent · 1.0 KiB received/);
+  await page.click("#flowTotals summary");
+  assert.match(await page.locator("#trafficRows").textContent(),/48 B/);
+  await page.selectOption("#flowPeriod","daily");
+  assert.match(await page.locator("#trafficRows").textContent(),/1.0 KiB/);
+  await page.click("#flowTotals summary");
   batch.checkedAt++;
   batch.rows = Array.from({length:101},(_,i)=>({...batch.rows[0],uid:'U'+i,ts:batch.checkedAt/1000-i}));
   await page.click('#refresh');

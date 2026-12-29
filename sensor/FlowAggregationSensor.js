@@ -18,6 +18,7 @@ const log = require('../net2/logger.js')(__filename);
 
 const Sensor = require('./Sensor.js').Sensor;
 const fc = require('../net2/config.js')
+const {addTraffic} = require('../net2/flowStats');
 const FlowAggrTool = require('../net2/FlowAggrTool');
 const flowAggrTool = new FlowAggrTool();
 const TypeFlowTool = require('../flow/TypeFlowTool.js')
@@ -238,8 +239,7 @@ class FlowAggregationSensor extends Sensor {
         if (cc)
           t.cc = cc;
       }
-      t.upload += (fd === "out" ? rb : ob);
-      t.download += (fd === "out" ? ob : rb);
+      addTraffic(t,fd,ob,rb);
 
       if (local) {
         t.count += flow.ct;

@@ -239,7 +239,7 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     try { live = await archive(data); }
     catch (err) { console.error('Flow history:',err.message); }
     const page = history.page(target,index,now());
-    if (!page.flows.length && !index) {
+    if (!page.flows.length && !index && !page.summary?.daily.length) {
       if (!live) return res.status(503).json({error:'No stored flows yet. Waiting for fresh Zeek capture.'});
       if (device && (live.intf.type !== 'lan' || device.intf !== live.intf.uuid))
         return res.status(409).json({error:'Select the LAN interface for Zeek to see this device.'});

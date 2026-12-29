@@ -177,3 +177,69 @@ test('private history survives reopen, replaces long records, pages and expires'
   db.prune(now+86400000);
   assert.deepEqual(db.page('self',0,now).flows,[]);
 });
+
+test('BroDetect drops unreliable counters and recovers UDP payload lengths',t=>{
+  const {add,source,conn} = setupFlows(t);
+  add('conn',{...conn,missed_bytes:5000});
+  add('conn',{...conn,uid:'zero',orig_bytes:0,resp_bytes:0});
+  add('conn',{...conn,uid:'udp',proto:'udp',orig_bytes:undefined,resp_bytes:undefined,
+    orig_ip_bytes:36,resp_ip_bytes:68});
+  assert.deepEqual(source.poll().rows.map(c=>[c.uid,c.ob,c.rb]),[['udp',8,40]]);
+});
+
+test('DNS hints require matching client, time and unambiguous answers. TLS wins',t=>{
+  const {add,source,conn} = setupFlows(t);
+  const dns = {...conn,uid:'dns',ts:conn.ts-2,query:'a.test',qtype_name:'A',answers:[conn['id.resp_h']],TTLs:[5]};
+  add('dns',dns);
+  add('conn_long',conn);
+  add('conn',{...conn,uid:'other',orig_l2_addr:'00:11:22:33:44:BB'});
+  add('conn',{...conn,uid:'expired',ts:conn.ts+6});
+  const rows = source.poll().rows.filter(c=>c.host);
+  assert.deepEqual(rows.map(c=>[c.uid,c.host,c.source]),[['C1','a.test','dns-answer']]);
+  add('dns',{...dns,uid:'dns2',query:'b.test',ts:conn.ts+1});
+  add('conn',{...conn,uid:'shared',ts:conn.ts+2});
+  add('ssl',{...conn,server_name:'direct.test'});
+  assert.deepEqual(source.poll().rows.filter(c=>c.host).map(c=>c.host),['direct.test']);
+});
+
+test('inbound IPv6 deltas cross UTC midnight once across restart and expire',t=>{
+  const {openHistory} = require(process.cwd()+'/standalone/zeek/history');
+  const file = join(directory(t),'flows.sqlite');
+  const midnight = 20000*86400, now = (midnight+60)*1000;
+  const intf = {name:'lan0',type:'lan',uuid:'lan'};
+  const device = {intf:'lan',mac:'00:11:22:33:44:AA',ipv6Addr:['2001:db8::2']};
+  const c = {uid:'C',ts:midnight-100,du:90,sh:'2001:db8::1',dh:device.ipv6Addr[0],
+    dmac:device.mac,sp:[443],dp:1234,pr:'tcp',ob:100,rb:20,ongoing:true};
+  let db = openHistory(file);
+  const ingest = row=>db.ingest({rows:[row]},intf,[device],now);
+  ingest(c);
+  db.close();
+  db = openHistory(file);
+  t.after(()=>db.close());
+  const final = {...c,du:125,ob:600,rb:50,ongoing:false};
+  for (const row of [c,final,c,final,{...final,host:'name.test'}]) ingest(row);
+  const {summary} = db.page(device.mac,0,now);
+  assert.deepEqual(summary.daily,[
+    {start:midnight,upload:30,download:500,connections:0},
+    {start:midnight-86400,upload:20,download:100,connections:1}]);
+  assert.equal(summary.hourly[1].start,midnight-3600);
+  db.prune(now+2*86400000);
+  assert.deepEqual(db.targets(now+2*86400000),[device.mac]);
+  db.prune(now+7*86400000);
+  assert.deepEqual(db.targets(now+7*86400000),[]);
+});
+
+test('legacy SQLite archive is backfilled exactly once',t=>{
+  const {openHistory} = require(process.cwd()+'/standalone/zeek/history');
+  const file = join(directory(t),'flows.sqlite');
+  const old = new (require('node:sqlite').DatabaseSync)(file);
+  old.exec('CREATE TABLE history(target TEXT,identity TEXT,activity REAL,body TEXT,PRIMARY KEY(target,identity))');
+  const now = Date.now();
+  old.prepare('INSERT INTO history VALUES(?,?,?,?)').run('self','a',now/1000,JSON.stringify({upload:41,download:3}));
+  old.close();
+  for (let i=0;i<2;i++) {
+    const db = openHistory(file);
+    assert.equal(db.page('self',0,now).summary.daily[0].upload,41);
+    db.close();
+  }
+});

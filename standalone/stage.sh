@@ -32,7 +32,7 @@ cp api/public/dashboard/js/local.js "$out/api/public/dashboard/js/"
 cp util/hostNames.js "$out/util/"
 cp alarm/PolicyCore.js "$out/alarm/"
 cp sensor/{neighbor6,linkRates,leaseHost,pingStats,speedResults}.js "$out/sensor/"
-cp net2/{HostRecords.js,hostIdentity.js,SysManager.js,Firewalla.js,InterfaceView.js,main.js,flowEndpoints.js,networkInfo.js,Constants.js,Iptables.js,isMacAddress.js} "$out/net2/"
+cp net2/{HostRecords.js,hostIdentity.js,SysManager.js,Firewalla.js,InterfaceView.js,main.js,flowEndpoints.js,flowStats.js,zeekRecords.js,networkInfo.js,Constants.js,Iptables.js,isMacAddress.js} "$out/net2/"
 cp scripts/NODE_MODULES_REVISION.gold "$out/scripts/"
 cp "$router/service/bin/main.js" "$out/firerouter/service/bin/"
 for file in core/{standalone,ubuntu,ubuntu-network,interface_queries,validate_config}.js \

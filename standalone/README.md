@@ -353,3 +353,17 @@ upgrade. Fresh interactive installations include the same device store.
 - [ ] Verify Redis persistence, LAN discovery and device controls after a mini PC reboot.
 
 See the [Phase 6C change note](../CHG-NOTES/phase-6c-redis-devices.md).
+
+## Phase 6D — Local Zeek processing and traffic totals
+
+Fresh installs include these changes. Use `sudo bash install-firewalla-ubuntu.sh --flows`
+on managed installations. This includes 6A through 6C. Sign back in after the upgrade.
+
+- [x] Share BroDetect counter checks, UDP recovery, DNS limits and long-connection deltas.
+- [x] Reuse device-relative byte counts and time buckets for hourly and daily totals.
+- [x] Scope DNS hints to the client and prefer direct TLS and HTTP names.
+- [x] Backfill existing SQLite data, retain the 500,000-row limit and compare Redis storage.
+- [x] Test the dashboard, restart accounting, archive migration and simulated upgrade rollback.
+- [ ] Verify live Ubuntu capture on enp5s0, Pixel totals and persistence after reboot.
+
+See the [Phase 6D change note](../CHG-NOTES/phase-6d-zeek-flows.md).
