@@ -9,7 +9,7 @@ const {promisify} = require('node:util');
 const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
 const {getPreferredName} = require('../util/hostNames');
 const isMac = require('../net2/isMacAddress');
-const {compile} = require('../standalone/policies');
+const {compile, validMac, sendDevice} = require('../standalone/policies');
 const dashboard = require('./routes/dashboard');
 
 const assets = join(__dirname, 'public/dashboard');
@@ -22,7 +22,12 @@ const {speed} = require('../standalone/speed');
 const {quality,settings,uplinks} = require('../standalone/monitor');
 const {openHistory,maxPages} = require('../standalone/zeek/history');
 
-function createApp({digest, store, now = Date.now, readFlows = flows.load, history = openHistory(':memory:')}) {
+const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
+  state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
+  set: (mac,blocked) => sendDevice({mac,blocked})
+} : null;
+
+function createApp({digest, store, deviceControl = control, now = Date.now, readFlows = flows.load, history = openHistory(':memory:')}) {
   if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid administrator credential');
   const app = express();
   app.disable('x-powered-by');
@@ -140,7 +145,14 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load, histo
         ...d, macAddr:d.mac, ip:d.ipv4, name:getPreferredName({...d,name:names?.[d.mac],dhcpName:d.bname}) || d.mac
       }));
       const pastDevices = history.targets(now()).filter(mac=>!devices.some(d=>d.mac===mac));
-      res.locals.snapshot = {...data,devices,pastDevices};
+      res.locals.snapshot = {...data,devices,pastDevices,blocks:null};
+      if (deviceControl && data.interfaces.some(i=>i.type === 'lan')) {
+        try {
+          const state = deviceControl.state();
+          res.locals.snapshot.blocks = state.blocked || [];
+          res.locals.snapshot.policies = state;
+        } catch { /* Inactive router. Keep the rest of the dashboard available. */ }
+      }
       next();
     } catch {
       res.status(503).json({error:'Waiting for a recent FireMain snapshot'});
@@ -205,6 +217,18 @@ function createApp({digest, store, now = Date.now, readFlows = flows.load, histo
   app.get('/v1/system/status', (req,res) => {
     const {observedAt,interfaces,links,policies,zeek,errors} = res.locals.snapshot;
     res.json({observedAt,interfaces,links,policies,zeek,errors});
+  });
+  app.post('/v1/host/:mac/internet', async (req,res) => {
+    const mac = req.params.mac.toUpperCase();
+    const {blocked} = req.body || {};
+    if (!validMac(mac) || typeof blocked !== 'boolean' || Object.keys(req.body).length !== 1)
+      return res.sendStatus(400);
+    const {devices,interfaces,blocks} = res.locals.snapshot;
+    if (!blocks) return res.sendStatus(503);
+    if (!devices.some(d => d.mac === mac && interfaces.some(i => i.type === 'lan' && i.uuid === d.intf)) &&
+        (blocked || !blocks.includes(mac))) return res.sendStatus(404);
+    try { res.json(await deviceControl.set(mac,blocked)); }
+    catch { res.sendStatus(503); }
   });
   app.post('/v1/host/:mac/name', async (req,res) => {
     const mac = req.params.mac.toUpperCase();

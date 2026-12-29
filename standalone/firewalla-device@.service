@@ -1,0 +1,16 @@
+[Unit]
+Description=Apply one Firewalla device policy
+
+[Service]
+Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
+ExecStart=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/policies.js device
+StandardInput=socket
+StandardOutput=inherit
+StandardError=journal
+RuntimeMaxSec=35
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/run /etc/firewalla
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW

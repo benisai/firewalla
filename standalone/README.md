@@ -175,6 +175,17 @@ See the [Phase 4G change note](../CHG-NOTES/2026-12-28-phase-4G-interfaces.md).
 - [x] Restrict new SSH to the upstream administrator IPv4 and port. Scope DNS and DHCP by interface.
 - [x] Drop IPv6 forwarding and unsolicited host traffic while retaining WAN IPv6 control traffic.
 - [x] Add an isolated kernel check, 180-second trial, second SSH confirmation and boot dependency.
-- [ ] Verify rollback, SSH reconnect, DHCP renewal, DNS, IPv6 drops and reboot on the Ubuntu mini PC.
+- [x] Verify SSH after reboot, all eight services active, forwarding enabled, AP lease and Pixel internet with cellular off.
+- [ ] Exercise timeout recovery, DHCP renewal, direct DNS queries and IPv6 drops separately.
 
 See [trial instructions](NETWORK.md#phase-5a) and [change note](../CHG-NOTES/2026-12-29-phase-5A-firewall.md).
+
+## Phase 5B · Dashboard device controls
+
+- [x] Add authenticated Block internet and Unblock actions, including offline unblock.
+- [x] Reuse the existing policy compiler, reload path and FireRouter forwarding chain.
+- [x] Keep saved MAC blocks across restarts and preserve root-managed policies.
+- [x] Add an opt-in installer update with isolated MAC rule and socket checks.
+- [ ] Verify Pixel block, counters, reboot persistence and unblock on Ubuntu.
+
+See [instructions](POLICIES.md#phase-5b) and [change note](../CHG-NOTES/2026-12-29-phase-5B-devices.md).

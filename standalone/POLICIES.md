@@ -3,8 +3,8 @@
 Use a fresh [Ubuntu router stage](NETWORK.md). The unprivileged FireMain process
 collects observations. The privileged network service initializes the dedicated
 FIREWALLA_POLICY chain before starting dnsmasq. No LAN rules are enabled by installing
-the observation services alone. The policy loader reads only a root-managed
-file. Redis, DHCP hostnames and HTTP requests cannot submit rules.
+the observation services alone. Manual policies come from a root-managed file. Phase 5B optionally adds
+authenticated device blocks. The API cannot submit arbitrary live rules.
 
 ## Preview from the project root
 
@@ -37,7 +37,7 @@ sudo iptables -nvL FIREWALLA_POLICY
 redis-cli GET firewalla:standalone:network
 ```
 
-Reload requires a file. An empty array clears local rules. Validation or
+Reload requires a file. An empty array clears manual rules. Dashboard blocks remain active. Validation or
 iptables test failure leaves the running rules unchanged. Fix a rejected file
 before restarting. The initial guard drops outbound traffic until the first
 transaction succeeds. Stopping the network service removes the owned chain.
@@ -50,3 +50,23 @@ reads dnsmasq leases and the Linux LAN neighbor table without probing clients.
 Only REACHABLE updates lastActiveTimestamp. A lease alone gives unknown status.
 Recent becomes idle after 30 minutes. History is in memory and resets with
 FireMain. Policy counts indicate the last successful load, not kernel counters.
+
+## Phase 5B
+
+With Phase 5A and routing active, run
+`sudo bash install-firewalla-ubuntu.sh --device-controls`. The dashboard restarts.
+Sign in again and choose **Block internet** beside a test client. Try a new
+website with cellular off. Check `sudo iptables -nvL FIREWALLA_POLICY` for
+a matching MAC DROP counter. Choose **Unblock** and retry.
+
+Blocks apply before manual policies on LAN-to-WAN IPv4 forwarding, including
+traffic to the upstream network. Local Wi-Fi, DHCP, gateway DNS and LAN traffic
+remain available. Phase 5A separately blocks routed IPv6. A new randomized MAC
+appears as a different device. Unblocking leaves manual policy restrictions in
+place. The dashboard can store up to 512 blocked MACs.
+
+The root helper saves /etc/firewalla/device-blocks.json and restores blocks on
+network startup or reload. If manual policies existed before upgrading or have
+changed on disk, review them and run `sudo systemctl reload firewalla-network`
+before using device controls. For errors inspect
+`sudo journalctl -u 'firewalla-device@*' -n 30 --no-pager`.

@@ -68,20 +68,106 @@ function apply(plan, execute = execFileSync) {
   }
 }
 
-function main(action, previewFile) {
-  const path = '/etc/firewalla/policies.json';
-  const text = action === 'preview' ? fs.readFileSync(previewFile, 'utf8') :
-    action === 'init' && !fs.existsSync(path) ? '[]' : fs.readFileSync(path, 'utf8');
-  const plan = compile(JSON.parse(text));
-  if (action === 'preview') return process.stdout.write(plan.input);
-  if (!['init','reload'].includes(action) || process.platform !== 'linux' || process.getuid() !== 0)
-    throw Error('Only the Ubuntu networking service can apply policies');
-  apply(plan);
-  const status = '/run/firewalla-network/policies.json';
-  fs.writeFileSync(status + '.new', JSON.stringify({count:plan.count, rules:plan.rules, appliedAt:Date.now()}),
-    {mode:0o644});
-  fs.renameSync(status + '.new', status);
+// A dashboard pause always precedes manual exceptions. Never edit policies.json.
+function combined(manual, blocked) {
+  if (!Array.isArray(blocked) || blocked.length > 512 || !blocked.every(validMac))
+    throw Error('Invalid block list');
+  const first = compile(blocked.map(target => ({type:'mac',target,action:'block'})));
+  const base = compile(manual);
+  return {count:first.count + base.count, rules:first.rules + base.rules,
+    input:first.input.replace(/COMMIT\n$/, '') + base.input.split('\n').slice(2).join('\n')};
 }
 
-module.exports = {compile, apply};
+function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', install=apply} = {}) {
+  const manual = config + 'policies.json', file = config + 'device-blocks.json';
+  const status = runtime + 'policies.json';
+  const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
+  const base = action !== 'reload' && !fs.existsSync(manual) ? [] : read(manual);
+  const digest = require('node:crypto').createHash('sha256').update(JSON.stringify(base)).digest('hex');
+  const saved = fs.existsSync(file) ? read(file) : [];
+  const previous = combined(base, saved);
+  let blocked = saved;
+  if (action === 'device') {
+    const current = read(status);
+    if (current.digest !== digest && !(current.digest === undefined && current.rules === 0 &&
+        !fs.existsSync(manual) && !saved.length)) throw Error('Reload manual policies first');
+    if (JSON.stringify(current.blocked || []) !== JSON.stringify(saved)) throw Error('Block state mismatch');
+    if (!request || typeof request.blocked !== 'boolean' || !validMac(request.mac) ||
+        Object.keys(request).length !== 2) throw Error('Invalid device request');
+    const mac = request.mac.toUpperCase();
+    blocked = saved.filter(m => m !== mac);
+    if (request.blocked) blocked.push(mac);
+  }
+  const plan = combined(base, blocked);
+  const next = {count:plan.count,rules:plan.rules,blocked,digest,appliedAt:Date.now()};
+  const changed = action === 'device';
+  fs.writeFileSync(status + '.new', JSON.stringify(next), {mode:0o644});
+  if (changed) fs.writeFileSync(file + '.new', JSON.stringify(blocked), {mode:0o600});
+  install(plan);
+  try {
+    if (changed) fs.renameSync(file + '.new', file);
+    fs.renameSync(status + '.new', status);
+  } catch (err) {
+    if (changed) {
+      install(previous);
+      fs.writeFileSync(file + '.new', JSON.stringify(saved), {mode:0o600});
+      fs.renameSync(file + '.new', file);
+    }
+    throw err;
+  }
+  return next;
+}
+
+function sendDevice(message, path = '/run/firewalla-device.sock') {
+  return new Promise((resolve,reject) => {
+    const socket = require('node:net').createConnection(path);
+    let response = '';
+    socket.setTimeout(30000, () => socket.destroy(Error('Policy timeout')));
+    socket.on('error', reject);
+    socket.on('connect', () => socket.end(JSON.stringify(message)));
+    socket.on('data', chunk => { response += chunk; });
+    socket.on('end', () => {
+      try { resolve(JSON.parse(response)); } catch (err) { reject(err); }
+    });
+  });
+}
+
+function main(action, arg) {
+  if (action === 'probe') {
+    const current = JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8'));
+    return sendDevice('status').then(reply => {
+      if (reply.appliedAt !== current.appliedAt) throw Error('Device service status mismatch');
+    });
+  }
+  if (action === 'preview') return process.stdout.write(compile(JSON.parse(fs.readFileSync(arg,'utf8'))).input);
+  if (action === 'selftest') {
+    if (fs.readlinkSync('/proc/self/ns/net') === fs.readlinkSync('/proc/1/ns/net'))
+      throw Error('Isolated network namespace required');
+    return apply(combined([],['02:00:00:00:00:01']));
+  }
+  if (!['init','reload','device'].includes(action) || process.platform !== 'linux' || process.getuid() !== 0)
+    throw Error('Ubuntu policy helper only');
+  if (arg !== 'locked') {
+    execFileSync('/usr/bin/flock',['-w','5','/run/firewalla-policy.lock',process.execPath,
+      '--no-addons',__filename,action,'locked'],{stdio:'inherit'});
+    return;
+  }
+  if (action !== 'device') return update(action);
+  // One bounded message per systemd socket instance. No paths or rule text.
+  const buffer = Buffer.alloc(129);
+  let size = 0;
+  while (size < buffer.length) {
+    const n = fs.readSync(0,buffer,size,buffer.length-size,null);
+    if (!n) break;
+    size += n;
+  }
+  if (size > 128) throw Error('Oversized device request');
+  execFileSync('/usr/bin/systemctl',['is-active','--quiet','firewalla-network.service']);
+  const message = JSON.parse(buffer.toString('utf8',0,size));
+  const state = message === 'status' ? JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8')) :
+    update(action,message);
+  fs.writeSync(1, JSON.stringify(state));
+}
+
+module.exports = {compile, apply, combined, update, validMac, sendDevice};
 if (require.main === module) main(process.argv[2], process.argv[3]);

@@ -39,18 +39,50 @@ function bytes(value) {
   const unit = Math.min(4, Math.floor(Math.log2(Math.max(value,1))/10));
   return (value/1024**unit).toFixed(unit ? 1 : 0) + ' ' + ['B','KiB','MiB','GiB','TiB'][unit];
 }
+let changing = false;
+async function toggleInternet(device) {
+  if (changing) return;
+  const blocked = !data.blocks.includes(device.mac);
+  changing = true;
+  devices();
+  try {
+    const res = await api('/v1/host/'+encodeURIComponent(device.mac)+'/internet',{blocked});
+    if (res.status === 401) return session(false);
+    if (!res.ok) throw Error();
+    await refresh();
+  } catch { alert('Unable to verify the change. Refresh and check the device policy service.'); }
+  finally {
+    changing = false;
+    if (data) devices();
+  }
+}
 function devices() {
   el('devices').replaceChildren();
   const q = el('search').value.trim().toLowerCase();
-  for (const d of data.devices) {
+  const offline = (data.blocks || []).filter(mac => !data.devices.some(d => d.mac === mac))
+    .map(mac => ({mac,name:'Saved device',status:'offline',saved:true}));
+  for (const d of [...data.devices,...offline]) {
     if (![d.name,d.ip,d.mac].join(' ').toLowerCase().includes(q)) continue;
     const tr = row('devices',[d.name,d.ip,d.mac,d.status,
       d.lastActiveTimestamp ? new Date(d.lastActiveTimestamp*1000).toLocaleString() : '—']);
     if (d.status === 'recent') tr.cells[3].className = 'recent';
     const actions = tr.insertCell();
-    for (const [label,fn] of [['Flows',showFlows],['Rename',rename],['Draft block',draft]]) {
+    const buttons = d.saved ? [] : [['Flows',showFlows],['Rename',rename],['Draft block',draft]];
+    if (data.blocks) {
+      const blocked = data.blocks.includes(d.mac);
+      if (blocked) {
+        tr.cells[3].textContent = 'Internet blocked';
+        tr.cells[3].className = 'text-danger';
+      }
+      buttons.unshift([blocked ? 'Unblock' : 'Block internet',toggleInternet]);
+    }
+    for (const [label,fn] of buttons) {
       const b = document.createElement('button');
       b.textContent = label;
+      if (fn === toggleInternet) {
+        b.disabled = changing;
+        b.title = 'Controls internet forwarding for this MAC. Local network access stays available.';
+      }
       b.onclick = () => fn(d);
       actions.append(b);
     }

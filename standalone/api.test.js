@@ -21,7 +21,15 @@ async function fixture(t) {
   }]};
   let config = {enabled:false,target:'1.1.1.1',minutes:5};
   const results = [];
-  const app = createApp({digest,now:()=>now,readFlows:async()=>batch,store:{
+  let blocked = [];
+  const deviceControl = {
+    state:()=>({rules:2+blocked.length,blocked}),
+    set:(target,on)=>{
+      blocked = on ? [target] : [];
+      return deviceControl.state();
+    }
+  };
+  const app = createApp({digest,deviceControl,now:()=>now,readFlows:async()=>batch,store:{
     lan:{read:async()=>({nic:{name:'lan0',ip:'10.0.0.1',cidr:'10.0.0.1/24'},last:{peer:'10.0.0.8',name:'lan0',at:now,download:420,upload:275,latency:2,loss:0}}),
       queue:async peer=>peer==='10.0.0.8' ? 202 : 400},
     speed:{read:async()=>({online:true,results}),queue:async()=>{
@@ -157,6 +165,10 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#pageNumber:text("Page 2")');
   await page.click('#newer');
   await page.waitForSelector('#pageNumber:text("Page 1")');
+  await page.getByRole('button',{name:'Block internet',exact:true}).click();
+  await page.waitForSelector('#devices td:text("Internet blocked")');
+  await page.getByRole('button',{name:'Unblock',exact:true}).click();
+  await page.waitForSelector('#devices button:text("Block internet")');
   await page.getByText('Draft block').click();
   await page.click('#preview');
   await page.waitForSelector('#download:enabled');
@@ -281,4 +293,22 @@ test('authenticated quality selector excludes LAN and exposes the unassigned upl
   assert.equal((await request(path)).status,200);
   assert.equal((await request(path+'/run',{target:'1.1.1.1'})).status,202);
   assert.equal((await request(path,{target:'1.1.1.1',minutes:5,enabled:true})).status,204);
+});
+
+test('only authenticated LAN device blocks and saved offline unblocks are accepted',async t=>{
+  const {request,login,snapshot,advance} = await fixture(t);
+  const path = '/v1/host/'+mac+'/internet';
+  const body = {blocked:true};
+  assert.equal((await request(path,body)).status,401);
+  await login();
+  assert.equal((await request(path,body,{origin:'https://other.test'})).status,403);
+  assert.equal((await request(path,{blocked:1})).status,400);
+  assert.equal((await request(path,{...body,action:'allow'})).status,400);
+  assert.equal((await request(path.replace(mac,'02:00:00:00:00:02'),body)).status,404);
+  assert.deepEqual((await (await request(path,body)).json()).blocked,[mac]);
+  snapshot.devices = [];
+  assert.equal((await request(path,body)).status,404);
+  assert.deepEqual((await (await request(path,{blocked:false})).json()).blocked,[]);
+  advance(50000);
+  assert.equal((await request(path,body)).status,503);
 });

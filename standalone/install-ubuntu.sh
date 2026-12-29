@@ -26,7 +26,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
+  for f in standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -60,13 +60,14 @@ case ${1:-} in
     install -m 755 "$work/installer" "$out"
     echo "$out"
     exit 0 ;;
+  --device-controls) [[ $# == 1 ]] || die "Usage: --device-controls" ;;
   --harden|--confirm-hardening)
     [[ $# == 2 && -n $2 ]] || die 'Pass "$SSH_CONNECTION" from a WAN IPv4 SSH session' ;;
   --zeek)
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--preflight|--check|--bundle|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--preflight|--check|--bundle|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -88,6 +89,70 @@ files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service fir
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
+if [[ ${1:-} == --device-controls ]]; then
+  [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed installation required'
+  for svc in "$guard" firewalla-network firewalla@api; do
+    systemctl is-active --quiet "$svc" || die "Start and confirm $svc first"
+  done
+  iptables -w 5 -S FIREWALLA_POLICY >/dev/null
+  work=$(mktemp -d /run/firewalla.XXXXXXXX)
+  sources "$work/app"
+  for f in net2/Iptables.js alarm/PolicyCore.js net2/isMacAddress.js scripts/NODE_MODULES_REVISION.gold; do
+    cmp -s "$app/$f" "$work/app/$f" || die "Incompatible installation at $f"
+  done
+  drop=firewalla@api.service.d/device.conf
+  for file in "$units/$drop" "$units/firewalla-device.socket" "$units/firewalla-device@.service"; do
+    if [[ -e $file || -L $file ]]; then
+      [[ ! -L $file ]] && cmp -s "$work/app/standalone/${file##*/}" "$file" || die "Unexpected existing $file"
+    fi
+  done
+  export NODE_PATH="$app/firerouter/node_modules"
+  changes=(standalone/policies.js api/local-server.js api/public/dashboard/js/local.js)
+  for f in "${changes[@]}"; do
+    "$app/bin/node" --check "$work/app/$f"
+    [[ -f $app/$f && ! -L $app/$f ]] || die "Missing managed $f"
+    install -D -m 0644 "$app/$f" "$work/old/$f"
+  done
+  # Exercise the kernel MAC match in a disposable namespace, never the live chain.
+  unshare --net bash -ec '
+    iptables -N FIREWALLA_POLICY
+    "$1" --no-addons "$2" selftest
+    iptables -C FIREWALLA_POLICY -m mac --mac-source 02:00:00:00:00:01 -j DROP
+  ' check "$app/bin/node" "$work/app/standalone/policies.js"
+  if ! getent group firewalla-device >/dev/null; then groupadd --system firewalla-device; fi
+  [[ -z $(getent group firewalla-device | cut -d: -f4) ]] || die 'Expected a dedicated empty firewalla-device group'
+  rollback_devices() {
+    trap - EXIT
+    set +e
+    if [[ ! -f $work/existing ]]; then
+      systemctl disable --now firewalla-device.socket
+      rm -f "$units/$drop" "$units/firewalla-device.socket" "$units/firewalla-device@.service"
+    fi
+    for f in "${changes[@]}"; do install -m 0644 "$work/old/$f" "$app/$f"; done
+    systemctl daemon-reload
+    systemctl restart firewalla@api
+    cleanup
+    die 'Device control installation failed. Check the service journal.'
+  }
+  if [[ -f $units/$drop ]]; then touch "$work/existing"; fi
+  trap rollback_devices EXIT
+  install -m 0644 "$work/app/standalone/"firewalla-device{.socket,@.service} "$units/"
+  install -D -m 0644 "$work/app/standalone/device.conf" "$units/$drop"
+  for f in "${changes[@]}"; do
+    install -m 0644 "$work/app/$f" "$app/$f.new"
+    mv -f "$app/$f.new" "$app/$f"
+  done
+  systemctl daemon-reload
+  systemctl enable --now firewalla-device.socket
+  cd "$app"
+  setpriv --reuid=nobody --regid=firewalla-device --clear-groups "$app/bin/node" --no-addons "$app/standalone/policies.js" probe
+  if systemctl restart firewalla@api && curl -q -fsS --noproxy '*' --retry 5 --retry-connrefused --max-time 5 http://127.0.0.1:8838/dashboard/ >/dev/null; then
+    trap cleanup EXIT
+    echo 'Device controls enabled. Sign back in to the dashboard. Routing unchanged.'
+    exit 0
+  fi
+  die 'Dashboard failed its startup check.'
+fi
 if [[ ${1:-} == --confirm-hardening ]]; then
   [[ $(systemctl show -p ActiveState --value "$guard") == activating ]] || die 'No firewall trial in progress'
   NODE_PATH="$app/firerouter/node_modules" "$app/bin/node" --no-addons "$app/standalone/hardening.js" confirm "$2"
