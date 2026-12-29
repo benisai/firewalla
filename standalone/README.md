@@ -383,7 +383,7 @@ does not stop routing. Subsequent changes reload dnsmasq without a reboot.
 - [x] Check the full feed, subdomain exceptions and live disable with isolated dnsmasq.
 - [ ] Verify attachment after reboot, DNS, DHCP and timer refresh on the Ubuntu router.
 - [x] Phase 6F — per-device overrides and DNS bypass controls.
-- [ ] Phase 6G — dashboard controls and block statistics.
+- [x] Phase 6G — dashboard controls and estimated block statistics.
 
 See the [Phase 6E operating instructions](../CHG-NOTES/phase-6e-adblock.md).
 
@@ -402,3 +402,17 @@ New interactive installations include the DNS services.
 - [ ] Verify live MAC selection, external DNS redirection, quarantine and restart on Ubuntu.
 
 See the [Phase 6F commands and checks](../CHG-NOTES/phase-6f-device-dns.md).
+
+## Phase 6G — Ad Block dashboard
+
+Run `sudo bash install-firewalla-ubuntu.sh --adblock-ui` on a managed router.
+Sign back in and select **Ad Block**. The interactive installer includes these controls.
+
+- [x] Add filter selection, device inheritance, DNS protection and optional port 853 controls.
+- [x] Browse and search Normal, add and remove custom domains, and allow recent matches.
+- [x] Estimate LAN DNS blocks by device and domain with 24-hour and seven-day counts.
+- [x] Test authentication, mobile controls, duplicate capture, reset and failed list activation.
+- [ ] Verify LAN capture, DNS exceptions, statistics and persistence on the mini PC.
+- [ ] Compare the public Firewalla dnsmasq fork with Ubuntu's resolver in isolation.
+
+See the [Phase 6G change note](../CHG-NOTES/phase-6g-adblock-dashboard.md).

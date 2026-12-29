@@ -137,13 +137,40 @@ async function apply(command,dir=root,io={download,attached:()=>resolverPID()>0,
   return {mode,blocked:(next.match(/^server=\/[^/]+\/$/gm)||[]).length,live};
 }
 
+function single(name) {
+  if (typeof name!=='string' || name.length>254 || !/^[a-z0-9_.-]+$/i.test(name)) throw Error('Invalid domain');
+  const [domain] = domains(name);
+  if (!domain) throw Error('Invalid domain');
+  return domain;
+}
+
+// Keep comments and unrelated entries when editing a hand-maintained list.
+async function editList(command,list,name,dir=root,activate=apply) {
+  if (!['add','remove'].includes(command) || !['allow','block'].includes(list)) throw Error('Invalid list operation');
+  const domain = single(name);
+  const file = path.join(dir,list+'.txt');
+  if (fs.statSync(file).size>max) throw Error('Oversized domain list');
+  const before = fs.readFileSync(file,'utf8');
+  const entries = domains(before);
+  if (entries.has(domain)===(command==='add')) return;
+  const after = command==='add' ? before+(before && !before.endsWith('\n')?'\n':'')+domain+'\n' :
+    before.split('\n').filter(line=>line.trim().toLowerCase().replace(/\.$/,'')!==domain).join('\n');
+  domains(after);
+  const save = text=>publish(file,tmp=>fs.promises.writeFile(tmp,text,{mode:0o600}));
+  await save(after);
+  try { await activate('apply',dir); }
+  catch (err) { await save(before); throw err; }
+}
+
 if (require.main===module) {
   const command = process.argv[2];
-  if (!['enable','local','disable','apply','update','status'].includes(command))
+  if (['add','remove'].includes(command)) {
+    editList(command,process.argv[3],process.argv[4]).catch(err=>{console.error(err.message);process.exitCode=1;});
+  } else if (!['enable','local','disable','apply','update','status'].includes(command))
     throw Error('Expected enable, local, disable, apply, update or status');
-  apply(command).then(s=>{
+  else apply(command).then(s=>{
     if (s) console.log('Ad block '+s.mode+', '+s.blocked+' block rules. '+
       (s.live ? 'LAN DNS attached.' : 'Pending router startup. Reboot to attach LAN DNS.'));
   }).catch(err=>{console.error(err.message);process.exitCode=1;});
 }
-module.exports = {domains,compile,apply,resolverPID};
+module.exports = {single,editList,domains,compile,apply,resolverPID};

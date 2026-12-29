@@ -68,6 +68,7 @@ el('wanWeb').onclick = () => {
 };
 
 function refreshPage() {
+  if (page === 'adblock') refreshAds();
   if (page === 'network') wanWeb();
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
@@ -115,6 +116,7 @@ function session(active) {
     el('linkSummary').replaceChildren();
     generation++;
     flowPage = 0;
+    clearAds();
     clearQuality();
     trafficSeq++;
     el('trafficChart').width = 1;
@@ -152,7 +154,7 @@ let changing = false, accessFilter = 'allAccess', devicePage = 0;
 const deviceLimit = 12;
 el('prevDevices').onclick = () => { devicePage--; devices(); };
 el('nextDevices').onclick = () => { devicePage++; devices(); };
-for (const button of document.querySelectorAll('.accessFilters button')) {
+for (const button of document.querySelectorAll('#accessTools .accessFilters button')) {
   button.onclick = () => {
     el('approvalResult').textContent = '';
     devicePage = 0;
@@ -232,7 +234,7 @@ function devices() {
   if (!data.blocks) accessFilter = 'allAccess';
   el('blockedAccess').textContent = 'Internet blocked · '+blockedSet.size;
   el('isolatedAccess').textContent = 'Quarantined · '+isolatedSet.size;
-  for (const button of document.querySelectorAll('.accessFilters button'))
+  for (const button of document.querySelectorAll('#accessTools .accessFilters button'))
     button.setAttribute('aria-pressed',String(button.id === accessFilter));
   const listed = [...data.devices,...(data.offlineDevices || [])];
   const live = new Set(listed.map(d=>d.mac));
@@ -273,6 +275,7 @@ function devices() {
       if (blocked || (!d.saved && !isolated))
         buttons.unshift([blocked ? 'Unblock' : 'Block internet',toggleInternet]);
     }
+    if (!pending) buttons.push(['Ad Block',openAdDevice]);
     if (reviewing) buttons.unshift(['Revoke & quarantine',revokeDevice]);
     if (pending) buttons.unshift(['Approve',approveDevice]);
     for (const [label,fn] of buttons) {
@@ -821,3 +824,170 @@ async function refreshTraffic() {
   }
 }
 el('trafficNic').onchange = el('trafficRange').onchange = refreshTraffic;
+
+let adState, adSection='Overview', adSeq=0, listSeq=0, adOffset=0, adQuery='', adTimer, adSaving=false;
+function clearAds() {
+  adSeq++; listSeq++; clearTimeout(adTimer);
+  adState=null;
+  adSaving=false;
+  el('adContent').hidden=true;
+  el('adContent').inert=false;
+  el('adFind').value=el('adDomain').value=adQuery='';
+  el('adList').value='block';
+  adOffset=0;
+  for (const id of ['adRows','adTop','adRecent','adEntries','adStatus','adRange','adUpdated','adDay','adWeek','adCount']) el(id).replaceChildren();
+  adTab('Overview');
+}
+function adTab(name) {
+  adSection=name;
+  for (const section of ['Overview','Clients','Lists']) {
+    el('ad'+section).setAttribute('aria-pressed',String(section===name));
+    el('ad'+section+'Panel').hidden=section!==name;
+  }
+  if (adState && name==='Lists') adList();
+  if (adState && name==='Clients') adClients();
+}
+for (const tab of ['Overview','Clients','Lists']) el('ad'+tab).onclick=()=>adTab(tab);
+function openAdDevice(d) {
+  el('adFind').value=d.mac;
+  adTab('Clients');
+  location.hash='/adblock';
+}
+function adButton(cell,text,fn) {
+  const b=document.createElement('button');
+  b.textContent=text;
+  b.disabled=adState.busy;
+  b.onclick=fn;
+  cell.append(b);
+}
+function adLabel(cell,value) {
+  const note=document.createElement('small');
+  note.textContent=value;
+  cell.append(note);
+}
+function adNames() {
+  const names=new Map([...data.devices,...(data.offlineDevices || [])].map(d=>[d.mac,d.name]));
+  for (const mac of [...Object.keys(adState.devices),...adState.stats.devices.map(d=>d.mac)])
+    if (!names.has(mac)) names.set(mac,data.savedNames?.[mac] || mac);
+  return names;
+}
+function adClients() {
+  if (!adState) return;
+  const counts=new Map(adState.stats.devices.map(d=>[d.mac,d.n]));
+  el('adRows').replaceChildren();
+  el('adInherit').textContent=adState.mode==='off' ? 'The master filter is off. Overrides are saved.' :
+    'Inherited setting is '+(adState.default?'on':'off')+'. Changing an override keeps internet blocks and quarantine in place.';
+  for (const [mac,name] of adNames()) {
+    if (!(name+' '+mac).toLowerCase().includes(el('adFind').value.toLowerCase().trim())) continue;
+    const tr=row('adRows',[name,counts.get(mac)||0]);
+    if (name!==mac) adLabel(tr.cells[0],mac);
+    const select=document.createElement('select');
+    select.setAttribute('aria-label','Ad blocking for '+name);
+    for (const label of ['Inherit','On','Off']) select.add(new Option(label,label.toLowerCase()));
+    select.value=adState.devices[mac] || 'inherit';
+    select.disabled=adState.busy || !adState.active;
+    select.onchange=()=>refreshAds({action:'device',mac,value:select.value});
+    tr.insertCell().append(select);
+  }
+  if (!el('adRows').children.length) row('adRows',['No matching devices']).cells[0].colSpan=3;
+}
+el('adFind').oninput=adClients;
+async function adRequest(body) {
+  const res=await api('/v1/adblock',body);
+  if (res.status===401) { session(false); throw Error('Sign in again.'); }
+  const result=await res.json();
+  if (!res.ok) throw Error(result.error || 'Unable to change ad blocking.');
+  return result;
+}
+async function adList() {
+  if (!adState) return;
+  const seq=++listSeq, list=el('adList').value;
+  el('adAdd').hidden=list==='normal';
+  el('adPrev').disabled=el('adNext').disabled=true;
+  el('adEntries').replaceChildren();
+  try {
+    const r=await adRequest({action:'list',list,search:adQuery,page:adOffset});
+    if (seq!==listSeq) return;
+    if (!r.entries.length && adOffset) { adOffset--; return adList(); }
+    for (const domain of r.entries) {
+      const cell=row('adEntries',[domain]).insertCell();
+      adButton(cell,list==='normal'?'Allow':'Remove',()=>refreshAds(list==='normal' ?
+        {action:'add',list:'allow',domain}:{action:'remove',list,domain}));
+    }
+    el('adRange').textContent=r.matched.toLocaleString()+' matches · Page '+(adOffset+1);
+    el('adPrev').disabled=!adOffset;
+    el('adNext').disabled=(adOffset+1)*20>=r.matched;
+  } catch (e) { if (seq===listSeq) el('adRange').textContent=e.message; }
+}
+function showAds(s,reloadList=false) {
+  const changed = !adState || adState.busy || adState.updated!==s.updated;
+  adState=s;
+  el('adContent').hidden=false;
+  el('adStatus').textContent=s.lastError || (s.busy?'Updating…':!s.live?'Reboot to attach LAN filtering.':
+    !s.active?'Device DNS policy is inactive.':s.mode==='off'?'Filtering is off.':'Filtering is on.');
+  el('adMode').value={normal:'enable',local:'local',off:'disable'}[s.mode];
+  for (const key of ['Default','Protect','Encrypted']) {
+    el('ad'+key).checked=s[key.toLowerCase()];
+    el('ad'+key).disabled=s.busy || !s.active;
+  }
+  for (const id of ['adMode','adAdd','adReset']) el(id).disabled=s.busy;
+  el('adUpdate').disabled=s.busy || s.mode!=='normal';
+  el('adUpdated').textContent=(s.updated?'Normal downloaded '+new Date(s.updated).toLocaleString():'Normal has not been downloaded.')+
+    (s.mode==='normal'?' · Updates daily.':' · Automatic updates paused.');
+  el('adSource').textContent=s.capturing?'LAN capture active.':'Waiting for LAN DNS capture. Showing saved statistics.';
+  for (const [id,n] of [['adCount',s.blocked],['adDay',s.stats.day],['adWeek',s.stats.week]]) el(id).textContent=n.toLocaleString();
+  const names=adNames();
+  el('adTop').replaceChildren();
+  el('adRecent').replaceChildren();
+  for (const r of s.stats.top) row('adTop',[r.domain,r.n]);
+  for (const r of s.stats.recent) {
+    const tr=row('adRecent',[names.get(r.mac)||r.mac,r.domain]);
+    adLabel(tr.cells[0],new Date(r.ts*1000).toLocaleString());
+    adButton(tr.insertCell(),'Allow',()=>refreshAds({action:'add',list:'allow',domain:r.domain}));
+  }
+  for (const id of ['adRecent','adTop']) if (!el(id).children.length)
+    row(id,['No matches yet']).cells[0].colSpan=id==='adTop'?2:3;
+  if (adSection==='Clients') adClients();
+  if (adSection==='Lists' && (changed || reloadList)) adList();
+}
+async function refreshAds(change) {
+  if (page!=='adblock' || adSaving) return;
+  const seq=++adSeq;
+  clearTimeout(adTimer);
+  try {
+    if (change) {
+      adSaving=true;
+      el('adContent').inert=true;
+      el('adStatus').textContent='Saving…';
+      await adRequest(change);
+      if (seq!==adSeq) return;
+    }
+    const s=await adRequest();
+    if (seq!==adSeq) return;
+    showAds(s,!!change);
+    if (s.busy) adTimer=setTimeout(()=>refreshAds(),1200);
+  } catch (err) {
+    if (seq!==adSeq) return;
+    if (adState) showAds(adState);
+    el('adStatus').textContent=err.message;
+  } finally {
+    if (seq===adSeq) { adSaving=false; el('adContent').inert=false; }
+  }
+}
+el('adMode').onchange=e=>refreshAds({action:e.target.value});
+el('adUpdate').onclick=()=>refreshAds({action:'update'});
+el('adReset').onclick=()=>{if(confirm('Delete all saved ad block statistics?')) refreshAds({action:'reset'});};
+for (const key of ['Default','Protect','Encrypted']) el('ad'+key).onchange=e=>
+  refreshAds({action:key.toLowerCase(),value:e.target.checked?'on':'off'});
+el('adSearch').onclick=()=>{adOffset=0; adQuery=el('adDomain').value.trim(); adList();};
+el('adList').onchange=()=>{el('adDomain').value=''; el('adSearch').click();};
+el('adPrev').onclick=()=>{adOffset--; adList();};
+el('adNext').onclick=()=>{adOffset++; adList();};
+el('adForm').onsubmit=e=>{
+  e.preventDefault();
+  if (el('adList').value==='normal') return el('adSearch').click();
+  const domain=el('adDomain').value.trim();
+  if (!domain) return;
+  adOffset=0; adQuery=domain;
+  refreshAds({action:'add',list:el('adList').value,domain});
+};

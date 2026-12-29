@@ -23,7 +23,18 @@ async function fixture(t) {
   const results = [];
   let blocked = [], quarantined = [];
   let auto = {enabled:false,approved:[],pending:[]};
+  const lists={block:[],allow:[],normal:[]};
+  const ads={mode:'local',active:true,live:true,default:true,protect:true,encrypted:false,
+    blocked:1,capturing:true,devices:{},stats:{day:5,week:7,devices:[{mac,n:5}],
+      top:[{domain:'ads.test',n:5}],recent:[{mac,domain:'ads.test',ts:now/1000}]}};
   const deviceControl = {
+    adblock:({action,list,domain,mac,value})=>{
+      if (action==='status') return ads;
+      if (action==='device') ads.devices[mac]=value;
+      if (action==='add') lists[list].push(domain);
+      if (action==='list') return {entries:lists[list],matched:lists[list].length};
+      return {ok:true};
+    },
     state:()=>({rules:2+blocked.length,blocked,quarantined,auto}),
     automatic:request=>{
       if (request.approve) auto = {...auto,approved:[...auto.approved,request.approve],pending:[]};
@@ -156,6 +167,16 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#menuToggle');
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
+  await visit('Ad Block');
+  await page.waitForSelector('#adDay:text("5")');
+  await page.click('#adRecent button');
+  await page.click('#adLists');
+  await page.selectOption('#adList','allow');
+  await page.waitForSelector('#adEntries td:text("ads.test")');
+  await page.click('#adClients');
+  await page.selectOption('#adRows select','off');
+  await page.waitForFunction(()=>document.querySelector('#adRows select').value==='off' && !document.querySelector('#adContent').inert);
+  assert.equal(await page.locator('#adRows b').count(),0);
   await visit('Speed tests');
   await page.waitForSelector('#lanMetrics:not([hidden])');
   assert.equal(await page.locator('#lanDown').textContent(),'420');
@@ -471,4 +492,15 @@ test('remembered hosts stay outside live discovery, flow matching and automatic 
   assert.equal(stats.offlineDevices[0].saved,true);
   assert.deepEqual(stats.devices,[]);
   assert.equal((await request('/v1/policy/new-devices',{enabled:true,known:[mac]})).status,409);
+});
+
+test('ad block controls require authentication, a supported command and a valid device',async t=>{
+  const {login,request}=await fixture(t);
+  const path='/v1/adblock';
+  assert.equal((await request(path)).status,401);
+  assert.equal((await request(path,{action:'disable'})).status,401);
+  await login();
+  assert.equal((await request(path,{action:'up'})).status,400);
+  assert.equal((await request(path,{action:'device',mac:'bad',value:'on'})).status,400);
+  assert.equal((await (await request(path)).json()).stats.day,5);
 });

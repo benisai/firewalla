@@ -18,6 +18,14 @@
 const fs = require('node:fs/promises');
 const RELOAD_INTERVAL = 3600 * 24 * 1000;
 
+// Shared with AdblockStats.recordHit. Ignore unrelated blocks and pre-reset events.
+function hitCount(record,resetTs=0) {
+  if (!record || record.ac !== 'block' || record.reason !== 'adblock') return 0;
+  const ts = Number(record._ts || record.ts || 0);
+  if (!Number.isFinite(ts) || ts <= resetTs) return 0;
+  return Math.floor(Number(record.ct) || 1);
+}
+
 function systemEnabled(policy) {
   return policy === true;
 }
@@ -68,4 +76,4 @@ async function publish(file, write) {
   }
 }
 
-module.exports = {deviceState,deviceAction,systemEnabled,selectLists,enabledLists,publish,RELOAD_INTERVAL};
+module.exports = {hitCount,deviceState,deviceAction,systemEnabled,selectLists,enabledLists,publish,RELOAD_INTERVAL};

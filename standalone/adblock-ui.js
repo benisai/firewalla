@@ -1,0 +1,117 @@
+'use strict';
+
+// Only the authenticated API's group can connect. Repeat all validation here.
+const fs = require('node:fs');
+const net = require('node:net');
+const {execFile} = require('node:child_process');
+const {domains,single,resolverPID} = require('./adblock');
+const {defaults,check,edit} = require('./dns-policy');
+const stats = require('./adblock-stats');
+const {deviceAction} = require('../sensor/adblockCore');
+const root='/etc/firewalla/adblock/';
+const owner='/run/firewalla-dns-policy/owner.json';
+const devices=root+'devices.json';
+const now=()=>Date.now()/1000;
+const read=file=>fs.readFileSync(file,'utf8');
+
+function command(m) {
+  if (!m || typeof m.action!=='string') throw Error('Invalid command');
+  const {action,value,mac,list,domain} = m;
+  if (['enable','local','update','disable','apply','reset'].includes(action)) return [action];
+  if (['default','protect','encrypted','device'].includes(action)) {
+    const args = action==='device' ? [action,mac,value] : [action,value];
+    edit(defaults,args);
+    return args;
+  }
+  if (['add','remove'].includes(action) && ['block','allow'].includes(list))
+    return [action,list,single(domain)];
+  throw Error('Invalid ad block action');
+}
+
+function settings() {
+  const policy=fs.existsSync(devices) ? check(JSON.parse(read(devices))) : defaults;
+  return {policy,active:fs.existsSync(owner),live:!!resolverPID()};
+}
+
+function listPage(list,search='',page=0) {
+  if (!['allow','block','normal'].includes(list) || typeof search!=='string' || search.length>254 ||
+      !Number.isInteger(page) || page<0 || page>25000) throw Error('Invalid query');
+  const file=root+list+'.txt';
+  const query=search.toLowerCase().trim();
+  const meta=fs.statSync(file,{throwIfNoEntry:false});
+  if (meta?.size>24*1024*1024) throw Error('List too large');
+  const values=meta ? [...domains(read(file),list==='normal')] : [];
+  const filtered=query ? values.filter(name=>name.includes(query)) : values;
+  return {list,page,total:values.length,matched:filtered.length,entries:filtered.slice(page*20,page*20+20)};
+}
+
+function start() {
+  const db = stats.open(process.env.STATE_DIRECTORY+'/hits.sqlite');
+  let rules,modified,capturing=false,busy=false,lastError='';
+  function current() {
+    const stamp=fs.statSync(root+'servers').mtimeMs;
+    if (modified!==stamp) {
+      rules=stats.index(read(root+'servers'));
+      modified=stamp;
+    }
+    return rules;
+  }
+  function collect() {
+    capturing=false;
+    try {
+      db.prune(now());
+      const {active,live,policy}=settings();
+      if (!active || !live) return;
+      const plan=JSON.parse(read(owner));
+      const since=Math.max(fs.statSync(owner).mtimeMs,fs.statSync(devices,{throwIfNoEntry:false})?.mtimeMs||0);
+      // The snapshot belongs to the unprivileged capture process.
+      const fd=fs.openSync('/run/firewalla-zeek/flows.json',fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+      try {
+        const st=fs.fstatSync(fd);
+        if (!st.isFile() || st.size>16*1024*1024) return;
+        const batch=JSON.parse(fs.readFileSync(fd,'utf8'));
+        capturing=db.collect(batch,plan,policy,current(),Math.max(since,modified)/1000,now());
+      } finally { fs.closeSync(fd); }
+    } catch (err) { if (err.code!=='ENOENT') console.error('DNS statistics:',err.message); }
+  }
+  function handle(m) {
+    if (m?.action==='status') {
+      const {policy,active,live}=settings();
+      const {mode,blocked}=current();
+      return {active,live,mode,blocked,capturing,busy,lastError,updated:fs.statSync(root+'normal.txt',{throwIfNoEntry:false})?.mtimeMs,
+        ...policy,devices:Object.fromEntries(Object.entries(policy.devices).map(([k,v])=>[k,deviceAction(v)])),
+        stats:db.summary(now())};
+    }
+    if (m?.action==='list') return listPage(m.list,m.search,m.page);
+    const args=command(m);
+    if (busy) return {error:'An update is already running.'};
+    if (args[0]==='reset') { db.clear(now()); return {ok:true}; }
+    busy=true;
+    lastError='';
+    execFile('/opt/firewalla/standalone/adblock.sh',args,{timeout:120000},err=>{
+      busy=false;
+      if (err) {
+        lastError='Change failed. Check the ad block service journal.';
+        console.error('Ad block command failed:',args[0],err.message);
+      }
+    });
+    return {busy:true};
+  }
+  const server=net.createServer({allowHalfOpen:true},socket=>{
+    let input='';
+    socket.setTimeout(5000,()=>socket.destroy());
+    socket.on('error',()=>socket.destroy());
+    socket.on('data',buf=>{input+=buf; if(input.length>2048) socket.destroy();});
+    socket.on('end',()=>{
+      if (socket.destroyed || input.length>2048) return;
+      try { socket.end(JSON.stringify(handle(JSON.parse(input)))); }
+      catch { socket.end(JSON.stringify({error:'Invalid request or unavailable DNS settings.'})); }
+    });
+  });
+  server.maxConnections=8;
+  server.listen({fd:3});
+  collect();
+  setInterval(collect,15000);
+}
+module.exports={command};
+if (require.main===module) start();

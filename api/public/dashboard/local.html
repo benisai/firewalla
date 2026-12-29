@@ -20,6 +20,7 @@
     <a href="#/devices" aria-label="Devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16H3V4h14v4M8 16v4m-4 0h8 M15 10h6v11h-6z"/></svg>Devices<span id="pendingCount" hidden></span></a>
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
     <a href="#/flows" aria-label="Flows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m4 4-4 4 M21 17H4l4 4m-4-4 4-4"/></svg>Flows</a>
+    <a href="#/adblock" aria-label="Ad Block"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M6 18 18 6"/></svg>Ad Block</a>
     <a href="#/rules" aria-label="Rules"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M8 12l3 3 5-6"/></svg>Rules</a>
     <div class="navLabel">Monitoring</div>
     <a href="#/quality" aria-label="Internet quality"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Internet quality</a>
@@ -135,6 +136,61 @@
         <thead><tr><th>Name</th><th>IP address</th><th>MAC address</th><th>Activity</th><th>Last seen</th><th>Actions</th></tr></thead>
         <tbody id="devices"></tbody>
       </table></div>
+    </section>
+    <section data-pages="adblock" id="adPanel">
+      <div class="accessFilters" role="group" aria-label="Ad block sections">
+        <button id="adOverview" aria-pressed="true">Overview</button>
+        <button id="adClients" aria-pressed="false">Devices</button>
+        <button id="adLists" aria-pressed="false">Blocklists</button>
+      </div>
+      <p id="adStatus" role="status"></p>
+      <div id="adContent" hidden>
+        <div id="adOverviewPanel">
+          <div class="panel">
+            <div class="bar"><h2>DNS filtering</h2>
+              <select id="adMode" aria-label="Ad block mode">
+                <option value="disable">Off</option><option value="local">Local lists only</option>
+                <option value="enable">HaGeZi Normal + local lists</option>
+              </select>
+            </div>
+            <div id="adMetrics">
+              <div><span class="eyebrow">Block rules</span><strong id="adCount"></strong></div>
+              <div><span class="eyebrow">Est. blocks · 24h</span><strong id="adDay"></strong></div>
+              <div><span class="eyebrow">Est. blocks · 7d</span><strong id="adWeek"></strong></div>
+            </div>
+            <p id="adSource"></p>
+            <p>Estimates use Zeek NXDOMAIN replies matching a filtered device and an active rule. Up to 100,000 events are retained for seven days.</p>
+            <details><summary>DNS settings</summary>
+              <label><input type="checkbox" id="adDefault"> Filter devices that inherit the default</label>
+              <label><input type="checkbox" id="adProtect"> Redirect routed DNS on port 53</label>
+              <label><input type="checkbox" id="adEncrypted"> Block forwarded TCP and UDP port 853</label>
+              <p>Port 853 blocking includes exempt devices and may interrupt Private DNS. DNS over HTTPS on 443 is unaffected.</p>
+              <button id="adReset">Clear statistics</button>
+            </details>
+          </div>
+          <div class="adGrid">
+            <div class="panel"><h2>Top domains · 24h</h2><div class="adScroll"><table class="table"><thead><tr><th>Domain</th><th>Hits</th></tr></thead><tbody id="adTop"></tbody></table></div></div>
+            <div class="panel"><h2>Recent matches</h2><div class="adScroll"><table class="table"><thead><tr><th>Device / time</th><th>Domain</th><th>Action</th></tr></thead><tbody id="adRecent"></tbody></table></div></div>
+          </div>
+        </div>
+        <div class="panel" id="adClientsPanel" hidden>
+          <div class="bar"><h2>Device overrides</h2><input id="adFind" type="search" placeholder="Search name or MAC" aria-label="Search ad block devices"></div>
+          <p id="adInherit"></p>
+          <div class="adScroll"><table class="table"><thead><tr><th>Device</th><th>Hits · 24h</th><th>Ad blocking</th></tr></thead><tbody id="adRows"></tbody></table></div>
+        </div>
+        <div class="panel" id="adListsPanel" hidden>
+          <div class="bar"><h2>Domain lists</h2><button id="adUpdate">Update Normal</button></div>
+          <p id="adUpdated"></p>
+          <p>Enter a plain domain. Rules include subdomains. Allow entries take priority. Local edits are saved even when filtering is off.</p>
+          <form id="adForm" class="bar">
+            <select id="adList" aria-label="Domain list"><option value="block">Block</option><option value="allow">Allow</option><option value="normal">HaGeZi Normal</option></select>
+            <input id="adDomain" placeholder="example.com" aria-label="Domain or search" maxlength="253">
+            <button id="adSearch" type="button">Search</button><button class="primary" id="adAdd">Add domain</button>
+          </form>
+          <div class="adScroll"><table class="table"><tbody id="adEntries"></tbody></table></div>
+          <div class="bar"><span id="adRange"></span><button id="adPrev">Previous</button><button id="adNext">Next</button></div>
+        </div>
+      </div>
     </section>
     <section class="panel" data-pages="flows" id="flowPanel">
       <div class="bar"><h2>Recent flows · 24 hours</h2><select id="flowTarget" aria-label="View flows for"></select></div>

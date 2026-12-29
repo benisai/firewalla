@@ -148,3 +148,24 @@ when multiple sites use one IP. Direct TLS and HTTP names take precedence.
 Details expire after 24 hours or when the shared 500,000-row cap is reached.
 Hourly totals cover the current hour and 23 prior hours. Daily totals cover today
 and six prior UTC days. Missing intervals can also mean capture was offline.
+
+## Ad Block
+
+**Overview** selects Off, Local lists only, or HaGeZi Normal plus local lists.
+Normal downloads a public feed daily. Expand DNS settings to change the network
+default, redirect conventional DNS, or block port 853. Encrypted DNS on port 443
+and traffic inside VPNs can bypass these rules.
+
+**Devices** shows inherited settings and per-MAC overrides. Use the Ad Block
+button on a device to jump to its row. Off at the network master switch clears
+filtering for everyone. To filter just selected devices, keep a list active,
+clear the inherited default and turn those devices on.
+
+**Blocklists** searches cached Normal and your two local lists. Enter plain
+domains without URLs or wildcards. Allow entries cover all subdomains and
+override blocking. Recent matches also have an Allow button.
+
+Statistics are estimates. A hit needs a LAN DNS NXDOMAIN reply, a matching
+filter rule and a filtered MAC. A naturally missing domain may match a rule.
+Unobserved traffic, cached answers and capture gaps can reduce counts.
+Clear statistics deletes saved matches and leaves settings unchanged.

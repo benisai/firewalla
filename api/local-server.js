@@ -26,6 +26,7 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
   set: (mac,blocked) => sendDevice({mac,blocked}),
   automatic: sendDevice,
+  adblock: message=>sendDevice(message,'/run/firewalla-adblock-ui.sock'),
   wanState: () => {
     try {
       const {address} = JSON.parse(readFileSync('/run/firewalla-network/wan-web.json.active','utf8'));
@@ -100,6 +101,19 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     res.set('Set-Cookie','firewalla_session=; Max-Age=0; ' + ttl).sendStatus(204);
   });
   app.post('/v1/session/keepalive', (req,res) => res.sendStatus(204));
+  async function ads(req,res) {
+    const message = req.method==='GET' ? {action:'status'} : req.body;
+    if (!message || !['status','list','add','remove','default','protect','encrypted','device',
+      'enable','disable','local','update','apply','reset'].includes(message.action) ||
+      JSON.stringify(message).length>1024 || (message.action==='device' && !validMac(message.mac)))
+      return res.sendStatus(400);
+    try {
+      const result = await deviceControl.adblock(message);
+      res.status(result.error ? 400 : result.busy && req.method==='POST' ? 202 : 200).json(result);
+    } catch { res.status(503).json({error:'Ad block controls unavailable. Check the local ad block service.'}); }
+  }
+  app.get('/v1/adblock',ads);
+  app.post('/v1/adblock',ads);
   app.get('/v1/wan-web',(req,res)=>{
     try { res.json(deviceControl.wanState()); }
     catch { res.sendStatus(503); }

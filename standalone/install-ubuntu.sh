@@ -5,7 +5,7 @@ self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
-adModules=(standalone/{dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/adblockCore.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
+adModules=(standalone/{adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/adblockCore.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
 flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{flows,history}.js)
 hostModules=(net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
@@ -110,6 +110,10 @@ case ${1:-} in
     install -m 755 "$work/installer" "$out"
     echo "$out"
     exit 0 ;;
+  --adblock-ui)
+    [[ $# == 1 ]] || die 'Usage: --adblock-ui'
+    bash "$self" --dns-policy
+    exec bash "$self" --device-controls ;;
   --dns-policy) [[ $# == 1 ]] || die 'Usage: --dns-policy' ;;
   --adblock)
     [[ $# == 1 || ( $# == 2 && $2 == local ) ]] || die 'Usage: --adblock [local]' ;;
@@ -129,7 +133,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -394,8 +398,24 @@ if [[ ${1:-} == --device-controls ]]; then
     fi
   done
   export NODE_PATH="$app/firerouter/node_modules"
+  ads=0
+  capture=0
+  adUnits=(firewalla-adblock-ui.socket firewalla-adblock-ui.service)
+  if [[ -f $app/standalone/adblock-ui.js ]]; then
+    ads=1
+    for f in "${adUnits[@]}"; do
+      if [[ -e $units/$f || -L $units/$f ]]; then
+        [[ ! -L $units/$f ]] && cmp -s "$work/app/standalone/$f" "$units/$f" || die "Unexpected unit $f"
+        touch "$work/existing-$f"
+      fi
+    done
+  fi
   changes=(net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
            api/public/dashboard/local.html api/public/dashboard/css/local.css)
+  if (( ads )) && ! cmp -s "$app/standalone/zeek/flows.js" "$work/app/standalone/zeek/flows.js"; then
+    changes+=(standalone/zeek/flows.js)
+    if systemctl is-active --quiet firewalla-zeek; then capture=1; fi
+  fi
   for f in "${changes[@]}"; do
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
     if [[ ( $f == standalone/quarantine.js || $f == standalone/runtime.js || $f == standalone/hosts.js || $f == net2/hostIdentity.js ) && ! -e $app/$f && ! -L $app/$f ]]; then continue; fi
@@ -423,12 +443,18 @@ if [[ ${1:-} == --device-controls ]]; then
       systemctl disable --now firewalla-device.socket
       rm -f "$units/$drop" "$units/firewalla-device.socket" "$units/firewalla-device@.service"
     fi
+    if (( ads )); then
+      for f in "${adUnits[@]}"; do
+        if [[ ! -f $work/existing-$f ]]; then systemctl disable --now "$f"; rm -f "$units/$f"; fi
+      done
+    fi
     if [[ ! -f $work/qexisting ]]; then rm -f "$units/$qdrop"; fi
     for f in "${changes[@]}"; do
       if [[ -f $work/old/$f ]]; then install -m 0644 "$work/old/$f" "$app/$f"
       else rm -f "$app/$f"; fi
     done
     systemctl daemon-reload
+    if (( capture )); then systemctl restart firewalla-zeek; fi
     systemctl restart firewalla@api
     cleanup
     die 'Device control installation failed. Check the service journal.'
@@ -443,8 +469,30 @@ if [[ ${1:-} == --device-controls ]]; then
     install -m 0644 "$work/app/$f" "$app/$f.new"
     mv -f "$app/$f.new" "$app/$f"
   done
+  if (( ads )); then
+    for f in "${adUnits[@]}"; do install -m 0644 "$work/app/standalone/$f" "$units/"; done
+  fi
   systemctl daemon-reload
   systemctl enable --now firewalla-device.socket
+  if (( ads )); then
+    if (( capture )); then
+      systemctl restart firewalla-zeek
+      for _ in {1..75}; do
+        if grep -qs '"state":"running"' /run/firewalla-zeek/status.json && ! grep -qs flowError /run/firewalla-zeek/status.json; then
+          touch "$work/zeek-ready"; break
+        fi
+        sleep 2
+      done
+      [[ -f $work/zeek-ready ]] || die 'Zeek heartbeat failed'
+    fi
+    systemctl enable --now firewalla-adblock-ui.socket
+    systemctl enable firewalla-adblock-ui.service
+    systemctl restart firewalla-adblock-ui.service
+    setpriv --reuid=nobody --regid=firewalla-device --clear-groups "$app/bin/node" --no-addons -e '
+      require(process.argv[1]).sendDevice({action:"status"},"/run/firewalla-adblock-ui.sock")
+        .then(s=>{if (!s.stats) process.exitCode=1;})' "$app/standalone/policies.js"
+    echo 'Ad Block dashboard ready.'
+  fi
   cd "$app"
   setpriv --reuid=nobody --regid=firewalla-device --clear-groups "$app/bin/node" --no-addons "$app/standalone/policies.js" probe
   if systemctl restart firewalla@api && curl -q -fs --noproxy '*' --retry 5 --retry-connrefused --max-time 5 http://127.0.0.1:8838/dashboard/ >/dev/null; then

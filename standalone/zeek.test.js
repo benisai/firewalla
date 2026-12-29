@@ -243,3 +243,13 @@ test('legacy SQLite archive is backfilled exactly once',t=>{
     db.close();
   }
 });
+
+test('only DNS NXDOMAIN replies become bounded ad block candidates',t=>{
+  const {add,conn,source,advance}=setupFlows(t);
+  const query={...conn,'id.resp_p':53,trans_id:17,query:'Ads.test.',ts:conn.ts+115};
+  for (const rcode of [0,2,3,3,5]) add('dns',{...query,rcode});
+  const batch=source.poll();
+  assert.deepEqual(batch.negatives.map(e=>e.domain),['ads.test']);
+  advance(61000);
+  assert.equal(source.poll().negatives.length,0);
+});

@@ -156,3 +156,22 @@ header .brand{gap:10px}
 
 #flowTotals summary{cursor:pointer;font-weight:600;margin:12px 0}
 #flowTotals .table-responsive{max-height:30vh;overflow:auto}
+#adPanel{margin-top:18px}
+#adPanel label{display:block;margin:12px 0;font-weight:500}
+#adPanel input[type=checkbox]{width:auto;accent-color:#086455}
+#adPanel summary{font-size:16px;cursor:pointer;color:#086455}
+#adPanel p{color:#546c79;margin:12px 0}
+#adPanel select,#adPanel input{max-width:100%}
+#adMetrics,.adGrid{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:18px}
+#adMetrics div{background:#f2f7f8;padding:14px;border-radius:10px}
+#adMetrics strong{display:block;font-size:26px;color:#086455}
+.adGrid{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+.adGrid .panel{margin:0}
+.adScroll{overflow:auto;max-height:45vh;margin:12px 0}
+#adPanel td{vertical-align:middle;white-space:normal;overflow-wrap:anywhere}
+#adPanel small{display:block;color:#546c79}
+#adPanel button{white-space:nowrap}
+#adPanel button[aria-pressed=true]{background:#086455;color:white}
+#adEntries td:last-child{text-align:right}
+@media(max-width:850px){.adGrid{grid-template-columns:100%}}
+@media(max-width:540px){#adMetrics{gap:5px}#adMetrics div{padding:8px}#adMetrics strong{font-size:20px}#adPanel .panel{padding:14px}#adMetrics span{font-size:10px}}

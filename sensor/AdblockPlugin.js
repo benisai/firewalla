@@ -151,15 +151,10 @@ class AdblockStats {
   }
 
   recordHit(record) {
-    if (!record || record.ac !== 'block' || record.reason !== 'adblock')
-      return;
-
-    const recordTs = Number(record._ts || record.ts || 0);
-    if (recordTs <= this.resetTs)
-      return;
-
+    const hits = adblock.hitCount(record,this.resetTs);
+    if (!hits) return;
     timeSeries.recordHit('feature:adblock:block', record._ts, record.ct, undefined, ADBLOCK_GRANULARITIES);
-    this.pendingHits += Math.floor(Number(record.ct) || 1);
+    this.pendingHits += hits;
     if (!this.lastHitTs || record._ts >= this.lastHitTs) {
       const flow = _.cloneDeep(record);
       if (record.dir === 'L')

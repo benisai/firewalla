@@ -62,6 +62,7 @@ function tail(file, accept) {
 }
 
 function reader(dir, iface, since = Date.now()/1000, now = Date.now) {
+  const negatives = new Map();
   const names = new Map(), connections = new Map(), answers = new Map();
   // Scope DNS hints to one client. A shared CDN address is not evidence of
   // another device's destination. Prefer explicit TLS or HTTP evidence.
@@ -89,7 +90,16 @@ function reader(dir, iface, since = Date.now()/1000, now = Date.now) {
     if (type !== 'conn' && type !== 'conn_long') {
       const host = type === 'dns' ? r.query : type === 'ssl' ? r.server_name : r.host;
       if (typeof host === 'string' && /^[a-z0-9_.-]{1,253}$/i.test(host)) {
-        if (type === 'dns') cacheAnswers(r,host.toLowerCase());
+        if (type === 'dns') {
+          cacheAnswers(r,host.toLowerCase());
+          const client = mac(r.orig_l2_addr);
+          if (client && r.rcode===3 && r['id.resp_p']===53 && isIP(r['id.orig_h'])===4 &&
+              isIP(r['id.resp_h'])===4 && validCount(r.trans_id)) {
+            const id = [r.uid,r.ts,r.trans_id].join(':');
+            remember(negatives,id,{id,ts:r.ts,mac:client,src:r['id.orig_h'],dst:r['id.resp_h'],
+              domain:host.toLowerCase().replace(/\.$/,'')});
+          }
+        }
         if (type === 'ssl' || names.get(r.uid)?.source !== 'ssl')
           remember(names,r.uid,{host,source:type});
       }
@@ -141,7 +151,8 @@ function reader(dir, iface, since = Date.now()/1000, now = Date.now) {
         }
       }
       rows.sort((a,b)=>(b.ts+b.du)-(a.ts+a.du));
-      return {interface:iface,checkedAt,rows};
+      for (const [key,event] of negatives) if (event.ts<checkedAt/1000-60) negatives.delete(key);
+      return {interface:iface,checkedAt,rows,negatives:[...negatives.values()]};
     }
   };
 }

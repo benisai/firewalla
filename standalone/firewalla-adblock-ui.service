@@ -1,0 +1,22 @@
+[Unit]
+Description=Firewalla ad block controls and local DNS statistics
+Requires=firewalla-adblock-ui.socket
+After=firewalla-adblock-ui.socket firewalla-network.service firewalla-dns-policy.service
+
+[Service]
+ExecStart=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/adblock-ui.js
+SupplementaryGroups=firewalla-flows
+StateDirectory=firewalla-adblock
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/firewalla/adblock -/run/firewalla-dns.lock -/run/xtables.lock
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_KILL
+MemoryMax=640M
+
+[Install]
+WantedBy=multi-user.target
