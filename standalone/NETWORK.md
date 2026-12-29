@@ -4,7 +4,7 @@ Use a dedicated Ubuntu mini PC or lab VM with local console access and two Ether
 adapters. Start with `bash install-firewalla-ubuntu.sh --preflight`. The default
 route and SSH interface can be the same port. Verify cabling before choosing
 roles. Keep the spare port disconnected until it is linked to an isolated client. Keep the WAN behind an existing firewall. This service changes host
-networking and IPv4 forwarding. It does not protect host services or manage IPv6.
+networking and IPv4 forwarding. Use the optional Phase 5A trial below for host filtering and IPv6 protection.
 Do not attach LAN to a network that already has a DHCP server.
 
 The default observation services stay unprivileged. Only firewalla-network.service
@@ -67,3 +67,46 @@ ExecStopPost. Use `sudo systemctl stop firewalla-network.service` for manual rol
 Verify addresses, routes, forwarding and the journal from the console. If
 cleanup fails, inspect /run/firewalla-network/undo.json before retrying. Reboot
 clears the runtime overlay. Do not enable the unit at boot while testing.
+
+## Phase 5A
+
+Start with a confirmed, running two-port router. Keep the upstream firewall and
+console available. Reserve your SSH client's IPv4 address upstream. New SSH
+connections will be limited to that source and port on the WAN. A shared NAT
+address may represent multiple clients. SSH authentication remains necessary.
+The dashboard stays on loopback. Other new inbound host services, including
+IPv6 SSH, are blocked except for the network services described in the change note.
+
+From the existing IPv4 WAN SSH session, run the new installer in your home directory.
+
+```sh
+sudo bash install-firewalla-ubuntu.sh --harden "$SSH_CONNECTION"
+sudo systemctl status firewalla-hardening --no-pager
+```
+
+The installer checks both rule sets and rollback in a temporary network namespace.
+Wait for the live trial to reach the pending state with
+`sudo test -s /run/firewalla-hardening/pending && echo ready`.
+Keep this session open. Within 180 seconds open a **new** connection from the
+same computer using `ssh -S none pi@10.0.5.252` (substitute your WAN address).
+Verify Wi-Fi DNS and internet access. In the new session run
+
+```sh
+sudo bash install-firewalla-ubuntu.sh --confirm-hardening "$SSH_CONNECTION"
+sudo systemctl is-active firewalla-hardening firewalla-network
+sudo iptables -nvL FIREWALLA_IN
+sudo ip6tables -nvL FIREWALLA6_IN
+sudo ip6tables -nvL FIREWALLA6_FWD
+```
+
+During a trial, stop firewalla-hardening or let it expire to undo only its rules.
+Check `sudo journalctl -u firewalla-hardening -n 30` for failures. Confirmation
+enables the firewall at boot. It also makes routing require a successful firewall
+start, leaving the router's own boot setting unchanged. Check it with
+`systemctl is-enabled firewalla-network`.
+
+After confirmation, use the console to change management addresses or the
+network profile. Run `sudo systemctl disable firewalla-hardening` **before**
+`sudo systemctl stop firewalla-hardening` to remove the router dependency
+first. This removes host filtering. Keep upstream protection in place and repeat
+the trial promptly. A changed network profile or ruleset requires a new trial.

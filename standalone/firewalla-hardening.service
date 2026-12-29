@@ -1,0 +1,23 @@
+[Unit]
+Description=Firewalla host firewall and IPv6 guard
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target firewalla-network.service shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
+RuntimeDirectory=firewalla-hardening
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=270
+TimeoutStopSec=90
+ExecStart=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/hardening.js up
+ExecStopPost=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/hardening.js down
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=firewalla-network.service

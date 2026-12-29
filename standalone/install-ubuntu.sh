@@ -26,7 +26,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
+  for f in standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -60,11 +60,13 @@ case ${1:-} in
     install -m 755 "$work/installer" "$out"
     echo "$out"
     exit 0 ;;
+  --harden|--confirm-hardening)
+    [[ $# == 2 && -n $2 ]] || die 'Pass "$SSH_CONNECTION" from a WAN IPv4 SSH session' ;;
   --zeek)
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--preflight|--check|--bundle|--zeek auto|INTERFACE]' ;;
+  *) die 'Usage: install-ubuntu.sh [--preflight|--check|--bundle|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -85,6 +87,57 @@ speedConf=firewalla@speed.service.d/speed.conf
 files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service firewalla-network.service firewalla@api.service.d/credentials.conf)
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
+guard=firewalla-hardening.service
+if [[ ${1:-} == --confirm-hardening ]]; then
+  [[ $(systemctl show -p ActiveState --value "$guard") == activating ]] || die 'No firewall trial in progress'
+  NODE_PATH="$app/firerouter/node_modules" "$app/bin/node" --no-addons "$app/standalone/hardening.js" confirm "$2"
+  systemctl start "$guard"
+  systemctl enable "$guard"
+  echo 'Firewall confirmed and enabled. Router boot setting unchanged.'
+  exit 0
+fi
+case $(systemctl show -p ActiveState --value "$guard") in
+  inactive|failed) ;;
+  *) die 'Firewall is busy or active. Leaving networking untouched.' ;;
+esac
+if systemctl is-enabled --quiet "$guard" 2>/dev/null; then
+  die 'Firewall is enabled. Leaving networking untouched.'
+fi
+if [[ ${1:-} == --harden ]]; then
+  [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed installation required'
+  [[ $(systemctl show -p ActiveState --value firewalla-network.service) == active ]] || die 'Start and confirm routing first'
+  for tool in iptables iptables-restore ip6tables ip6tables-restore; do
+    [[ -x /usr/sbin/$tool ]] || die "Missing $tool from Ubuntu iptables package"
+  done
+  work=$(mktemp -d /run/firewalla.XXXXXXXX)
+  sources "$work/app"
+  for f in net2/Iptables.js firerouter/core/ubuntu.js scripts/NODE_MODULES_REVISION.gold; do
+    cmp -s "$app/$f" "$work/app/$f" || die "Incompatible router file $f"
+  done
+  for file in "$app/standalone/hardening.js" "$units/$guard"; do
+    if [[ -e $file || -L $file ]]; then
+      [[ ! -L $file ]] && cmp -s "$work/app/standalone/${file##*/}" "$file" || die "Unexpected existing $file"
+    fi
+  done
+  install -m 0644 "$work/app/standalone/hardening.js" "$app/standalone/"
+  install -m 0644 "$work/app/standalone/$guard" "$units/"
+  NODE_PATH="$app/firerouter/node_modules" "$app/bin/node" --no-addons "$app/standalone/hardening.js" prepare "$2"
+  NODE_PATH="$app/firerouter/node_modules" unshare --net "$app/bin/node" --no-addons "$app/standalone/hardening.js" selftest
+  systemctl daemon-reload
+  systemctl start --no-block "$guard"
+  for ((i=0; i<90; i++)); do
+    [[ $(systemctl show -p ActiveState --value "$guard") != failed ]] || die 'Firewall failed. Check journalctl -u firewalla-hardening'
+    [[ -s /run/firewalla-hardening/pending ]] && break
+    sleep 1
+  done
+  if [[ ! -s /run/firewalla-hardening/pending ]]; then
+    systemctl stop "$guard"
+    die 'Firewall did not become ready'
+  fi
+  echo 'Firewall trial ready. Keep this session open.'
+  echo 'Within 180 seconds, use a second SSH connection and run sudo bash install-firewalla-ubuntu.sh --confirm-hardening "$SSH_CONNECTION"'
+  exit 0
+fi
 if systemctl is-active --quiet firewalla-network.service || systemctl is-enabled --quiet firewalla-network.service 2>/dev/null; then
   die 'An existing router service is active or enabled. Leaving networking untouched.'
 fi
@@ -143,7 +196,7 @@ chmod 755 "$new" "$new/.standalone" "$bundle"
 (
   cd "$new"
   export NODE_PATH="$bundle/node_modules" FIREWALLA_STANDALONE=1
-  bin/node --no-addons -e 'require("./standalone/main"); require("./api/app-local"); require("./firerouter/core/standalone")'
+  bin/node --no-addons -e 'require("./standalone/hardening"); require("./standalone/main"); require("./api/app-local"); require("./firerouter/core/standalone")'
   bin/node --no-addons firerouter/core/ubuntu.js firerouter/network/ubuntu.example.json >/dev/null
   bin/node --no-addons standalone/policies.js preview standalone/policies.example.json >/dev/null
 )

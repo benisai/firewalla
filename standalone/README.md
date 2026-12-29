@@ -163,7 +163,18 @@ See the [Ubuntu tests change note](../CHG-NOTES/2026-12-28-ubuntu-network-tests.
 - [x] Store 24 hours of interface throughput and display 5-minute, hourly and daily graphs.
 - [x] Isolate monitoring settings and results by interface. Skip probes when the source route cannot be verified.
 - [x] Add read-only installer preflight and local service checks.
-- [ ] Identify the physical WAN and LAN, management path and existing DHCP server before a routing trial.
+- [x] Identify enp4s0 as upstream and SSH, enp5s0 as LAN, and confirm AP bridge mode with DHCP off.
+- [x] Verify two DHCP leases, NAT counters, both devices and flows, and a Pixel Wi-Fi speed test with mobile data off.
 - [ ] Confirm actual traffic rates, source binding and recovery on the mini PC.
 
 See the [Phase 4G change note](../CHG-NOTES/2026-12-28-phase-4G-interfaces.md).
+
+## Phase 5A · Host firewall and IPv6 protection
+
+- [x] Reuse FireRouter input rules and FireMain's Rule builder. Keep existing IPv4 forwarding, policies and NAT.
+- [x] Restrict new SSH to the upstream administrator IPv4 and port. Scope DNS and DHCP by interface.
+- [x] Drop IPv6 forwarding and unsolicited host traffic while retaining WAN IPv6 control traffic.
+- [x] Add an isolated kernel check, 180-second trial, second SSH confirmation and boot dependency.
+- [ ] Verify rollback, SSH reconnect, DHCP renewal, DNS, IPv6 drops and reboot on the Ubuntu mini PC.
+
+See [trial instructions](NETWORK.md#phase-5a) and [change note](../CHG-NOTES/2026-12-29-phase-5A-firewall.md).
