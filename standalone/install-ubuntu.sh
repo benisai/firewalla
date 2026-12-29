@@ -26,7 +26,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
+  for f in standalone/lan-web.js standalone/firewalla-lan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -44,6 +44,7 @@ launch_trial() {
   local helper=$app/standalone/safeguard.sh
   "$app/bin/node" --no-addons "$app/firerouter/core/ubuntu.js" "$work/network.json" >/dev/null
   install -d -m 0700 "$stage"
+  python3 -IB -c 'import json,sys; print(next(iter(json.load(open(sys.argv[1]))["dhcp"].values()))["gateway"])' "$work/network.json" > "$stage/gateway"
   install -m 0600 "$work/network.json" "$work/admin.json" "$stage/"
   install -m 0600 "$work/installer" "$stage/installer"
   install -m 0644 "$app/standalone/"firewalla-{recover,hardening}.service "$units/"
@@ -59,6 +60,7 @@ launch_trial() {
   systemd-run --unit=firewalla-trial --collect --service-type=exec /bin/bash "$helper" trial
   while [[ ! -e $stage/kept ]]; do
     if [[ -e $stage/testing ]]; then
+      echo "LAN dashboard: http://$(cat "$stage/gateway")/"
       echo '300-second test window started. Check a new SSH login, dashboard, DHCP, DNS and internet now.'
       echo 'Reboot to revert or leave powered on to keep. No confirmation needed.'
       local started=$SECONDS remaining
@@ -104,6 +106,7 @@ case ${1:-} in
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
+  --lan-web) [[ $# == 1 ]] || die "Usage: --lan-web" ;;
   --device-controls) [[ $# == 1 ]] || die "Usage: --device-controls" ;;
   --harden|--confirm-hardening)
     [[ $# == 2 && -n $2 ]] || die 'Pass "$SSH_CONNECTION" from a WAN IPv4 SSH session' ;;
@@ -111,7 +114,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -133,6 +136,49 @@ files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service fir
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
+if [[ ${1:-} == --lan-web ]]; then
+  [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed Firewalla installation required'
+  for svc in "$guard" firewalla-network firewalla@api; do
+    systemctl is-active --quiet "$svc" || die "Start and confirm $svc first"
+  done
+  work=$(mktemp -d /run/firewalla.XXXXXXXX)
+  sources "$work/app"
+  web=firewalla-lan-web.service
+  webdir=/etc/firewalla/lan-web
+  helper="$app/standalone/lan-web.js"
+  [[ ! -L $webdir && ! -L $helper && ! -L $units/$web ]] || die 'Unexpected LAN web symlink'
+  if [[ -e $units/$web ]]; then
+    [[ -f $webdir/managed ]] && cmp -s "$units/$web" "$webdir/managed" || die "Unmanaged $web"
+  fi
+  for f in firerouter/core/ubuntu.js scripts/NODE_MODULES_REVISION.gold; do
+    cmp -s "$app/$f" "$work/app/$f" || die "Incompatible installation at $f"
+  done
+  export NODE_PATH="$app/firerouter/node_modules"
+  profile=$("$app/bin/node" --no-addons "$work/app/standalone/lan-web.js" profile)
+  read -r lan network gateway <<< "$profile"
+  [[ $lan =~ ^[a-zA-Z][a-zA-Z0-9_-]{0,14}$ && $network =~ ^[0-9.]+/[0-9]+$ && $gateway =~ ^[0-9.]+$ ]] || die 'Invalid LAN profile'
+  sed -e "s|@LAN@|$lan|g" -e "s|@NETWORK@|$network|g" -e "s|@GATEWAY@|$gateway|g" \
+    "$work/app/standalone/$web" > "$work/$web"
+  install -d -m 0755 "$webdir"
+  if ! systemctl is-active --quiet "$web"; then
+    [[ -z $(ss -H -ltn 'sport = :80') ]] || die 'TCP port 80 already in use. Existing listener left untouched.'
+  fi
+  if [[ -e $units/$web ]]; then systemctl stop "$web"; fi
+  install -m 0644 "$work/app/standalone/lan-web.js" "$helper"
+  install -m 0644 "$work/$web" "$units/$web"
+  install -m 0600 "$work/$web" "$webdir/managed"
+  systemctl daemon-reload
+  url="http://$gateway/dashboard/"
+  if systemctl start "$web" &&
+     curl -q --noproxy '*' --retry 5 --retry-connrefused --max-time 4 -fs "$url" >/dev/null &&
+     [[ $(curl -q --noproxy '*' --max-time 4 -s -o /dev/null -w '%{http_code}' "http://$gateway/v1/system/status") == 401 ]]; then
+    systemctl enable "$web"
+    echo "Dashboard ready at http://$gateway/ ($lan only). HTTP is unencrypted. Use a trusted LAN."
+    exit 0
+  fi
+  systemctl disable --now "$web"
+  die 'LAN HTTP failed. Loopback access remains available. Check journalctl -u firewalla-lan-web.'
+fi
 if [[ ${1:-} == --device-controls ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed installation required'
   for svc in "$guard" firewalla-network firewalla@api; do

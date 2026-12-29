@@ -32,7 +32,7 @@ failed() {
 
 healthy() {
   local service
-  for service in "$network" "$guard" firewalla-device.socket firewalla-zeek firewalla@{api,router,main,monitor,speed}; do
+  for service in "$network" "$guard" firewalla-device.socket firewalla-lan-web firewalla-zeek firewalla@{api,router,main,monitor,speed}; do
     systemctl is-active --quiet "$service" || return 1
   done
   [[ $(cat /proc/sys/net/ipv4/ip_forward) == 1 ]]
@@ -50,6 +50,7 @@ trial() {
   systemctl start "$guard"
   systemctl start "$network"
   bash "$stage/installer" --device-controls
+  bash "$stage/installer" --lan-web
   healthy
   echo 'Test SSH, dashboard and Wi-Fi now. Reboot within 300 seconds to revert networking.'
   touch "$stage/testing"

@@ -74,7 +74,7 @@ Start with a confirmed, running two-port router. Keep the upstream firewall and
 console available. Reserve your SSH client's IPv4 address upstream. New SSH
 connections will be limited to that source and port on the WAN. A shared NAT
 address may represent multiple clients. SSH authentication remains necessary.
-The dashboard stays on loopback. Other new inbound host services, including
+FireApi stays on loopback. [LAN HTTP](DASHBOARD.md#lan-access) uses a separate LAN-only listener. Other new inbound host services, including
 IPv6 SSH, are blocked except for the network services described in the change note.
 
 From the existing IPv4 WAN SSH session, run the new installer in your home directory.

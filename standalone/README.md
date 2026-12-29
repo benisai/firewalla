@@ -25,7 +25,7 @@ sudo bash install-firewalla-ubuntu.sh --interactive "${SSH_CONNECTION:-}"
    routing and device controls. All are included. No additional installer flags
    or manual service confirmations are needed.
 4. When the 300-second countdown starts, test a **new** SSH login, DHCP, DNS,
-   client internet and the dashboard through the SSH tunnel below. With no second
+   client internet and the [LAN dashboard](DASHBOARD.md#lan-access) on the gateway. With no second
    confirmation, a running, healthy trial automatically becomes permanent.
    Disconnecting SSH, closing the terminal or losing client connectivity alone
    does **not** cancel the trial. Reboot or power cycle before time runs out to revert.
@@ -282,3 +282,12 @@ See [device controls](POLICIES.md) and the [change note](../CHG-NOTES/2026-12-29
 - [x] Test navigation, browser history, search, cross-page drafts, reloading and logout in Chrome.
 
 See [navigation](DASHBOARD.md#navigation) and the [change note](../CHG-NOTES/2026-12-29-dashboard-navigation.md).
+
+## LAN dashboard
+
+- [x] Serve HTTP on the confirmed LAN gateway port 80 with administrator authentication and a scoped firewall rule.
+- [x] Support --lan-web upgrades and include the listener in interactive trial checks.
+- [x] Test HTTP login, logout, host and origin validation with the packaged API and Chrome.
+- [ ] Confirm access from the mini PC LAN, WAN denial and reboot persistence.
+
+See the [LAN access change note](../CHG-NOTES/2026-12-29-lan-dashboard.md).

@@ -1,10 +1,25 @@
 # Local dashboard
 
-Start the [standalone router and main services](README.md) for live data.
-FireApi listens only on **http://127.0.0.1:8838/dashboard/**. Use that address
-exactly. From another computer, forward the same port over SSH, for example
-`ssh -N -L 127.0.0.1:8838:127.0.0.1:8838 user@router`. Do not expose the
-HTTP service on a LAN or public interface.
+## LAN access
+
+The interactive router installer includes LAN HTTP access. To add it to an
+existing, confirmed two-port router with hardening active, run
+`sudo bash install-firewalla-ubuntu.sh --lan-web`. The installer checks for
+port conflicts, derives the LAN address from the active profile and prints the URL.
+
+Connect to the downstream LAN or bridged access point, then open
+`http://10.10.0.1/` (substitute your LAN gateway). Use your administrator key.
+HTTP on port 80 carries credentials and session cookies in cleartext. Use it
+only on a trusted LAN. Do not forward port 80 on an upstream router.
+
+The separate firewalla-lan-web service adds a rule for the LAN interface,
+source network and gateway. Stopping it removes that rule. To return to
+loopback access only, run `sudo systemctl disable --now firewalla-lan-web`.
+After a gateway change, rerun --lan-web with the newly confirmed router profile.
+
+FireApi itself still listens on **http://127.0.0.1:8838/dashboard/**. The
+encrypted SSH tunnel remains available from the approved management address
+with `ssh -N -L 127.0.0.1:8838:127.0.0.1:8838 user@router`.
 
 ## From a checkout
 
