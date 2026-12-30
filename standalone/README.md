@@ -426,6 +426,7 @@ Use `--stock-dns` to return to Ubuntu DNS. The interactive setup keeps Ubuntu DN
 - [x] Sync active block and allow rules to private Redis and test native UDP and TCP ACL records before redirecting filtered clients.
 - [x] Retain per-device exemptions, Ubuntu DHCP, stock fallback and separate dashboard totals.
 - [x] Test the fork in isolation, snapshot replay, reset, and staged 6G upgrade.
+- [x] Test missing flow dependencies and rollback from a staged 6B installation.
 - [ ] Verify Ubuntu build, client attribution, service failure recovery, rollback and reboot on the mini PC.
 
 See the [Phase 6H change note](../CHG-NOTES/phase-6h-native-dns.md).

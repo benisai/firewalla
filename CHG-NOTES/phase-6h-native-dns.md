@@ -4,6 +4,12 @@ Installer fix: Both unprivileged dashboard probes now run from `/opt/firewalla`.
 If Node reported `ERR_INVALID_PACKAGE_CONFIG` under a private home, rerun
 `--native-dns` with the updated installer. Home permissions stay unchanged.
 
+Older installations now receive the complete flow module set and HostRecords
+before the installer checks imports. The installer clears Zeek's systemd start
+limit before restarting capture and again if rollback needs a restart. When
+flow files change it also retries a failed, enabled Zeek service. Tested with
+a staged Phase 6B upgrade and a forced restart failure using mocked systemd.
+
 On a confirmed, hardened Ubuntu router run `sudo bash install-firewalla-ubuntu.sh --native-dns`.
 This upgrades Ad Block and dashboard controls first. If DNS policy is staged for the next boot,
 reboot and repeat the command. Sign back in and select Ad Block. Existing filter settings are preserved.

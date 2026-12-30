@@ -436,15 +436,28 @@ if [[ ${1:-} == --device-controls ]]; then
       fi
     done
   fi
-  changes=(net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
+  changes=(net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
            api/public/dashboard/local.html api/public/dashboard/css/local.css)
-  if (( ads )) && ! cmp -s "$app/standalone/zeek/flows.js" "$work/app/standalone/zeek/flows.js"; then
-    changes+=(standalone/zeek/flows.js)
+  # The API also imports flow history. Older routers lack the shared 6D modules.
+  flow_changed=0
+  for f in "${flowModules[@]}"; do
+    if ! cmp -s "$app/$f" "$work/app/$f"; then
+      changes+=("$f")
+      flow_changed=1
+    fi
+  done
+  if (( flow_changed )); then
     if systemctl is-active --quiet firewalla-zeek; then capture=1; fi
+    if systemctl is-failed --quiet firewalla-zeek && systemctl is-enabled --quiet firewalla-zeek; then capture=1; fi
   fi
   for f in "${changes[@]}"; do
+    [[ ! -L $app/$f && $(realpath -m "$app/$f") == "$app/$f" ]] || die "Unexpected link at $f"
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
-    if [[ ( $f == standalone/quarantine.js || $f == standalone/runtime.js || $f == standalone/hosts.js || $f == net2/hostIdentity.js ) && ! -e $app/$f && ! -L $app/$f ]]; then continue; fi
+    if [[ ! -e $app/$f ]]; then
+      case "$f" in
+        standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
+      esac
+    fi
     [[ -f $app/$f && ! -L $app/$f ]] || die "Missing managed $f"
     install -D -m 0644 "$app/$f" "$work/old/$f"
   done
@@ -480,7 +493,10 @@ if [[ ${1:-} == --device-controls ]]; then
       else rm -f "$app/$f"; fi
     done
     systemctl daemon-reload
-    if (( capture )); then systemctl restart firewalla-zeek; fi
+    if [[ -f $work/zeek-restart ]]; then
+      systemctl reset-failed firewalla-zeek
+      systemctl restart firewalla-zeek
+    fi
     systemctl restart firewalla@api
     cleanup
     die 'Device control installation failed. Check the service journal.'
@@ -502,17 +518,20 @@ if [[ ${1:-} == --device-controls ]]; then
   systemctl enable --now firewalla-device.socket
   # Node resolves package metadata from cwd. The probe user cannot enter a private home.
   cd "$app"
+  "$app/bin/node" --no-addons -e 'require("./standalone/zeek/history"); require("./net2/HostRecords")'
+  if (( capture )); then
+    touch "$work/zeek-restart"
+    systemctl reset-failed firewalla-zeek
+    systemctl restart firewalla-zeek
+    for _ in {1..75}; do
+      if grep -qs '"state":"running"' /run/firewalla-zeek/status.json && ! grep -qs flowError /run/firewalla-zeek/status.json; then
+        touch "$work/zeek-ready"; break
+      fi
+      sleep 2
+    done
+    [[ -f $work/zeek-ready ]] || die 'Zeek heartbeat failed'
+  fi
   if (( ads )); then
-    if (( capture )); then
-      systemctl restart firewalla-zeek
-      for _ in {1..75}; do
-        if grep -qs '"state":"running"' /run/firewalla-zeek/status.json && ! grep -qs flowError /run/firewalla-zeek/status.json; then
-          touch "$work/zeek-ready"; break
-        fi
-        sleep 2
-      done
-      [[ -f $work/zeek-ready ]] || die 'Zeek heartbeat failed'
-    fi
     systemctl enable --now firewalla-adblock-ui.socket
     systemctl enable firewalla-adblock-ui.service
     systemctl restart firewalla-adblock-ui.service
