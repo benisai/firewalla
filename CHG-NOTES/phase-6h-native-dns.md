@@ -1,5 +1,10 @@
 # Phase 6H — Firewalla DNS and native ad block counts
 
+Ubuntu compiler fix — the pinned fork calls pthread mutex functions without
+their header. The build now includes `pthread.h`, initializes the static mutex,
+and uses `-pthread` for compilation and linking. Undeclared functions remain
+build errors. Rerun `--native-dns` after a failed compile.
+
 Installer fix: Both unprivileged dashboard probes now run from `/opt/firewalla`.
 If Node reported `ERR_INVALID_PACKAGE_CONFIG` under a private home, rerun
 `--native-dns` with the updated installer. Home permissions stay unchanged.
