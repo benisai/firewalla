@@ -24,7 +24,7 @@ function command(m) {
     edit(defaults,args);
     return args;
   }
-  if (['add','remove'].includes(action) && ['block','allow'].includes(list))
+  if (['add','remove','decide'].includes(action) && ['block','allow'].includes(list))
     return [action,list,single(domain)];
   throw Error('Invalid ad block action');
 }
@@ -48,6 +48,8 @@ function listPage(list,search='',page=0) {
 
 function start() {
   const db = stats.open(process.env.STATE_DIRECTORY+'/hits.sqlite');
+  const history=require('./dns-history').open(process.env.STATE_DIRECTORY+'/dns.sqlite');
+  let logging=false;
   let rules,modified,capturing=false,busy=false,lastError='';
   function current() {
     const stamp=fs.statSync(root+'servers').mtimeMs;
@@ -58,9 +60,11 @@ function start() {
     return rules;
   }
   function collect() {
+    logging=false;
     capturing=false;
     try {
       db.prune(now());
+      history.prune(now());
       const {active,live,policy}=settings();
       if (!active || !live) return;
       const plan=JSON.parse(read(owner));
@@ -73,6 +77,7 @@ function start() {
         if (!st.isFile() || st.size>16*1024*1024) return;
         const batch=JSON.parse(fs.readFileSync(fd,'utf8'));
         capturing=db.collect(batch,plan,policy,current(),native?0:Math.max(since,modified)/1000,now(),native);
+        if (native) logging=history.collect(batch,plan,now());
       } finally { fs.closeSync(fd); }
     } catch (err) { if (err.code!=='ENOENT') console.error('DNS statistics:',err.message); }
   }
@@ -85,6 +90,8 @@ function start() {
         ...policy,devices:Object.fromEntries(Object.entries(policy.devices).map(([k,v])=>[k,deviceAction(v)])),
         stats:db.summary(now(),native)};
     }
+    if (['dnsLogs','dnsRetention','dnsClear'].includes(m?.action))
+      return {...history.handle(m,now()),native:nativeActive(),logging,busy,lastError,mode:current().mode};
     if (m?.action==='list') return listPage(m.list,m.search,m.page);
     const args=command(m);
     if (busy) return {error:'An update is already running.'};
@@ -94,7 +101,7 @@ function start() {
     execFile('/opt/firewalla/standalone/adblock.sh',args,{timeout:120000},err=>{
       busy=false;
       if (err) {
-        lastError='Change failed. Check the ad block service journal.';
+        lastError=err.message.includes('Parent domain allowed')?'Remove the parent allow rule in Ad Block first.':'Change failed. Check the ad block service journal.';
         console.error('Ad block command failed:',args[0],err.message);
       }
     });

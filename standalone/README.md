@@ -430,3 +430,16 @@ Use `--stock-dns` to return to Ubuntu DNS. The interactive setup keeps Ubuntu DN
 - [ ] Verify Ubuntu build, client attribution, service failure recovery, rollback and reboot on the mini PC.
 
 See the [Phase 6H change note](../CHG-NOTES/phase-6h-native-dns.md).
+
+## Phase 6I — DNS Logs
+
+Use `sudo bash install-firewalla-ubuntu.sh --native-dns` after confirmed setup.
+This builds the pinned Firewalla fork, installs dashboard controls and starts native logging.
+
+- [x] Share Firewalla's DNS ACL parser, label mapping and Redis key generation with the standalone resolver.
+- [x] Save local decisions with device, time, domain, source IP and Ad Block reason.
+- [x] Filter, search, page, block, allow, clear and set retention from DNS Logs.
+- [x] Check Redis expiry, duplicate imports, rollback, authentication, mobile layout and a staged Phase 6H upgrade.
+- [ ] Verify Pixel queries through port 53, exceptions, reboot persistence and history clearing on Ubuntu.
+
+See the [Phase 6I change note](../CHG-NOTES/phase-6i-dns-logs.md).

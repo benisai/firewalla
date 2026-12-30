@@ -146,6 +146,26 @@ function single(name) {
 
 // Keep comments and unrelated entries when editing a hand-maintained list.
 async function editList(command,list,name,dir=root,activate=apply) {
+  // DNS Logs switches one exact domain under the same list lock. An allow
+  // exception for an entire parent must be reviewed separately.
+  if (command==='decide' && ['block','allow'].includes(list)) {
+    const domain=single(name);
+    const opposite=list==='block'?'allow':'block';
+    const other=path.join(dir,opposite+'.txt');
+    const before=fs.readFileSync(other,'utf8');
+    const entries=domains(before);
+    if (list==='block' && [...entries].some(d=>domain.endsWith('.'+d))) throw Error('Parent domain allowed');
+    const removed=entries.has(domain);
+    if (removed) await editList('remove',opposite,domain,dir,async()=>{});
+    try {
+      if (domains(fs.readFileSync(path.join(dir,list+'.txt'),'utf8')).has(domain)) await activate('apply',dir);
+      else await editList('add',list,domain,dir,activate);
+    } catch (err) {
+      if (removed) await publish(other,tmp=>fs.promises.writeFile(tmp,before,{mode:0o600}));
+      throw err;
+    }
+    return;
+  }
   if (!['add','remove'].includes(command) || !['allow','block'].includes(list)) throw Error('Invalid list operation');
   const domain = single(name);
   const file = path.join(dir,list+'.txt');
@@ -164,7 +184,7 @@ async function editList(command,list,name,dir=root,activate=apply) {
 
 if (require.main===module) {
   const command = process.argv[2];
-  if (['add','remove'].includes(command)) {
+  if (['add','remove','decide'].includes(command)) {
     editList(command,process.argv[3],process.argv[4]).catch(err=>{console.error(err.message);process.exitCode=1;});
   } else if (!['enable','local','disable','apply','update','status'].includes(command))
     throw Error('Expected enable, local, disable, apply, update or status');

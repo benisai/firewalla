@@ -30,6 +30,9 @@ async function fixture(t) {
   const deviceControl = {
     adblock:({action,list,domain,mac,value})=>{
       if (action==='status') return ads;
+      if (action==='dnsLogs') return {native:true,logging:true,days:7,devices:[snapshot.devices[0].mac],
+        rows:[{domain:'visit.test',mac:snapshot.devices[0].mac,ip:'10.0.0.8',ts:now/1000,action:'allow'}]};
+      if (action==='decide') lists[list].push(domain);
       if (action==='device') ads.devices[mac]=value;
       if (action==='add') lists[list].push(domain);
       if (action==='list') return {entries:lists[list],matched:lists[list].length};
@@ -167,10 +170,16 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#menuToggle');
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
+  await visit('DNS Logs');
+  await page.waitForSelector('#dnsRows button:text("Block")');
+  assert.equal(await page.locator('#dnsRows b').count(),0);
+  await page.click('#dnsRows button');
+  await page.waitForFunction(()=>!document.querySelector('#dnsPanel').inert);
   await visit('Ad Block');
   await page.waitForSelector('#adDay:text("5")');
   await page.click('#adRecent button');
   await page.click('#adLists');
+  await page.waitForSelector('#adEntries td:text("visit.test")');
   await page.selectOption('#adList','allow');
   await page.waitForSelector('#adEntries td:text("ads.test")');
   await page.click('#adClients');
@@ -499,6 +508,7 @@ test('ad block controls require authentication, a supported command and a valid 
   const path='/v1/adblock';
   assert.equal((await request(path)).status,401);
   assert.equal((await request(path,{action:'disable'})).status,401);
+  assert.equal((await request(path,{action:'dnsLogs'})).status,401);
   await login();
   assert.equal((await request(path,{action:'up'})).status,400);
   assert.equal((await request(path,{action:'device',mac:'bad',value:'on'})).status,400);

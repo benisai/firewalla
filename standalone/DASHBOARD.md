@@ -174,3 +174,21 @@ With Ubuntu DNS, statistics are estimates. A hit needs a LAN DNS NXDOMAIN reply,
 filter rule and a filtered MAC. A naturally missing domain may match a rule.
 Unobserved traffic, cached answers and capture gaps can reduce counts.
 Clear statistics deletes saved matches and leaves settings unchanged.
+
+## DNS Logs
+
+After installing `--native-dns`, sign back in and open **DNS Logs**.
+Search a domain, IP or MAC, or select a device and decision. New records are
+imported about every 15 seconds. Allowed means the native ACL passed the
+query. It does not guarantee the domain resolved or a website was visited.
+An IP is shown when the resolver could not identify a MAC. Queries from the
+router, exempt devices and DNS that bypasses the native listener are excluded.
+
+**Block** and **Allow** edit the local lists for all filtered devices, including
+subdomains. The opposite exact entry is removed. Review broader allow rules
+in **Ad Block → Blocklists**. A change affects future requests, not earlier rows.
+
+**History settings** defaults to seven days or 100,000 decisions, whichever
+comes first. Shortening retention deletes older rows. Off clears saved history
+and stops new database entries. The resolver still buffers decisions in memory
+for up to a minute and collects separate Ad Block statistics.

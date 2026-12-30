@@ -21,6 +21,7 @@
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
     <a href="#/flows" aria-label="Flows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m4 4-4 4 M21 17H4l4 4m-4-4 4-4"/></svg>Flows</a>
     <a href="#/adblock" aria-label="Ad Block"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M6 18 18 6"/></svg>Ad Block</a>
+    <a href="#/dns" aria-label="DNS Logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 11h9M3 17h6M19 17l4 4"/><circle cx="16" cy="14" r="4"/></svg>DNS Logs</a>
     <a href="#/rules" aria-label="Rules"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M8 12l3 3 5-6"/></svg>Rules</a>
     <div class="navLabel">Monitoring</div>
     <a href="#/quality" aria-label="Internet quality"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Internet quality</a>
@@ -136,6 +137,27 @@
         <thead><tr><th>Name</th><th>IP address</th><th>MAC address</th><th>Activity</th><th>Last seen</th><th>Actions</th></tr></thead>
         <tbody id="devices"></tbody>
       </table></div>
+    </section>
+    <section class="panel" data-pages="dns" id="dnsPanel">
+      <div class="bar"><h2>DNS decisions</h2><button id="dnsReload">Refresh</button></div>
+      <p id="dnsSource"></p>
+      <div class="dnsTools">
+        <input type="search" id="dnsSearch" placeholder="Domain, IP or MAC" aria-label="Search DNS logs" maxlength="254">
+        <select id="dnsDevice" aria-label="DNS device"><option value="">All devices</option></select>
+        <select id="dnsFilter" aria-label="DNS decision"><option value="">All decisions</option><option value="block">Blocked</option><option value="allow">Allowed</option></select>
+      </div>
+      <p id="dnsMessage" role="status"></p>
+      <div class="adScroll"><table class="table table-striped">
+        <thead><tr><th>Device / time</th><th>Domain</th><th>Decision</th><th>Action</th></tr></thead>
+        <tbody id="dnsRows"></tbody>
+      </table></div>
+      <div class="bar"><button id="dnsPrev">Previous</button><span id="dnsPage"></span><button id="dnsNext">Next</button></div>
+      <p>Actions apply to this domain and its subdomains for all filtered devices.</p>
+      <details><summary>History settings</summary>
+        <p>Up to 100,000 decisions are saved locally. Turning history off clears saved DNS logs. Ad Block statistics are separate.</p>
+        <div class="dnsTools"><label>Keep history <select id="dnsDays"><option value="0">Off</option><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option><option value="30">30 days</option></select></label>
+        <button id="dnsClear">Clear DNS logs</button></div>
+      </details>
     </section>
     <section data-pages="adblock" id="adPanel">
       <div class="accessFilters" role="group" aria-label="Ad block sections">

@@ -64,13 +64,7 @@ const MONITORED_NET_SET = ipset.CONSTANTS.IPSET_MONITORED_NET;
 const auditLogFile = "/alog/acl-audit.log";
 const dnsmasqLog = "/alog/dnsmasq-acl.log"
 
-const labelReasonMap = {
-  "adblock": "adblock",
-  "adblock_strict_block": "adblock",
-  "default_c_block": "active_protect",
-  "default_c_block_high": "active_protect",
-  "dns_proxy": "active_protect"
-}
+const dnsAudit = require('./dnsAuditCore');
 
 const sem = require('./SensorEventManager.js').getInstance();
 
@@ -742,50 +736,7 @@ class ACLAuditLogPlugin extends Sensor {
         recordArr.push(str.slice(0, -1))
       }
 
-      for (const param of recordArr) {
-        const kv = param.split("=")
-        if (kv.length != 2) continue;
-        const k = kv[0]; const v = kv[1];
-        if (!_.isEmpty(v)) {
-          switch (k) {
-            case "ts":
-              record.ts = Number(v);
-              break;
-            case "mac":
-              record.mac = v.toUpperCase();
-              break;
-            case "sh":
-              record.sh = v;
-              record.qt = 1;
-              break;
-            case "sh6":
-              record.sh = v;
-              record.qt = 28;
-              break;
-            case "dn":
-              record.dn = v.toLowerCase();
-              break;
-            case "lbl":
-              if (v && v.startsWith("policy_") && !isNaN(v.substring(7))) {
-                if (!record.pid) {
-                  record.pid = Number(v.substring(7));
-                }
-              } else {
-                const reason = labelReasonMap[v];
-                if (reason)
-                  record.reason = reason;
-              }
-              if (v === "global_acl_high") {
-                record.sec = 1;
-              }
-              break;
-            case "pid":
-              record.pid = Number(v);
-              break;
-            default:
-          }
-        }
-      }
+      dnsAudit.fields(record,recordArr);
       record._ts = getUniqueTs(record.ts || Date.now()/1000)
       this._processDnsRecord(record);
     }
@@ -811,7 +762,7 @@ class ACLAuditLogPlugin extends Sensor {
   }
 
   _getAuditKey(mac, type, dir, block) {
-    return `audit:${dir=='L'?'local:':''}${block?'drop':type=='dns'?'dns':'accept'}:${mac}`
+    return dnsAudit.key(mac,type,dir,block);
   }
 
   async writeLogs() {

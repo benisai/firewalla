@@ -103,7 +103,7 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
   app.post('/v1/session/keepalive', (req,res) => res.sendStatus(204));
   async function ads(req,res) {
     const message = req.method==='GET' ? {action:'status'} : req.body;
-    if (!message || !['status','list','add','remove','default','protect','encrypted','device',
+    if (!message || !['status','dnsLogs','dnsRetention','dnsClear','decide','list','add','remove','default','protect','encrypted','device',
       'enable','disable','local','update','apply','reset'].includes(message.action) ||
       JSON.stringify(message).length>1024 || (message.action==='device' && !validMac(message.mac)))
       return res.sendStatus(400);

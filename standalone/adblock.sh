@@ -5,7 +5,7 @@ unset NODE_OPTIONS NODE_PATH
 umask 022
 [[ $EUID == 0 ]] || { echo 'Run with sudo' >&2; exit 1; }
 case "${1:-}" in
-  add|remove)
+  add|remove|decide)
     [[ $# == 3 ]] || exit 1
     exec flock -w 15 /etc/firewalla/adblock/update.lock /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/adblock.js "$@" ;;
   devices|device|default|protect|encrypted)

@@ -35,12 +35,42 @@ function commands(text) {
   return out.join('')+packet(['EXEC']);
 }
 
-function parse(line) {
-  const m=/^(?:dnsmasq\[\d+\]: )?\[ACL\]\[Blocked\]ts=(\d+) mac=([\da-f:]{17}) sh=(\S+) sh6= dn=(\S+) lbl=(adblock|adblock_strict_block) pid=-?\d+$/i.exec(line);
-  if (!m || !isIPv4(m[3]) || !valid(m[4].toLowerCase())) return;
-  const mac=m[2].toUpperCase();
-  return {ts:Number(m[1]),mac:/^(?:[0-9A-F][02468ACE]:)(?:[0-9A-F]{2}:){4}[0-9A-F]{2}$/.test(mac) &&
-    mac!=='00:00:00:00:00:00' ? mac : m[3],src:m[3],domain:m[4].toLowerCase()};
+const audit=require('../sensor/dnsAuditCore');
+
+function decision(line) {
+  const m=/^(?:dnsmasq\[\d+\]: )?\[ACL\]\[(Blocked|Allowed)\](ts=\d+ mac=[\da-fA-F:]{17} sh=[\d.]+ sh6= dn=[\w.-]+(?: lbl=\w+)? pid=-?\d+)$/.exec(line);
+  if (!m) return;
+  const r=audit.fields({ac:m[1]==='Blocked'?'block':'allow',type:'dns',ct:1},m[2].split(' '));
+  if (!isIPv4(r.sh) || !valid(r.dn) || !Number.isSafeInteger(r.ts) ||
+      (r.ac==='block' && r.reason!=='adblock')) return;
+  if (!/^[0-9A-F][02468ACE](?::[0-9A-F]{2}){5}$/.test(r.mac) || r.mac==='00:00:00:00:00:00') r.mac=r.sh;
+  return r;
+}
+function hit(r) {
+  if (r?.ac==='block') return {ts:r.ts,mac:r.mac,src:r.sh,domain:r.dn};
+}
+function parse(line) { return hit(decision(line)); }
+
+// Use the appliance's system sorted sets in the resolver's private, volatile Redis.
+// The dashboard imports overlapping snapshots so a worker restart can catch up.
+function publish(client,events,now) {
+  const multi=client.multi();
+  for (const r of events)
+    multi.zadd(audit.key('system','dns',null,r.ac==='block'),r._ts,JSON.stringify(r));
+  for (const block of [false,true]) {
+    const key=audit.key('system','dns',null,block);
+    multi.zremrangebyscore(key,'-inf',now-60);
+    multi.zremrangebyrank(key,0,-8193);
+    multi.zrange(key,0,-1);
+  }
+  return new Promise((resolve,reject)=>multi.exec((err,result)=>{
+    if (err) return reject(err);
+    try {
+      const all=result.slice(-6);
+      if (all.some(r=>r instanceof Error)) throw Error('DNS audit unavailable');
+      resolve([...all[2],...all[5]].map(x=>JSON.parse(x)));
+    } catch (e) { reject(e); }
+  }));
 }
 
 async function start() {
@@ -58,7 +88,9 @@ async function start() {
   for (let i=0;i<100 && !fs.existsSync(socket);i++) await delay(50);
   let stamp,seq=0,verified=false;
   const id=randomUUID();
-  const rows=[];
+  const pending=[];
+  const client=require('redis').createClient({path:socket,enable_offline_queue:false});
+  client.on('error',()=>console.error('DNS audit Redis unavailable'));
   function load() {
     const st=fs.statSync(file);
     if (st.size>24*1024*1024) throw Error('List too large');
@@ -71,12 +103,11 @@ async function start() {
   load();
   const dns=launch('/opt/firewalla/bin/dnsmasq-firewalla',['--keep-in-foreground','--conf-file='+dir+'native.conf']);
   require('node:readline').createInterface({input:dns.stderr}).on('line',line=>{
-    const hit=parse(line);
-    if (!hit) return;
-    if (hit.domain===probe) { if (hit.src===gateway) verified=true; return; }
-    if (hit.src===gateway) return;
-    rows.push({...hit,id:id+'-'+(++seq)});
-    if (rows.length>8192) rows.splice(0,1024);
+    const r=decision(line);
+    if (!r) return;
+    if (r.dn===probe) { if (r.ac==='block' && r.sh===gateway) verified=true; return; }
+    if (r.sh===gateway || pending.length>=16384) return;
+    pending.push({...r,_ts:Date.now()/1000,id:id+'-'+(++seq)});
   });
   async function check() {
     for (const transport of ['+notcp','+tcp']) {
@@ -88,21 +119,24 @@ async function start() {
   }
   await delay(500);
   await check();
-  function snapshot() {
+  async function snapshot() {
     const checkedAt=Date.now();
-    while (rows.length && rows[0].ts<checkedAt/1000-60) rows.shift();
-    fs.writeFileSync(dir+'hits.tmp',JSON.stringify({gateway,checkedAt,rows}),{mode:0o640});
+    let events=[];
+    try { events=await publish(client,pending.splice(0),checkedAt/1000); }
+    catch { console.error('DNS audit snapshot unavailable'); return; }
+    const rows=events.filter(r=>r.ac==='block').map(r=>({...hit(r),id:r.id}));
+    fs.writeFileSync(dir+'hits.tmp',JSON.stringify({gateway,checkedAt,rows,events}),{mode:0o640});
     fs.renameSync(dir+'hits.tmp',dir+'hits.json');
   }
-  snapshot();
+  await snapshot();
   execFileSync('/usr/bin/systemd-notify',['--ready']);
   for (let cycle=1;;cycle++) {
     await delay(2000);
     const changed=load();
     if (changed) dns.kill('SIGHUP');
     if (changed || cycle%15===0) await check();
-    snapshot();
+    await snapshot();
   }
 }
-module.exports={commands,parse,config,probe};
+module.exports={commands,parse,decision,publish,config,probe};
 if (require.main===module) start().catch(err=>{console.error(err.message);process.exit(1);});

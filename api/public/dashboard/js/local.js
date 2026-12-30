@@ -68,6 +68,7 @@ el('wanWeb').onclick = () => {
 };
 
 function refreshPage() {
+  if (page === 'dns') refreshDns();
   if (page === 'adblock') refreshAds();
   if (page === 'network') wanWeb();
   if (page === 'dashboard' || page === 'network') refreshTraffic();
@@ -117,6 +118,7 @@ function session(active) {
     generation++;
     flowPage = 0;
     clearAds();
+    clearDns();
     clearQuality();
     trafficSeq++;
     el('trafficChart').width = 1;
@@ -995,4 +997,77 @@ el('adForm').onsubmit=e=>{
   if (!domain) return;
   adOffset=0; adQuery=domain;
   refreshAds({action:'add',list:el('adList').value,domain});
+};
+
+let dnsOffset=0,dnsSeq=0,dnsTimer,dnsSaving=false;
+function clearDns() {
+  dnsSeq++; dnsOffset=0; dnsSaving=false; clearTimeout(dnsTimer);
+  el('dnsPanel').inert=false;
+  el('dnsSearch').value=el('dnsFilter').value='';
+  el('dnsDevice').replaceChildren(new Option('All devices',''));
+  for (const id of ['dnsMessage','dnsSource','dnsRows','dnsPage']) el(id).replaceChildren();
+}
+async function refreshDns(change) {
+  if (page!=='dns' || dnsSaving) return;
+  const seq=++dnsSeq;
+  clearTimeout(dnsTimer);
+  try {
+    if (change) {
+      dnsSaving=el('dnsPanel').inert=true;
+      await adRequest(change);
+      if (seq!==dnsSeq || page!=='dns') return;
+    }
+    const device=el('dnsDevice').value;
+    const s=await adRequest({action:'dnsLogs',page:dnsOffset,device,
+      search:el('dnsSearch').value,filter:el('dnsFilter').value});
+    if (seq!==dnsSeq || page!=='dns') return;
+    el('dnsDays').value=String(s.days);
+    el('dnsSource').textContent=!s.days?'History is off.':!s.native?'Native DNS inactive. Showing saved decisions.':
+      !s.logging?'Waiting for native DNS records.':'Native LAN DNS only. Exempt clients and queries that bypass this resolver are excluded.';
+    el('dnsMessage').textContent=s.busy?'Updating rules…':s.lastError || (s.mode==='off'?'Ad Block is off. Enable a list to change rules.':'');
+    const names=new Map([...data.devices,...(data.offlineDevices||[])].map(d=>[d.mac,d.name]));
+    const name=mac=>names.get(mac)||data.savedNames?.[mac]||mac;
+    const choices=[...new Set([...s.devices,...(device?[device]:[])])];
+    el('dnsDevice').replaceChildren(new Option('All devices',''),...choices.map(mac=>new Option(name(mac),mac)));
+    el('dnsDevice').value=device;
+    const body=el('dnsRows');
+    body.replaceChildren();
+    for (const r of s.rows) {
+      const blocked=r.action==='block';
+      const tr=row('dnsRows',[name(r.mac),r.domain,blocked?'Blocked':'Allowed']);
+      adLabel(tr.cells[0],r.mac===r.ip?r.ip:r.ip+' · '+r.mac);
+      adLabel(tr.cells[0],new Date(r.ts*1000).toLocaleString());
+      tr.cells[2].dataset.action=r.action;
+      if (blocked) adLabel(tr.cells[2],'Ad Block');
+      const b=document.createElement('button');
+      b.textContent=blocked?'Allow':'Block';
+      b.disabled=s.busy || s.mode==='off';
+      b.onclick=()=>refreshDns({action:'decide',list:blocked?'allow':'block',domain:r.domain});
+      tr.insertCell().append(b);
+    }
+    if (!s.rows.length) row('dnsRows',['No matching DNS decisions.']).cells[0].colSpan=4;
+    el('dnsPage').textContent='Page '+(dnsOffset+1);
+    el('dnsPrev').disabled=!dnsOffset;
+    el('dnsNext').disabled=!s.more;
+    if (s.busy) dnsTimer=setTimeout(()=>refreshDns(),1200);
+    else if (change || !dnsOffset) el('dnsRows').closest('.adScroll').scrollTop=0;
+  } catch (err) {
+    if (seq===dnsSeq) el('dnsMessage').textContent=err.message;
+  } finally {
+    if (seq===dnsSeq) dnsSaving=el('dnsPanel').inert=false;
+  }
+}
+function firstDns() { dnsOffset=0; refreshDns(); }
+el('dnsReload').onclick=el('dnsDevice').onchange=el('dnsFilter').onchange=firstDns;
+el('dnsSearch').oninput=()=>{clearTimeout(dnsTimer); dnsTimer=setTimeout(firstDns,250);};
+el('dnsPrev').onclick=()=>{dnsOffset--; refreshDns();};
+el('dnsNext').onclick=()=>{dnsOffset++; refreshDns();};
+el('dnsDays').onchange=e=>{
+  const days=Number(e.target.value);
+  if (!confirm(days?'Keep up to '+days+' days and delete older DNS logs?':'Disable history and delete all saved DNS logs?')) return refreshDns();
+  dnsOffset=0;
+  refreshDns({action:'dnsRetention',days});
+};
+el('dnsClear').onclick=()=>{
+  if (confirm('Delete all saved DNS logs?')) { dnsOffset=0; refreshDns({action:'dnsClear'}); }
 };

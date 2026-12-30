@@ -175,3 +175,13 @@ header .brand{gap:10px}
 #adEntries td:last-child{text-align:right}
 @media(max-width:850px){.adGrid{grid-template-columns:100%}}
 @media(max-width:540px){#adMetrics{gap:5px}#adMetrics div{padding:8px}#adMetrics strong{font-size:20px}#adPanel .panel{padding:14px}#adMetrics span{font-size:10px}}
+#dnsPanel p,#dnsPanel small{display:block;color:#546c79;margin:8px 0;overflow-wrap:anywhere}
+#dnsPanel td{vertical-align:middle;white-space:normal;overflow-wrap:anywhere}
+#dnsPanel td:first-child{min-width:145px}
+#dnsPanel td:nth-child(2){min-width:130px}
+#dnsPanel td[data-action=block]{color:#a33528;font-weight:600}
+#dnsPanel td[data-action=allow]{color:#086455;font-weight:600}
+#dnsPanel summary{cursor:pointer;color:#086455}
+.dnsTools{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.dnsTools input,.dnsTools select{width:auto;max-width:100%;min-width:0}
+.dnsTools input{flex:1 1 220px}
