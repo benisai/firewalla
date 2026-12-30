@@ -92,21 +92,8 @@ function GetOpenPortAlarmCompareValue(alarm) {
   return alarm.type
 }
 
-class Alarm {
-  constructor(type, timestamp, device, info) {
-    this.aid = 0;
-    this.type = type;
-    this.device = device;
-    this.alarmTimestamp = new Date() / 1000;
-    this.timestamp = timestamp;
-    this.state = Constants.ST_INIT;
-
-    if (info) {
-      Object.assign(this, info);
-    }
-    //    this.validate(type);
-  }
-
+const {AlarmCore, sameQuarantine} = require('./AlarmCore');
+class Alarm extends AlarmCore {
   apply(config) {
     Object.assign(this, config);
   }
@@ -433,9 +420,7 @@ class NewDeviceAlarm extends Alarm {
   // a quarantine alarm is not a repeat of the discovery alarm, and a device put back into quarantine
   // after a move is reported every time. p.quarantine is a number when new and a string out of redis
   isDup(alarm) {
-    if (this["p.quarantine.move"] == "1")
-      return false;
-    return super.isDup(alarm) && (alarm["p.quarantine"] == "1") == (this["p.quarantine"] == "1");
+    return sameQuarantine(this, alarm) && super.isDup(alarm);
   }
 
   localizedNotificationContentKey() {

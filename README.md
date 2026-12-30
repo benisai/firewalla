@@ -8,7 +8,7 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 
 Checked items are implemented. Unchecked items are proposed work. The
 [verification checklist](standalone/README.md#project-checklist-through-phase-6r) tracks live
-hardware checks separately. **Current phase — 6R. Next proposed phase — 6S.**
+hardware checks separately. **Current phase — 6S. Next proposed phase — 6T.**
 
 ### Phase 1 — Repository audit
 
@@ -70,7 +70,7 @@ hardware checks separately. **Current phase — 6R. Next proposed phase — 6S.*
 - [x] 6P — [Custom domain, IPv4 and port rules](CHG-NOTES/phase-6p-rules.md)
 - [x] 6Q — [Application and category blocking for devices and groups](CHG-NOTES/phase-6q-apps.md)
 - [x] 6R — [Smart Queue, QoS and bandwidth limits](CHG-NOTES/phase-6r-qos.md)
-- [ ] 6S — Security alerts and notifications
+- [x] 6S — [Local security alerts and notifications](CHG-NOTES/phase-6s-alerts.md)
 - [ ] 6T — Configuration backup and restore
 - [ ] 6U — Regional and country blocking
 - [ ] 6V — Data usage limits and quotas

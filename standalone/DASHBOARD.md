@@ -348,3 +348,15 @@ wins. Remove and re-add a group to move it to the end. Deleted groups have no ef
 Use a client speed test to check the result. The dashboard speed test originates on Ubuntu
 and does not measure a client's queue. Only routed LAN/WAN IPv4 traffic is classified.
 An access point, Wi-Fi or slower Ethernet link may limit throughput first.
+
+### Alerts
+
+Open **Alerts** for the latest 500 local events. **Unread only** filters the list.
+**Mark read** and **Mark all read** apply to every dashboard session. Dismissing
+the banner only hides it in this tab. Use **Devices** to approve a pending MAC.
+Acknowledging a notification leaves the device policy unchanged.
+
+The dashboard polls authenticated `GET /v1/alerts` every 15 seconds. Send
+`POST /v1/alerts` with `{"id":42,"through":false}` for one alert, or set
+`through` to true to acknowledge through that ID, preserving newer arrivals.
+The inbox remains available during a FireMain outage while FireApi is running.

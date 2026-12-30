@@ -90,6 +90,7 @@ function route() {
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = link.hash.slice(2);
+  if (page==='alerts') { el('alertBanner').hidden=true; drawAlerts(); }
   for (const a of navLinks) {
     if (a === link) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
@@ -116,6 +117,7 @@ function session(active) {
     page = '';
     deviceScroll = 0;
     document.title = 'Firewalla · Local firewall';
+    clearAlerts();
     el('pendingCount').hidden = true;
     el('pendingCount').textContent = '';
     el('linkSummary').replaceChildren();
@@ -654,6 +656,7 @@ async function refresh() {
     if (res.status === 401) return session(false);
     if (!res.ok && res.status !== 503) throw Error();
     session(true);
+    refreshAlerts();
     if (res.status === 503) {
       el('snapshot').hidden = true;
       el('status').textContent = 'Waiting for FireMain and Redis. Retrying automatically.';
@@ -1695,3 +1698,69 @@ async function refreshFamily(change) {
     }
   } finally { if (seq===familySeq) familySaving=el('familyPanel').inert=false; }
 }
+
+// The inbox belongs to the firewall. Dismissing a banner is local to this tab.
+let alerts=[], alertSeq=0, newest=null;
+function clearAlerts() {
+  alertSeq++;
+  alerts=[];
+  newest=null;
+  el('alertBanner').hidden=el('alertCount').hidden=true;
+  el('unreadOnly').checked=false;
+  for (const id of ['alertRows','alertMessage','alertCount','alertStatus']) el(id).replaceChildren();
+}
+function describeAlert(a) {
+  const mac=a['p.device.mac'];
+  return mac ? [a.title,a.device===mac?null:a.device,a['p.device.ip'],mac].filter(Boolean).join(' · ') : a.title;
+}
+function drawAlerts() {
+  const unread=alerts.filter(a=>!a.read);
+  el('alertCount').hidden=!unread.length;
+  el('alertCount').textContent=unread.length || '';
+  el('markAll').disabled=!unread.length;
+  if (page!=='alerts') return;
+  const visible=el('unreadOnly').checked?unread:alerts;
+  el('alertStatus').textContent=visible.length?unread.length+' unread':alerts.length?'All caught up.':'No alerts yet.';
+  const rows=el('alertRows');
+  rows.replaceChildren();
+  for (const a of visible) {
+    const item=document.createElement('article'), label=document.createElement('div'), date=document.createElement('small');
+    label.textContent=describeAlert(a);
+    date.textContent=new Date(a.timestamp*1000).toLocaleString();
+    label.append(date);
+    item.append(label);
+    if (!a.read) {
+      item.className='unread';
+      const button=document.createElement('button');
+      button.textContent='Mark read';
+      button.onclick=()=>refreshAlerts({id:a.aid,through:false});
+      item.append(button);
+    }
+    rows.append(item);
+  }
+}
+async function refreshAlerts(change) {
+  const seq=++alertSeq;
+  try {
+    if (change && !(await api('/v1/alerts',change)).ok) throw Error();
+    if (seq!==alertSeq) return;
+    const res=await api('/v1/alerts');
+    if (!res.ok) throw Error();
+    const list=await res.json();
+    if (seq!==alertSeq) return;
+    alerts=list;
+    const latest=list.find(a=>!a.read);
+    if (!latest) el('alertBanner').hidden=true;
+    else if (page!=='alerts' && (newest===null || latest.aid>newest)) {
+      el('alertMessage').textContent=describeAlert(latest)+' · View alerts';
+      el('alertBanner').hidden=false;
+    }
+    newest=list[0]?.aid || 0;
+    drawAlerts();
+  } catch {
+    if (seq===alertSeq) el('alertStatus').textContent='Alerts unavailable. Retrying automatically.';
+  }
+}
+el('unreadOnly').onchange=drawAlerts;
+el('markAll').onclick=()=>{if (alerts.length) refreshAlerts({id:alerts[0].aid,through:true});};
+el('dismissAlert').onclick=()=>{el('alertBanner').hidden=true;};

@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6R
+## Project checklist through Phase 6S
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -15,6 +15,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6P. [Custom outbound rules for devices and groups](../CHG-NOTES/phase-6p-rules.md).
 - [x] 6Q. [Local application and category blocks](../CHG-NOTES/phase-6q-apps.md).
 - [x] 6R. [Smart Queue and device and group bandwidth limits](../CHG-NOTES/phase-6r-qos.md).
+- [x] 6S. [Local alerts and dashboard notifications](../CHG-NOTES/phase-6s-alerts.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -562,3 +563,15 @@ See [Phase 6Q](../CHG-NOTES/phase-6q-apps.md).
 - [ ] Run the isolated Linux check and verify throughput, priority under load, group sharing and reboot on Ubuntu.
 
 See [Phase 6R](../CHG-NOTES/phase-6r-qos.md).
+
+### Phase 6S — Local alerts and notifications
+
+- [x] Share the appliance alarm constructor and quarantine comparison with the standalone collector.
+- [x] Detect new devices, pending approvals, quarantine changes and device internet blocks or unblocks.
+- [x] Alert on sustained FireMain and Zeek monitoring failures and recovery.
+- [x] Store the last 500 notifications locally with read state and a persistent discovery baseline.
+- [x] Provide a signed-in inbox, unread badge, banner and read controls on desktop and mobile.
+- [x] Include in fresh installs and the `--alerts` upgrade.
+- [ ] Check new device alerts and retained read state after a reboot on Ubuntu.
+
+See [Phase 6S](../CHG-NOTES/phase-6s-alerts.md).

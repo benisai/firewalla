@@ -92,7 +92,11 @@ async function fixture(t) {
       return deviceControl.state();
     }
   };
-  const app = createApp({digest,deviceControl,now:()=>now,readFlows:async()=>batch,store:{
+  const alerts=require(process.cwd()+'/standalone/alerts').openAlerts(':memory:');
+  t.after(()=>alerts.close());
+  alerts.collect({...snapshot,devices:[]},now);
+  alerts.collect(snapshot,now);
+  const app = createApp({digest,deviceControl,now:()=>now,readFlows:async()=>batch,store:{alerts,
     lan:{read:async()=>({nic:{name:'lan0',ip:'10.0.0.1',cidr:'10.0.0.1/24'},last:{peer:'10.0.0.8',name:'lan0',at:now,download:420,upload:275,latency:2,loss:0}}),
       queue:async peer=>peer==='10.0.0.8' ? 202 : 400},
     speed:{read:async()=>({online:true,results}),queue:async()=>{
@@ -207,6 +211,13 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#menuToggle');
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
+  await page.waitForSelector('#alertBanner');
+  await visit('Alerts');
+  assert.match(await page.textContent('#alertRows'),/<b>Phone<\/b>/);
+  assert.equal(await page.locator('#alertRows b').count(),0);
+  await page.check('#unreadOnly');
+  await page.click('#markAll');
+  await page.waitForSelector('#alertStatus:text("All caught up")');
   await visit('Smart Queue');
   await page.check('#queueEnabled');
   await page.fill('#queueDown','90');
@@ -722,4 +733,18 @@ test('Smart Queue requires login, current revision and a known scope',async t=>{
   assert.equal((await request(path,{...value,download:'0'})).status,400);
   assert.equal((await (await request(path,value)).json()).qosActive,true);
   assert.equal((await request(path,value)).status,409);
+});
+
+test('alert inbox requires login and supports acknowledgement without FireMain',async t=>{
+  const {request,login,advance}=await fixture(t);
+  assert.equal((await request('/v1/alerts')).status,401);
+  assert.equal((await request('/v1/alerts',{id:1,through:true})).status,401);
+  await login();
+  advance(60000);
+  const [alarm]=await (await request('/v1/alerts')).json();
+  assert.equal(alarm.type,'ALARM_NEW_DEVICE');
+  assert.equal(alarm.read,false);
+  assert.equal((await request('/v1/alerts',{id:0,through:true})).status,400);
+  assert.equal((await request('/v1/alerts',{id:alarm.aid,through:false})).status,204);
+  assert.equal((await (await request('/v1/alerts')).json())[0].read,true);
 });

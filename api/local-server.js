@@ -104,6 +104,17 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     res.locals.sid = sid;
     next();
   });
+  // Read and acknowledge independently of FireMain so an outage remains visible.
+  app.get('/v1/alerts',(req,res)=>{
+    try { res.json(store.alerts.list()); }
+    catch { res.sendStatus(503); }
+  });
+  app.post('/v1/alerts',(req,res)=>{
+    const {id,through}=req.body || {};
+    if (!Number.isSafeInteger(id) || id<1 || typeof through!=='boolean') return res.sendStatus(400);
+    try { store.alerts.mark(id,through); res.sendStatus(204); }
+    catch { res.sendStatus(503); }
+  });
   app.post('/v1/session/logout', (req,res) => {
     sessions.delete(res.locals.sid);
     res.set('Set-Cookie','firewalla_session=; Max-Age=0; ' + ttl).sendStatus(204);
@@ -403,7 +414,13 @@ async function start() {
   const {call} = runtime.redis();
   const {names,rename} = require('../standalone/hosts');
   const history = openHistory(process.env.STATE_DIRECTORY ? join(process.env.STATE_DIRECTORY,'flows.sqlite') : ':memory:');
+  let alerts;
+  try {
+    alerts=require('../standalone/alerts').openAlerts(process.env.STATE_DIRECTORY ?
+      join(process.env.STATE_DIRECTORY,'alerts.sqlite') : ':memory:');
+  } catch (err) { console.error('Alert storage:',err.message); }
   const app = createApp({digest,history,store:{
+    alerts,
     lan:require('../standalone/lan').lan(call),
     speed:speed(call),
     quality:quality(call),
@@ -425,6 +442,21 @@ async function start() {
     } catch { app.locals.discoveryError = true; }
     finally { syncing = false; }
   };
+  let reading=false;
+  async function pollAlerts() {
+    if (!alerts || reading) return;
+    reading=true;
+    try {
+      let snapshot;
+      try { snapshot=JSON.parse(await call('get',runtime.config.snapshot)); }
+      catch (err) { console.error('Alert snapshot:',err.message); }
+      alerts.collect(snapshot);
+    } catch (err) { console.error('Alert collection:',err.message); }
+    finally { reading=false; }
+  }
+  pollAlerts();
+  const alarmTimer=setInterval(pollAlerts,15000);
+  server.once('close',()=>{clearInterval(alarmTimer);alerts?.close();});
   const timer = setInterval(collect,15000);
   server.once('close',()=>{clearInterval(timer);history.close();});
   collect();

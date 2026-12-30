@@ -97,7 +97,7 @@ header .brand{gap:10px}
 #navigation a:hover,#menuToggle:hover{background:#214454;color:white}
 #navigation [aria-current=page],#navigation [aria-current=page]:hover{color:#87f4d7;background:#194c51}
 #navigation .navLabel{color:#98b3bf;text-transform:uppercase;font-size:11px;letter-spacing:.12em;margin:28px 12px 10px;font-weight:650}
-#navigation #pendingCount{display:inline-block;border:0;background:#ffd68c;color:#623c07;margin-left:auto;font-size:12px;border-radius:15px;padding:1px 7px}
+#navigation #alertCount,#navigation #pendingCount{display:inline-block;border:0;background:#ffd68c;color:#623c07;margin-left:auto;font-size:12px;border-radius:15px;padding:1px 7px}
 #menuToggle{padding:6px;border:1px solid #54727e;background:transparent}
 #pageTitle:focus{outline:none}
 #status{color:#536e79;font-size:13px}
@@ -236,3 +236,11 @@ header .brand{gap:10px}
 #queuePanel select,#queuePanel input[type=number]{display:block;width:100%;min-width:0;font:inherit;font-weight:400;color:inherit;border:1px solid #cbd9df;background:white;border-radius:7px;box-sizing:border-box;padding:9px;margin-top:6px}
 #queuePanel .bar{margin:14px 0}
 @media(max-width:1050px){#queueRows fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}#queueRows label:first-child{grid-column:1/-1}}
+
+#alertBanner,#alertRows article{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;overflow-wrap:anywhere}
+#alertBanner{background:#fff3d9;border-radius:8px;margin-bottom:12px}
+#alertBanner a{color:#664000;font-weight:600}
+#alertRows article{border-top:1px solid #dae4ea}
+#alertRows article.unread{background:#eff9fa;border-left:3px solid #008476}
+#alertRows small{display:block;margin-top:4px;color:#466274}
+#alertRows button{flex-shrink:0}
