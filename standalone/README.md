@@ -413,6 +413,19 @@ Sign back in and select **Ad Block**. The interactive installer includes these c
 - [x] Estimate LAN DNS blocks by device and domain with 24-hour and seven-day counts.
 - [x] Test authentication, mobile controls, duplicate capture, reset and failed list activation.
 - [ ] Verify LAN capture, DNS exceptions, statistics and persistence on the mini PC.
-- [ ] Compare the public Firewalla dnsmasq fork with Ubuntu's resolver in isolation.
+- [x] Compare the public Firewalla dnsmasq fork with Ubuntu's resolver in isolation.
 
 See the [Phase 6G change note](../CHG-NOTES/phase-6g-adblock-dashboard.md).
+
+## Phase 6H — Native DNS block statistics
+
+After confirmed setup, run `sudo bash install-firewalla-ubuntu.sh --native-dns`.
+Use `--stock-dns` to return to Ubuntu DNS. The interactive setup keeps Ubuntu DNS by default.
+
+- [x] Verify the Firewalla source archive and build a separate DNS-only executable.
+- [x] Sync active block and allow rules to private Redis and test native UDP and TCP ACL records before redirecting filtered clients.
+- [x] Retain per-device exemptions, Ubuntu DHCP, stock fallback and separate dashboard totals.
+- [x] Test the fork in isolation, snapshot replay, reset, and staged 6G upgrade.
+- [ ] Verify Ubuntu build, client attribution, service failure recovery, rollback and reboot on the mini PC.
+
+See the [Phase 6H change note](../CHG-NOTES/phase-6h-native-dns.md).

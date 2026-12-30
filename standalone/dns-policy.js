@@ -45,7 +45,7 @@ function resolver({gateway,dnsmasq}) {
     'domain-needed','bogus-priv','strict-order','cache-size=1000','pid-file=',...upstream,''].join('\n');
 }
 
-function rules({lan,network,gateway},settings) {
+function rules({lan,network,gateway,nativeCapable},settings,native=false) {
   const {devices,protect,encrypted} = check(settings);
   const filter = [], nat = [];
   const overrides = Object.entries(devices).filter(([,state])=>(deviceAction(state)==='on')!==settings.default);
@@ -56,7 +56,7 @@ function rules({lan,network,gateway},settings) {
     for (const [mac,state] of [...overrides,[null,settings.default ? 1 : -1]]) {
       const filtered = deviceAction(state)==='on';
       const match = r=>mac ? r.mdl('mac','--mac-source '+mac) : r;
-      const target = gateway+':'+(filtered ? 53 : port);
+      const target = gateway+':'+(filtered ? (native ? 1054 : 53) : port);
       const rule = match(new Rule('nat').chn(redirect).pro(proto).dport(53));
       if (!protect) rule.dst(gateway);
       nat.push('-A '+rule.dnat(target).essential());
@@ -72,6 +72,8 @@ function rules({lan,network,gateway},settings) {
   return {
     filter:{chains:[plain,forward],hooks:[
       ...protocols.map(p=>'FIREWALLA_IN '+scope+' -d '+gateway+' -p '+p+' --dport '+port+' -g '+plain),
+      ...(nativeCapable ? protocols.map(p=>'FIREWALLA_IN '+scope+' -d '+gateway+' -p '+p+
+        ' --dport 1054 -m conntrack --ctstate DNAT --ctproto '+p+' --ctorigdstport 53 -j RETURN') : []),
       'FIREWALLA_FWD '+scope+' -j '+forward],lines:filter},
     nat:{chains:[redirect],hooks:protocols.map(p=>
       'PREROUTING '+scope+' -p '+p+' --dport 53 -j '+redirect),lines:nat}
@@ -95,9 +97,9 @@ function restore(input,test) {
 
 // Each table commits atomically. Validate both first, then undo the first
 // commit if the second fails. Never flush a router or administrator chain.
-function install(plan,next,old,run=restore) {
+function install(plan,next,old,run=restore,native=false) {
   const op = !old ? 'up' : !next ? 'down' : 'replace';
-  const specs = rules(plan,next || old);
+  const specs = rules(plan,next || old,native);
   const [first,last] = op==='down' ? ['nat','filter'] : ['filter','nat'];
   const input = key=>transaction(key,specs[key],op);
   run(input(first),true);
@@ -105,7 +107,7 @@ function install(plan,next,old,run=restore) {
   run(input(first),false);
   try { run(input(last),false); }
   catch (err) {
-    run(transaction(first,rules(plan,old || next)[first],!old?'down':!next?'up':'replace'),false);
+    run(transaction(first,rules(plan,old || next,native)[first],!old?'down':!next?'up':'replace'),false);
     throw err;
   }
 }
@@ -129,7 +131,9 @@ function selftest() {
   const plan = require('../firerouter/core/ubuntu').render(require('../firerouter/network/ubuntu.example.json'));
   const next = edit({...defaults,encrypted:true},['device','02:00:00:00:00:01','off']);
   restore('*filter\n:FIREWALLA_IN - [0:0]\n:FIREWALLA_FWD - [0:0]\nCOMMIT\n',false);
+  plan.nativeCapable=true;
   install(plan,next,null);
+  install(plan,next,next,restore,true);
   install(plan,defaults,next);
   install(plan,null,defaults);
   execFileSync('dnsmasq',['--test','--conf-file=-'],{input:resolver(plan),stdio:['pipe','pipe','pipe']});
@@ -140,9 +144,24 @@ async function main(args) {
   const [action] = args;
   if (action==='selftest') return selftest();
   const owner = runtime+'/owner.json';
+  const marker=runtime+'/native';
+  if (action==='native-on' || action==='native-off') {
+    const on=action==='native-on';
+    if (fs.existsSync(marker)===on) return;
+    const plan=read(owner);
+    if (!plan.nativeCapable) throw Error('Restart DNS policy first');
+    const settings=fs.existsSync(path) ? check(read(path)) : defaults;
+    const route=enabled=>restore(transaction('nat',rules(plan,settings,enabled).nat,'replace'),false);
+    if (on) fs.writeFileSync(marker,'active\n',{flag:'wx'});
+    try { route(on); }
+    catch (err) { if (on) fs.unlinkSync(marker); throw err; }
+    if (!on) fs.unlinkSync(marker);
+    return;
+  }
   if (action==='down') {
     if (fs.existsSync(owner)) {
       install(read(owner),null,defaults);
+      fs.rmSync(marker,{force:true});
       fs.unlinkSync(owner);
     }
     return;
@@ -176,8 +195,9 @@ async function main(args) {
     }
     fs.writeFileSync(runtime+'/plain.conf',resolver(plan),{mode:0o644});
     run('dnsmasq',['--test','--conf-file='+runtime+'/plain.conf']);
+    plan.nativeCapable=true;
     install(plan,old,null);
-    try { fs.writeFileSync(owner,JSON.stringify({lan,network,gateway}),{mode:0o600,flag:'wx'}); }
+    try { fs.writeFileSync(owner,JSON.stringify({lan,network,gateway,nativeCapable:true}),{mode:0o600,flag:'wx'}); }
     catch (err) { install(plan,null,old); throw err; }
     return;
   }
@@ -186,7 +206,8 @@ async function main(args) {
   if (active.lan!==lan || active.network!==network || active.gateway!==gateway)
     throw Error('Restart DNS policy after changing the router configuration');
   const next = await change(plan,old,args,s=>publish(path,tmp=>
-    fs.promises.writeFile(tmp,JSON.stringify(s)+'\n',{mode:0o600})));
+    fs.promises.writeFile(tmp,JSON.stringify(s)+'\n',{mode:0o600})),
+    (p,n,o)=>install(p,n,o,restore,fs.existsSync(marker)));
   console.log('DNS policy saved. Device overrides:',Object.keys(next.devices).length);
 }
 if (require.main===module) main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});

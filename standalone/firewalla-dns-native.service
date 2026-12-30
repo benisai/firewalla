@@ -1,0 +1,32 @@
+[Unit]
+Description=Firewalla native LAN DNS and ACL statistics
+After=firewalla-dns-policy.service
+BindsTo=firewalla-dns-policy.service
+PartOf=firewalla-dns-policy.service
+ConditionPathExists=/etc/firewalla/confirmed
+StartLimitIntervalSec=180
+StartLimitBurst=3
+
+[Service]
+Type=notify
+NotifyAccess=all
+DynamicUser=yes
+Group=firewalla-flows
+RuntimeDirectory=firewalla-dns-native
+RuntimeDirectoryMode=0750
+Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
+ExecStart=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/native-dns.js
+ExecStartPost=+/usr/bin/flock -w 30 /run/firewalla-dns.lock /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/dns-policy.js native-on
+ExecStopPost=+/usr/bin/flock -w 30 /run/firewalla-dns.lock /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/dns-policy.js native-off
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+MemoryMax=640M
+
+[Install]
+WantedBy=firewalla-dns-policy.service

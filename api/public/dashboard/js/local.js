@@ -881,6 +881,7 @@ function adClients() {
     if (!(name+' '+mac).toLowerCase().includes(el('adFind').value.toLowerCase().trim())) continue;
     const tr=row('adRows',[name,counts.get(mac)||0]);
     if (name!==mac) adLabel(tr.cells[0],mac);
+    if (mac.includes('.')) { tr.insertCell().textContent='IP only'; continue; }
     const select=document.createElement('select');
     select.setAttribute('aria-label','Ad blocking for '+name);
     for (const label of ['Inherit','On','Off']) select.add(new Option(label,label.toLowerCase()));
@@ -934,7 +935,11 @@ function showAds(s,reloadList=false) {
   el('adUpdate').disabled=s.busy || s.mode!=='normal';
   el('adUpdated').textContent=(s.updated?'Normal downloaded '+new Date(s.updated).toLocaleString():'Normal has not been downloaded.')+
     (s.mode==='normal'?' · Updates daily.':' · Automatic updates paused.');
-  el('adSource').textContent=s.capturing?'LAN capture active.':'Waiting for LAN DNS capture. Showing saved statistics.';
+  for (const [id,period] of [['adDay','24h'],['adWeek','7d']])
+    el(id).previousElementSibling.textContent=(s.native?'Native blocks':'Est. blocks')+' · '+period;
+  el('adMethod').textContent=s.native?'Firewalla DNS reports blocked queries directly. Repeated requests count separately.':
+    'Estimates use Zeek NXDOMAIN replies matching a filtered device and an active rule.';
+  el('adSource').textContent=s.native?(s.capturing?'Native DNS active.':'Waiting for native records.'):s.capturing?'LAN capture active.':'Waiting for LAN DNS capture. Showing saved statistics.';
   for (const [id,n] of [['adCount',s.blocked],['adDay',s.stats.day],['adWeek',s.stats.week]]) el(id).textContent=n.toLocaleString();
   const names=adNames();
   el('adTop').replaceChildren();

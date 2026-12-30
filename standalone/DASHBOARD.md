@@ -165,7 +165,12 @@ clear the inherited default and turn those devices on.
 domains without URLs or wildcards. Allow entries cover all subdomains and
 override blocking. Recent matches also have an Allow button.
 
-Statistics are estimates. A hit needs a LAN DNS NXDOMAIN reply, a matching
+With Phase 6H enabled, **Native blocks** counts Firewalla dnsmasq ACL block
+records. Each repeated request counts. An IP-only row means the resolver
+could not identify the MAC. Use the device's MAC row to change its policy.
+Counts switch sources when you switch resolvers. They are never added together.
+
+With Ubuntu DNS, statistics are estimates. A hit needs a LAN DNS NXDOMAIN reply, a matching
 filter rule and a filtered MAC. A naturally missing domain may match a rule.
 Unobserved traffic, cached answers and capture gaps can reduce counts.
 Clear statistics deletes saved matches and leaves settings unchanged.

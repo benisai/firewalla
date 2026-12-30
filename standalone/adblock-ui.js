@@ -10,6 +10,7 @@ const stats = require('./adblock-stats');
 const {deviceAction} = require('../sensor/adblockCore');
 const root='/etc/firewalla/adblock/';
 const owner='/run/firewalla-dns-policy/owner.json';
+const nativeActive=()=>fs.existsSync('/run/firewalla-dns-policy/native');
 const devices=root+'devices.json';
 const now=()=>Date.now()/1000;
 const read=file=>fs.readFileSync(file,'utf8');
@@ -63,14 +64,15 @@ function start() {
       const {active,live,policy}=settings();
       if (!active || !live) return;
       const plan=JSON.parse(read(owner));
+      const native=nativeActive();
       const since=Math.max(fs.statSync(owner).mtimeMs,fs.statSync(devices,{throwIfNoEntry:false})?.mtimeMs||0);
       // The snapshot belongs to the unprivileged capture process.
-      const fd=fs.openSync('/run/firewalla-zeek/flows.json',fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+      const fd=fs.openSync(native?'/run/firewalla-dns-native/hits.json':'/run/firewalla-zeek/flows.json',fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
       try {
         const st=fs.fstatSync(fd);
         if (!st.isFile() || st.size>16*1024*1024) return;
         const batch=JSON.parse(fs.readFileSync(fd,'utf8'));
-        capturing=db.collect(batch,plan,policy,current(),Math.max(since,modified)/1000,now());
+        capturing=db.collect(batch,plan,policy,current(),native?0:Math.max(since,modified)/1000,now(),native);
       } finally { fs.closeSync(fd); }
     } catch (err) { if (err.code!=='ENOENT') console.error('DNS statistics:',err.message); }
   }
@@ -78,9 +80,10 @@ function start() {
     if (m?.action==='status') {
       const {policy,active,live}=settings();
       const {mode,blocked}=current();
-      return {active,live,mode,blocked,capturing,busy,lastError,updated:fs.statSync(root+'normal.txt',{throwIfNoEntry:false})?.mtimeMs,
+      const native=nativeActive();
+      return {native,active,live,mode,blocked,capturing,busy,lastError,updated:fs.statSync(root+'normal.txt',{throwIfNoEntry:false})?.mtimeMs,
         ...policy,devices:Object.fromEntries(Object.entries(policy.devices).map(([k,v])=>[k,deviceAction(v)])),
-        stats:db.summary(now())};
+        stats:db.summary(now(),native)};
     }
     if (m?.action==='list') return listPage(m.list,m.search,m.page);
     const args=command(m);

@@ -37,21 +37,31 @@ function open(file) {
   const count = db.prepare('SELECT COUNT(*) AS n FROM hits');
   const week = 7*86400;
   function prune(now) { trim.run(now-week); }
-  function collect(batch,plan,policy,rules,since,now) {
+  function collect(batch,plan,policy,rules,since,now,native=false) {
+    if (native) {
+      if (!plan || batch?.gateway!==plan.gateway || !Array.isArray(batch.rows)) return false;
+      batch={interface:plan.lan,checkedAt:batch.checkedAt,negatives:batch.rows};
+    }
     if (!plan || batch?.interface!==plan.lan || !Array.isArray(batch.negatives) ||
         !Number.isFinite(batch.checkedAt) || Math.abs(batch.checkedAt/1000-now)>45) return false;
-    if (!rules.blocked || !batch.negatives.length) return true;
+    if ((!native && !rules.blocked) || !batch.negatives.length) return true;
     const lan = new BlockList();
     const [ip,prefix] = plan.network.split('/');
     lan.addSubnet(ip,Number(prefix));
     db.exec('BEGIN');
     try {
-      for (const e of batch.negatives.slice(-4096)) {
+      for (const e of batch.negatives.slice(native?-8192:-4096)) {
         if (!e || typeof e.id!=='string' || e.id.length>128 || !Number.isFinite(e.ts) ||
-            e.ts<Math.max(since,now-90) || e.ts>now+2 || typeof e.mac!=='string' || !isMac(e.mac) ||
-            !isIPv4(e.src) || !lan.check(e.src) || e.src===plan.gateway || !isIPv4(e.dst) ||
+            e.ts<Math.max(since,now-90) || e.ts>now+2 || typeof e.mac!=='string' ||
+            !isIPv4(e.src) || !lan.check(e.src) || e.src===plan.gateway || !isLocalDomainSuffixValid(e.domain)) continue;
+        if (native) {
+          if ((isMac(e.mac) || e.mac===e.src) && hitCount({ac:'block',reason:'adblock',ts:e.ts,ct:1},reset))
+            insert.run('native:'+e.id,e.ts,e.mac,e.domain);
+          continue;
+        }
+        if (!isMac(e.mac) || e.id.startsWith('native:') || !isIPv4(e.dst) ||
             (e.dst!==plan.gateway && (!policy.protect || lan.check(e.dst))) ||
-            !isLocalDomainSuffixValid(e.domain) || !rules.matches(e.domain)) continue;
+            !rules.matches(e.domain)) continue;
         const mode = deviceAction(policy.devices[e.mac]);
         if (mode==='off' || (mode==='inherit' && !policy.default)) continue;
         if (hitCount({ac:'block',reason:'adblock',ts:e.ts,ct:1},reset))
@@ -63,13 +73,15 @@ function open(file) {
     } catch (err) { db.exec('ROLLBACK'); throw err; }
     return true;
   }
-  function summary(now) {
+  function summary(now,native=false) {
+    const source=native ? "id LIKE 'native:%'" : "id NOT LIKE 'native:%'";
+    const query=sql=>db.prepare(sql.replace('WHERE ts','WHERE '+source+' AND ts'));
     const cutoff=now-86400;
-    const total=db.prepare('SELECT COUNT(*) n FROM hits WHERE ts>=?');
+    const total=query('SELECT COUNT(*) n FROM hits WHERE ts>=?');
     return {day:total.get(cutoff).n,week:total.get(now-week).n,
-      top:db.prepare('SELECT domain,count(*) n FROM hits WHERE ts>=? GROUP BY domain ORDER BY n DESC,domain LIMIT 10').all(cutoff),
-      devices:db.prepare('SELECT mac,count(*) n FROM hits WHERE ts>=? GROUP BY mac ORDER BY n DESC LIMIT 512').all(cutoff),
-      recent:db.prepare('SELECT ts,mac,domain FROM hits WHERE ts>=? ORDER BY ts DESC LIMIT 25').all(now-week)};
+      top:query('SELECT domain,count(*) n FROM hits WHERE ts>=? GROUP BY domain ORDER BY n DESC,domain LIMIT 10').all(cutoff),
+      devices:query('SELECT mac,count(*) n FROM hits WHERE ts>=? GROUP BY mac ORDER BY n DESC LIMIT 512').all(cutoff),
+      recent:query('SELECT ts,mac,domain FROM hits WHERE ts>=? ORDER BY ts DESC LIMIT 25').all(now-week)};
   }
   function clear(now) {
     db.exec('BEGIN;DELETE FROM hits;DELETE FROM settings;');

@@ -5,7 +5,7 @@ self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
-adModules=(standalone/{adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/adblockCore.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
+adModules=(standalone/{native-build.sh,native-dns.js,firewalla-dns-native.service,adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/adblockCore.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
 flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{flows,history}.js)
 hostModules=(net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
@@ -110,6 +110,9 @@ case ${1:-} in
     install -m 755 "$work/installer" "$out"
     echo "$out"
     exit 0 ;;
+  --native-dns|--stock-dns)
+    [[ $# == 1 ]] || die 'Expected one DNS option'
+    if [[ $1 == --native-dns ]]; then bash "$self" --adblock-ui; fi ;;
   --adblock-ui)
     [[ $# == 1 ]] || die 'Usage: --adblock-ui'
     bash "$self" --dns-policy
@@ -133,7 +136,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--native-dns|--stock-dns|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -157,6 +160,29 @@ flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
 dnsPolicy=firewalla-dns-policy.service
 dnsPlain=firewalla-dns-plain.service
+if [[ ${1:-} == --native-dns || ${1:-} == --stock-dns ]]; then
+  [[ ! -L $app && -f $app/.firewalla-managed && ! -e /etc/firewalla/safeguard-checkpoint ]] ||
+    die 'Finish managed router setup first'
+  native=firewalla-dns-native.service
+  marker=/run/firewalla-dns-policy/native
+  if [[ -e $units/$native || -L $units/$native ]]; then
+    [[ ! -L $units/$native ]] && cmp -s "$units/$native" "$app/standalone/$native" || die 'Unexpected native DNS unit'
+    systemctl disable --now "$native"
+  fi
+  [[ ! -e $marker ]] || die 'DNS fallback failed. Check the DNS policy journal.'
+  if [[ $1 == --stock-dns ]]; then echo 'Native DNS disabled.'; exit 0; fi
+  systemctl is-active --quiet "$dnsPolicy" || die 'Reboot to activate DNS policy, then repeat --native-dns'
+  [[ -z $(ss -H -lntu 'sport = :1054') ]] || die 'DNS port 1054 already in use'
+  bash "$app/standalone/native-build.sh"
+  install -m 0644 "$app/standalone/$native" "$units/$native"
+  systemctl daemon-reload
+  if systemctl start "$native" && [[ -f $marker ]] && systemctl enable "$native"; then
+    echo 'Native DNS verified. Manage filtering in Ad Block.'
+    exit 0
+  fi
+  systemctl disable --now "$native"
+  die 'Native DNS failed. Check journalctl -u firewalla-dns-native'
+fi
 check_dns_policy() {
   local src=$1 f
   for f in "$dnsPolicy" "$dnsPlain"; do
