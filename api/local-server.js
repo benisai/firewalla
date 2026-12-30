@@ -9,6 +9,7 @@ const {networkInterfaces} = require('node:os');
 const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
 const {getPreferredName} = require('../util/hostNames');
 const isMac = require('../net2/isMacAddress');
+const scheduleCore = require('../alarm/ScheduleCore');
 const {compile, validMac, sendDevice} = require('../standalone/policies');
 const dashboard = require('./routes/dashboard');
 
@@ -24,6 +25,7 @@ const {openHistory,maxPages} = require('../standalone/zeek/history');
 
 const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
+  schedule: (mac,schedule) => sendDevice({mac,schedule}),
   set: (mac,blocked) => sendDevice({mac,blocked}),
   automatic: sendDevice,
   adblock: message=>sendDevice(message,'/run/firewalla-adblock-ui.sock'),
@@ -307,6 +309,22 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       catch { res.sendStatus(503); }
     };
   }
+  app.post('/v1/host/:mac/schedule',async (req,res)=>{
+    const mac=req.params.mac.toUpperCase();
+    const schedule=req.body?.schedule;
+    if (!validMac(mac) || schedule===undefined || Object.keys(req.body).length!==1) return res.sendStatus(400);
+    try { if (schedule!==null) scheduleCore.validate(schedule); }
+    catch { return res.sendStatus(400); }
+    const {devices,interfaces,blocks,policies}=res.locals.snapshot;
+    if (!blocks || !deviceControl?.schedule) return res.sendStatus(503);
+    if (!policies?.schedules?.[mac] &&
+        !devices.some(d=>d.mac===mac && interfaces.some(i=>i.type==='lan' && i.uuid===d.intf)))
+      return res.sendStatus(404);
+    try {
+      const state=await deviceControl.schedule(mac,schedule);
+      res.json({schedule:state.schedules[mac]||null,paused:state.scheduled[mac]||null});
+    } catch { res.sendStatus(503); }
+  });
   app.post('/v1/host/:mac/internet',deviceAction('blocked','set'));
   app.post('/v1/host/:mac/quarantine',deviceAction('quarantined','quarantine'));
   app.post('/v1/host/:mac/name', async (req,res) => {

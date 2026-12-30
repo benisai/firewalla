@@ -32,7 +32,7 @@ failed() {
 
 healthy() {
   local service
-  for service in "$network" "$guard" firewalla-device.socket firewalla-dns-policy firewalla-dns-plain firewalla-lan-web firewalla-zeek firewalla@{api,router,main,monitor,speed}; do
+  for service in "$network" "$guard" firewalla-device.socket firewalla-schedule.timer firewalla-dns-policy firewalla-dns-plain firewalla-lan-web firewalla-zeek firewalla@{api,router,main,monitor,speed}; do
     systemctl is-active --quiet "$service" || return 1
   done
   "$app/bin/node" --no-addons "$app/standalone/dns-policy.js" probe

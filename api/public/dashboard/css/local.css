@@ -199,3 +199,12 @@ header .brand{gap:10px}
 #familyPanel select{width:auto}
 #familyFind{max-width:100%}
 @media(max-width:650px){#familyDefaults{grid-template-columns:100%}}
+#scheduleEditor{width:min(540px,94vw);max-height:90vh;border:0;border-radius:14px;padding:22px;color:#183f50}
+#scheduleEditor::backdrop{background:#112e3d88}
+#scheduleEditor fieldset{padding:14px;border:1px solid #cbd9df;border-radius:10px;margin:0 0 12px;min-width:0}
+#scheduleEditor select{max-width:100%;padding:7px;border:1px solid #cbd9df;border-radius:7px;background:white;color:inherit}
+#scheduleEditor p{font-size:14px;overflow-wrap:anywhere}
+#scheduleEditor .weekdays{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+#scheduleEditor .weekdays label{display:grid;justify-items:center;gap:4px;flex:1;font-size:13px;cursor:pointer}
+#scheduleEditor input[type=checkbox]{width:18px;height:18px;accent-color:#086455}
+#scheduleError{color:#973d25}

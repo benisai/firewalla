@@ -1,5 +1,21 @@
 # Ubuntu standalone startup
 
+## Project checklist through Phase 6N
+
+Checked items describe implemented features. The detailed sections below track remaining tests separately.
+
+- [x] Phases 1–3. Audit, Ubuntu dependencies, cloud-independent FireRouter, FireMain, local authentication and dashboard.
+- [x] Phase 4. Zeek, device flows, quality and interface monitoring, Ubuntu internet and LAN tests.
+- [x] Phase 5. IPv4 routing, host and IPv6 protection, interactive install with rollback, device blocking, quarantine, approvals and dashboard access.
+- [x] 6A–6D. Shared Firewalla and FireRouter code, Redis device records and Zeek processing.
+- [x] 6E–6J. Ad filtering, device DNS rules, native dnsmasq, logs, statistics and subscriptions.
+- [x] 6K–6M. Upstream DoH, adult filtering, SafeSearch and family bypass protection.
+- [x] 6N. [Weekly access and bedtime rules](../CHG-NOTES/phase-6n-schedules.md).
+- [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
+- [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
+- [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
+- [ ] Verify native filtering, upstream DoH, bypass restrictions and schedules with protected and exempt clients.
+
 ## Interactive two-port installation
 
 Use a dedicated Ubuntu Server amd64 host with systemd-networkd, one working DHCPv4
@@ -122,7 +138,7 @@ bash standalone/start.sh main
 - [x] Merge DHCP leases and passive neighbor records, report link counters and policy status.
 - [x] Test staged service startup, policy validation and device aging without cloud clients.
 - [ ] Verify actual iptables-restore, MAC matches, DHCP lease permissions and sensor values on Ubuntu.
-- [ ] Evaluate additional FireMain features such as schedules, tags and domain rules separately.
+- [ ] Evaluate additional FireMain features such as tags and general domain policies separately.
 - [ ] Verify actual packet filtering, reboot recovery and absence of vendor traffic.
 
 - [x] Start FireApi locally without pairing, cloud clients or external assets.
@@ -492,3 +508,13 @@ See the [Phase 6L change note](../CHG-NOTES/phase-6l-family.md).
 - [ ] Verify live Ubuntu forwarding counters, exempt clients, upstream DoH and reboot persistence.
 
 See the [Phase 6M change note](../CHG-NOTES/phase-6m-bypass.md).
+
+### Phase 6N — Scheduled internet and bedtime
+
+- [x] Save per-device weekly windows, time zones, overnight rules and exceptions in Devices.
+- [x] Restore on router startup and check each minute under the existing policy lock.
+- [x] Keep manual blocks and quarantine in force and preserve the manual policy file.
+- [x] Test DST, boundaries, rollback, API access, browser editing and simulated 6M upgrade.
+- [ ] Test live transitions, active traffic and reboot during bedtime on the Ubuntu mini PC.
+
+See [Phase 6N](../CHG-NOTES/phase-6n-schedules.md).

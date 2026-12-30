@@ -89,6 +89,7 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 | POST /v1/host/:mac/approve | Approve a pending MAC with approve set to true |
 | POST /v1/host/:mac/revoke | Move a saved approval to pending quarantine with revoke set to true |
 | POST /v1/host/:mac/quarantine | Set quarantined to true or false. Release also works for saved offline devices. |
+| POST /v1/host/:mac/schedule | Replace weekly hours with a schedule object or clear with null |
 | POST /v1/host/:mac/internet | Set blocked to true or false with device controls enabled |
 | POST /v1/policy/preview | Validate a policy array and return the proposed rules |
 
@@ -258,3 +259,18 @@ After upgrading with `--family`, either active Family setting also applies bypas
 IP and protocol drops appear only in firewall counters. A device needing a work VPN can be exempted
 by setting both Family overrides to Off. This also removes its adult and SafeSearch restrictions.
 See [coverage and verification](../CHG-NOTES/phase-6m-bypass.md).
+
+### Device schedules
+
+Open **Devices → Schedule** beside a LAN client. Verify the time zone, which starts with your
+browser's zone. Set up to eight weekly windows per device. Each day marks the start of a window.
+For example, Sunday 21:00 to 07:00 ends Monday morning. The start is included and the end is excluded.
+
+- **Bedtime** pauses internet during that window.
+- **Access hours** restricts internet to the union of the access windows. Days with no matching
+  window stay blocked. Bedtime wins on overlaps.
+- Manual blocks, quarantine and other firewall restrictions still apply during access hours.
+  To remove a schedule, choose **Edit schedule**, remove every window and save.
+
+The Ubuntu router enforces the saved time zone even with the browser closed. A client changing
+its MAC address is treated as a different device. Local traffic on the same switch may continue.

@@ -33,7 +33,7 @@ sources() {
   local pin
   for f in "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
-    standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
+    standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service alarm/ScheduleCore.js standalone/firewalla-schedule.timer standalone/firewalla-schedule.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -144,6 +144,7 @@ case ${1:-} in
     bash "$self" --device-controls
     exec bash "$self" --lan-web ;;
   --lan-web) [[ $# == 1 ]] || die "Usage: --lan-web" ;;
+  --schedules) [[ $# == 1 ]] || die "Usage: --schedules"; exec bash "$self" --device-controls ;;
   --device-controls) [[ $# == 1 ]] || die "Usage: --device-controls" ;;
   --harden|--confirm-hardening)
     [[ $# == 2 && -n $2 ]] || die 'Pass "$SSH_CONNECTION" from a WAN IPv4 SSH session' ;;
@@ -151,7 +152,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -451,6 +452,12 @@ if [[ ${1:-} == --device-controls ]]; then
   done
   drop=firewalla@api.service.d/device.conf
   qdrop=firewalla-network.service.d/quarantine.conf
+  for unit in firewalla-schedule.timer firewalla-schedule.service; do
+    if [[ -e $units/$unit || -L $units/$unit ]]; then
+      [[ ! -L $units/$unit ]] && cmp -s "$units/$unit" "$work/app/standalone/$unit" || die "Unexpected unit $unit"
+      touch "$work/existing-$unit"
+    fi
+  done
   for file in "$units/$qdrop" "$units/$drop" "$units/firewalla-device.socket" "$units/firewalla-device@.service"; do
     if [[ -e $file || -L $file ]]; then
       [[ ! -L $file ]] && cmp -s "$work/app/standalone/${file##*/}" "$file" || die "Unexpected existing $file"
@@ -469,7 +476,7 @@ if [[ ${1:-} == --device-controls ]]; then
       fi
     done
   fi
-  changes=(net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
+  changes=(alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
            api/public/dashboard/local.html api/public/dashboard/css/local.css)
   # The API also imports flow history. Older routers lack the shared 6D modules.
   flow_changed=0
@@ -488,7 +495,7 @@ if [[ ${1:-} == --device-controls ]]; then
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
     if [[ ! -e $app/$f ]]; then
       case "$f" in
-        standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
+        alarm/ScheduleCore.js|standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
       esac
     fi
     [[ -f $app/$f && ! -L $app/$f ]] || die "Missing managed $f"
@@ -511,6 +518,10 @@ if [[ ${1:-} == --device-controls ]]; then
   rollback_devices() {
     trap - EXIT
     set +e
+    if [[ ! -f $work/existing-firewalla-schedule.timer ]]; then systemctl disable --now firewalla-schedule.timer; fi
+    for unit in firewalla-schedule.timer firewalla-schedule.service; do
+      if [[ ! -f $work/existing-$unit ]]; then rm -f "$units/$unit"; fi
+    done
     if [[ ! -f $work/existing ]]; then
       systemctl disable --now firewalla-device.socket
       rm -f "$units/$drop" "$units/firewalla-device.socket" "$units/firewalla-device@.service"
@@ -539,6 +550,7 @@ if [[ ${1:-} == --device-controls ]]; then
   trap rollback_devices EXIT
   install -D -m 0644 "$work/app/standalone/quarantine.conf" "$units/$qdrop"
   install -m 0644 "$work/app/standalone/"firewalla-device{.socket,@.service} "$units/"
+  install -m 0644 "$work/app/standalone/"firewalla-schedule.{service,timer} "$units/"
   install -D -m 0644 "$work/app/standalone/device.conf" "$units/$drop"
   for f in "${changes[@]}"; do
     install -m 0644 "$work/app/$f" "$app/$f.new"
@@ -548,7 +560,7 @@ if [[ ${1:-} == --device-controls ]]; then
     for f in "${adUnits[@]}"; do install -m 0644 "$work/app/standalone/$f" "$units/"; done
   fi
   systemctl daemon-reload
-  systemctl enable --now firewalla-device.socket
+  systemctl enable --now firewalla-device.socket firewalla-schedule.timer
   # Node resolves package metadata from cwd. The probe user cannot enter a private home.
   cd "$app"
   "$app/bin/node" --no-addons -e 'require("./standalone/zeek/history"); require("./net2/HostRecords")'
@@ -576,7 +588,7 @@ if [[ ${1:-} == --device-controls ]]; then
   setpriv --reuid=nobody --regid=firewalla-device --clear-groups "$app/bin/node" --no-addons "$app/standalone/policies.js" probe
   if systemctl restart firewalla@api && curl -q -fs --noproxy '*' --retry 5 --retry-connrefused --max-time 5 http://127.0.0.1:8838/dashboard/ >/dev/null; then
     trap cleanup EXIT
-    echo 'Device controls ready. Sign back in and review Devices > Approved. Routing unchanged.'
+    echo 'Device controls ready. Sign back in and open Devices > Schedule. Routing unchanged.'
     exit 0
   fi
   die 'Dashboard failed its startup check.'

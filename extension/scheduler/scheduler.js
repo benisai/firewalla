@@ -43,6 +43,7 @@ const policyTimers = {} // if policy timer exists, if means it's activated
 
 const INVALIDATE_POLICY_TRESHOLD = 2 * 60 // if the cronjob is not active in 2 minutes, just unenforce the policy => meaning it's out of cronjob range
 
+const {remaining} = require('../../alarm/ScheduleCore.js')
 const MIN_DURATION = 2 * 60
 
 // Minutes: 0-59
@@ -97,11 +98,7 @@ class PolicyScheduler {
 
     const diff = now.diff(moment(lastDate).tz(sysManager.getTimezone()), 'seconds')
 
-    if (diff < duration - MIN_DURATION) {
-      return duration - diff // how many seconds left
-    } else {
-      return 0
-    }
+    return remaining(duration, diff, MIN_DURATION)
   }
 
   async enforce(policy) {

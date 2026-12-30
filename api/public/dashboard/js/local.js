@@ -122,6 +122,10 @@ function session(active) {
     clearDoh();
     clearDns();
     clearFamily();
+    editor.close();
+    windowsList.replaceChildren();
+    el('scheduleName').textContent='';
+    delete editor.dataset.mac;
     clearQuality();
     trafficSeq++;
     el('trafficChart').width = 1;
@@ -167,6 +171,65 @@ for (const button of document.querySelectorAll('#accessTools .accessFilters butt
     devices();
   };
 }
+const editor=el('scheduleEditor');
+const windowsList=el('scheduleWindows');
+const zoneSelect=el('scheduleZone');
+function addWindow(w={mode:'bedtime',days:[0,1,2,3,4,5,6],start:'21:00',end:'07:00'}) {
+  const field=el('windowTemplate').content.firstElementChild.cloneNode(true);
+  for (const key of ['mode','start','end']) field.querySelector('[name='+key+']').value=w[key];
+  for (const day of [1,2,3,4,5,6,0]) {
+    const label=document.createElement('label');
+    const check=document.createElement('input');
+    check.type='checkbox';
+    check.value=day;
+    check.checked=w.days.includes(day);
+    label.append(check,['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][day]);
+    field.querySelector('.weekdays').append(label);
+  }
+  field.querySelector('button').onclick=()=>{field.remove(); el('addWindow').disabled=false;};
+  windowsList.append(field);
+  el('addWindow').disabled=windowsList.children.length>=8;
+}
+function openSchedule(device) {
+  const saved=data.policies?.schedules?.[device.mac];
+  editor.dataset.mac=device.mac;
+  el('scheduleName').textContent=device.name+' · '+device.mac;
+  el('scheduleError').textContent='';
+  const zone=saved?.zone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+  zoneSelect.replaceChildren();
+  for (const z of new Set([zone,'UTC',...(Intl.supportedValuesOf?.('timeZone')||[])]))
+    zoneSelect.add(new Option(z,z));
+  windowsList.replaceChildren();
+  if (saved) saved.windows.forEach(addWindow);
+  else addWindow();
+  editor.showModal();
+}
+el('addWindow').onclick=()=>addWindow();
+el('cancelSchedule').onclick=()=>editor.close();
+el('scheduleForm').onsubmit=async e=>{
+  e.preventDefault();
+  const mac=editor.dataset.mac;
+  const windows=Array.from(windowsList.children,field=>({
+    mode:field.querySelector('select').value,
+    days:Array.from(field.querySelectorAll(':checked')).filter(c=>c.type==='checkbox').map(c=>Number(c.value)),
+    start:field.querySelector('[name=start]').value,end:field.querySelector('[name=end]').value
+  }));
+  const error=el('scheduleError');
+  if (windows.some(w=>!w.days.length||w.start===w.end)) {
+    error.textContent='Select a start day and two different times for each window.';
+    return;
+  }
+  const schedule=windows.length?{zone:zoneSelect.value,windows}:null;
+  editor.inert=true;
+  try {
+    const res=await api('/v1/host/'+encodeURIComponent(mac)+'/schedule',{schedule});
+    if (res.status===401) return session(false);
+    if (!res.ok) throw Error();
+    editor.close();
+    await refresh();
+  } catch { error.textContent='Could not save. Check the device and policy service.'; }
+  finally { editor.inert=false; }
+};
 function toggleInternet(device) {
   return controlDevice(device,'internet',{blocked:!data.blocks.includes(device.mac)});
 }
@@ -220,6 +283,7 @@ function devices() {
   el('devices').replaceChildren();
   const q = el('search').value.trim().toLowerCase();
   const blockedSet = new Set(data.blocks || []);
+  const allBlocks=new Set([...blockedSet,...Object.keys(data.policies?.scheduled||{})]);
   const isolatedSet = new Set(data.quarantined || []);
   const approvedSet = new Set(data.auto?.approved || []);
   const reviewing = accessFilter === 'approvedAccess';
@@ -237,16 +301,16 @@ function devices() {
   el('pendingAccess').textContent = 'Pending approval · '+pendingSet.size;
   el('accessTools').hidden = !data.blocks;
   if (!data.blocks) accessFilter = 'allAccess';
-  el('blockedAccess').textContent = 'Internet blocked · '+blockedSet.size;
+  el('blockedAccess').textContent = 'Internet blocked · '+allBlocks.size;
   el('isolatedAccess').textContent = 'Quarantined · '+isolatedSet.size;
   for (const button of document.querySelectorAll('#accessTools .accessFilters button'))
     button.setAttribute('aria-pressed',String(button.id === accessFilter));
   const listed = [...data.devices,...(data.offlineDevices || [])];
   const live = new Set(listed.map(d=>d.mac));
-  const saved = reviewing ? approvedSet : new Set([...blockedSet,...isolatedSet,...pendingSet]);
+  const saved = reviewing ? approvedSet : new Set([...blockedSet,...isolatedSet,...pendingSet,...Object.keys(data.policies?.schedules||{})]);
   const offline = [...saved].filter(mac => !live.has(mac))
     .map(mac => ({mac,name:data.savedNames?.[mac] || (pendingSet.has(mac)?'New device':'Saved device'),status:'offline',saved:true}));
-  const filters = {approvedAccess:approvedSet,pendingAccess:pendingSet,blockedAccess:blockedSet,isolatedAccess:isolatedSet};
+  const filters = {approvedAccess:approvedSet,pendingAccess:pendingSet,blockedAccess:allBlocks,isolatedAccess:isolatedSet};
   const matches = [...listed,...offline].filter(d=>
     (!filters[accessFilter] || filters[accessFilter].has(d.mac)) &&
     [d.name,d.ip,d.mac].join(' ').toLowerCase().includes(q));
@@ -266,9 +330,12 @@ function devices() {
     const actions = tr.insertCell();
     const buttons = d.saved ? [] : [['Flows',showFlows],['Rename',rename],['Draft block',draft]];
     if (data.blocks) {
-      if (blocked || isolated || pending) {
+      const pause=data.policies?.scheduled?.[d.mac];
+      const scheduled=data.policies?.schedules?.[d.mac];
+      if (scheduled || (!pending && !d.saved)) buttons.push([scheduled?'Edit schedule':'Schedule',openSchedule]);
+      if (blocked || isolated || pending || pause) {
         tr.cells[3].textContent = '';
-        for (const label of [pending && 'Pending approval',isolated && 'Quarantined',blocked && 'Internet blocked'].filter(Boolean)) {
+        for (const label of [pending && 'Pending approval',isolated && 'Quarantined',blocked && 'Internet blocked',pause].filter(Boolean)) {
           const badge = document.createElement('span');
           badge.textContent = label;
           badge.className = label === 'Quarantined' ? 'isolatedBadge' : 'blockedBadge';

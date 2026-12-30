@@ -1,0 +1,18 @@
+[Unit]
+Description=Reconcile Firewalla device internet schedules
+After=firewalla-network.service
+Requisite=firewalla-network.service
+ConditionPathExists=/etc/firewalla/device-schedules.json
+ConditionPathExists=/run/firewalla-network/policies.json
+
+[Service]
+Type=oneshot
+Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
+ExecStart=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/policies.js tick
+TimeoutStartSec=35
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+PrivateTmp=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW

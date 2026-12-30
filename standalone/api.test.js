@@ -21,6 +21,7 @@ async function fixture(t) {
   }]};
   let config = {enabled:false,target:'1.1.1.1',minutes:5};
   const results = [];
+  const schedules={};
   let blocked = [], quarantined = [];
   let auto = {enabled:false,approved:[],pending:[]};
   const lists={block:[],allow:[],normal:[]};
@@ -52,7 +53,12 @@ async function fixture(t) {
       if (action==='list') return {entries:lists[list],matched:lists[list].length};
       return {ok:true};
     },
-    state:()=>({rules:2+blocked.length,blocked,quarantined,auto}),
+    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{}}),
+    schedule:(mac,schedule)=>{
+      if (schedule) schedules[mac]=schedule;
+      else delete schedules[mac];
+      return deviceControl.state();
+    },
     automatic:request=>{
       if (request.approve) auto = {...auto,approved:[...auto.approved,request.approve],pending:[]};
       else if (request.revoke) auto = {...auto,approved:auto.approved.filter(m=>m!==request.revoke),
@@ -272,6 +278,16 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.goBack();
   await page.waitForSelector('#devices tr');
   assert.equal(new URL(page.url()).hash,'#/devices');
+  await page.getByRole('button',{name:'Schedule',exact:true}).click();
+  await page.click('#addWindow');
+  await page.selectOption('#scheduleWindows fieldset:last-child select','access');
+  await page.click('#scheduleForm button.primary');
+  await page.getByRole('button',{name:'Edit schedule'}).click();
+  assert.equal(await page.locator('#scheduleWindows fieldset').count(),2);
+  await page.click('#scheduleWindows button');
+  await page.click('#scheduleWindows button');
+  await page.click('#scheduleForm button.primary');
+  await page.waitForSelector('#devices button:text-is("Schedule")');
   await page.getByRole('button',{name:'Block internet',exact:true}).click();
   await page.waitForSelector('#devices .blockedBadge:text("Internet blocked")');
   page.once('dialog',dialog=>dialog.accept());
@@ -556,4 +572,17 @@ test('ad block controls require authentication, a supported command and a valid 
   assert.equal((await request(path,{action:'up'})).status,400);
   assert.equal((await request(path,{action:'device',mac:'bad',value:'on'})).status,400);
   assert.equal((await (await request(path)).json()).stats.day,5);
+});
+
+test('schedules require login, valid windows and an observed or scheduled device',async t=>{
+  const {request,login,snapshot}=await fixture(t);
+  const path='/v1/host/'+mac+'/schedule';
+  const body={schedule:{zone:'UTC',windows:[{mode:'bedtime',days:[1],start:'21:00',end:'06:30'}]}};
+  assert.equal((await request(path,body)).status,401);
+  await login();
+  assert.equal((await request(path,{schedule:{}})).status,400);
+  assert.equal((await request(path.replace(mac,'02:00:00:00:00:02'),body)).status,404);
+  assert.deepEqual((await (await request(path,body)).json()).schedule,body.schedule);
+  snapshot.devices=[];
+  assert.equal((await request(path,{schedule:null})).status,200);
 });

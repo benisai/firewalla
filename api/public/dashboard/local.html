@@ -139,6 +139,30 @@
         <tbody id="devices"></tbody>
       </table></div>
     </section>
+    <dialog id="scheduleEditor" aria-labelledby="scheduleTitle">
+      <form id="scheduleForm">
+        <h2 id="scheduleTitle">Internet schedule</h2>
+        <p id="scheduleName"></p>
+        <label>Time zone <select id="scheduleZone"></select></label>
+        <p>Choose the days each window starts. An earlier end time means the next day.</p>
+        <p>Access hours restrict internet to the selected windows. Bedtime, manual blocks and quarantine always take priority.</p>
+        <div id="scheduleWindows"></div>
+        <button id="addWindow" type="button">+ Add window</button>
+        <p>Remove all windows and save to clear this schedule.</p>
+        <p role="alert" id="scheduleError"></p>
+        <div class="bar"><button type="button" id="cancelSchedule">Cancel</button>
+          <button class="primary" type="submit">Save schedule</button></div>
+      </form>
+    </dialog>
+    <template id="windowTemplate">
+      <fieldset>
+        <div class="bar"><select name="mode" aria-label="Window type"><option value="bedtime">Bedtime</option><option value="access">Access hours</option></select>
+          <button type="button">Remove</button></div>
+        <div class="weekdays"></div>
+        <div class="bar"><label>Start <input name="start" type="time" required></label>
+          <label>End <input name="end" type="time" required></label></div>
+      </fieldset>
+    </template>
     <section class="panel" data-pages="family" id="familyPanel">
       <div class="bar"><h2>Family protection</h2><span id="familyStatus" role="status"></span></div>
       <p>Network defaults apply to new and existing devices that inherit them. You can leave both off and protect individual devices below.</p>

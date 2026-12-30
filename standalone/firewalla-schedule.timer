@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Firewalla internet schedules every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+OnClockChange=yes
+
+[Install]
+WantedBy=timers.target

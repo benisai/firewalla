@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 const {isIPv4} = require('node:net');
 const {Address4} = require('ip-address');
+const scheduleCore = require('../alarm/ScheduleCore');
 const PolicyCore = require('../alarm/PolicyCore');
 const {Rule} = require('../net2/Iptables');
 const isMac = require('../net2/isMacAddress');
@@ -70,10 +71,10 @@ function apply(plan, execute = execFileSync) {
 }
 
 // A dashboard pause always precedes manual exceptions. Never edit policies.json.
-function combined(manual, blocked) {
+function combined(manual, blocked, scheduled={}) {
   if (!Array.isArray(blocked) || blocked.length > 512 || !blocked.every(validMac))
     throw Error('Invalid block list');
-  const first = compile(blocked.map(target => ({type:'mac',target,action:'block'})));
+  const first = compile([...new Set([...blocked,...Object.keys(scheduled)])].map(target => ({type:'mac',target,action:'block'})));
   const base = compile(manual);
   return {count:first.count + base.count, rules:first.rules + base.rules,
     input:first.input.replace(/COMMIT\n$/, '') + base.input.split('\n').slice(2).join('\n')};
@@ -129,11 +130,13 @@ function automatic(request, {config='/etc/firewalla/',runtime='/run/firewalla-ne
   return next;
 }
 
-function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', install=apply, isolate=quarantine.enforce} = {}) {
+function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', install=apply, now=Date.now(), isolate=quarantine.enforce} = {}) {
   const manual = config + 'policies.json', blocks = config + 'device-blocks.json';
   const isolated = config + 'device-quarantine.json';
   const changingIsolation = action === 'device' && typeof request?.quarantined === 'boolean';
-  const file = changingIsolation ? isolated : blocks;
+  const scheduleFile=config+'device-schedules.json';
+  const scheduling=action==='device' && Object.hasOwn(request||{},'schedule');
+  const file = scheduling ? scheduleFile : changingIsolation ? isolated : blocks;
   const status = runtime + 'policies.json';
   const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
   const auto = fs.existsSync(config+'new-devices.json') ? read(config+'new-devices.json') : quarantine.defaults;
@@ -144,18 +147,27 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const priorIsolation = fs.existsSync(isolated) ? read(isolated) : [];
   quarantine.validate(priorIsolation);
   let quarantined = priorIsolation;
-  const previous = combined(base, saved);
+  const original=fs.existsSync(scheduleFile)?read(scheduleFile):{};
+  const schedules={...original};
+  const current=action==='device'||action==='tick'?read(status):null;
+  const previous = combined(base,saved,current?.scheduled);
+  const prior=scheduling?original:changingIsolation?priorIsolation:saved;
   let blocked = saved;
-  if (action === 'device') {
-    const current = read(status);
+  if (current) {
     if (current.digest !== digest && !(current.digest === undefined && current.rules === 0 &&
         !fs.existsSync(manual) && !saved.length)) throw Error('Reload manual policies first');
     if (JSON.stringify(current.blocked || []) !== JSON.stringify(saved)) throw Error('Block state mismatch');
     if (JSON.stringify(current.quarantined || []) !== JSON.stringify(priorIsolation)) throw Error('Quarantine state mismatch');
-    if (!request || (!changingIsolation && typeof request.blocked !== 'boolean') || !validMac(request.mac) ||
+    if (JSON.stringify(current.schedules||{})!==JSON.stringify(original)) throw Error('Schedule state mismatch');
+  }
+  if (action==='device') {
+    if (!request || (!scheduling && !changingIsolation && typeof request.blocked !== 'boolean') || !validMac(request.mac) ||
         Object.keys(request).length !== 2) throw Error('Invalid device request');
     const mac = request.mac.toUpperCase();
-    if (changingIsolation) {
+    if (scheduling) {
+      if (request.schedule===null) delete schedules[mac];
+      else schedules[mac]=request.schedule;
+    } else if (changingIsolation) {
       quarantined = priorIsolation.filter(m => m !== mac);
       if (request.quarantined) quarantined.push(mac);
       quarantine.validate(quarantined);
@@ -164,22 +176,26 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
       if (request.blocked) blocked.push(mac);
     }
   }
-  const plan = combined(base, blocked);
-  const next = {count:plan.count,rules:plan.rules,blocked,quarantined,auto,digest,appliedAt:Date.now()};
+  const scheduled=changingIsolation?(current.scheduled||{}):scheduleCore.evaluate(schedules,now,validMac);
+  const same=JSON.stringify(current?.scheduled||{})===JSON.stringify(scheduled);
+  if (action==='tick' && same) return current;
+  const plan=combined(base,blocked,scheduled);
+  const next = {count:plan.count,rules:plan.rules,blocked,quarantined,auto,schedules,scheduled,digest,appliedAt:Date.now()};
   const changed = action === 'device';
   fs.writeFileSync(status + '.new', JSON.stringify(next), {mode:0o644});
-  if (changed) fs.writeFileSync(file + '.new', JSON.stringify(changingIsolation ? quarantined : blocked), {mode:0o600});
+  if (changed) fs.writeFileSync(file + '.new', JSON.stringify(scheduling?schedules:changingIsolation ? quarantined : blocked), {mode:0o600});
   // Restore quarantine before replacing FireRouter's initial forwarding guard.
-  if (!changed || changingIsolation) isolate(quarantined,action,auto);
+  if ((!changed && action!=='tick') || changingIsolation) isolate(quarantined,action,auto);
   if (!changingIsolation) install(plan);
   try {
     if (changed) fs.renameSync(file + '.new', file);
     fs.renameSync(status + '.new', status);
   } catch (err) {
+    if (action==='tick') install(previous);
     if (changed) {
       if (changingIsolation) isolate(priorIsolation,action,auto);
-      else install(previous);
-      fs.writeFileSync(file + '.new', JSON.stringify(changingIsolation ? priorIsolation : saved), {mode:0o600});
+      if (!changingIsolation) install(previous);
+      fs.writeFileSync(file + '.new', JSON.stringify(prior), {mode:0o600});
       fs.renameSync(file + '.new', file);
     }
     throw err;
@@ -236,7 +252,7 @@ function main(action, arg) {
     quarantine.selftest();
     return apply(combined([],['02:00:00:00:00:01']));
   }
-  if (!['init','reload','device','cleanup'].includes(action) || process.platform !== 'linux' || process.getuid() !== 0)
+  if (!['init','reload','device','cleanup','tick'].includes(action) || process.platform !== 'linux' || process.getuid() !== 0)
     throw Error('Ubuntu policy helper only');
   if (arg !== 'locked') {
     execFileSync('/usr/bin/flock',['-w','5','/run/firewalla-policy.lock',process.execPath,
@@ -244,6 +260,7 @@ function main(action, arg) {
     return;
   }
   if (action === 'cleanup') return quarantine.enforce([],action);
+  if (action==='tick') execFileSync('/usr/bin/systemctl',['is-active','--quiet','firewalla-network.service']);
   if (action !== 'device') return update(action);
   // One bounded message per systemd socket instance. No paths or rule text.
   const buffer = Buffer.alloc(12289);

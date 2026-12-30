@@ -188,3 +188,53 @@ test('failed revoke never publishes a false quarantine or loses approval',t=>{
   assert.deepEqual(JSON.parse(fs.readFileSync(opts.config+'new-devices.json')).approved,[mac]);
   assert.deepEqual(JSON.parse(fs.readFileSync(opts.runtime+'policies.json')).auto.approved,[mac]);
 });
+
+const {reason,validate}=require(process.cwd()+'/alarm/ScheduleCore');
+const night={mode:'bedtime',days:[0],start:'21:00',end:'07:00'};
+const weekly={zone:'UTC',windows:[night]};
+test('overnight windows use start days, inclusive starts, exclusive ends and bedtime precedence',()=>{
+  const schedule={zone:'UTC',windows:[night,{mode:'access',days:[0],start:'19:00',end:'23:00'}]};
+  assert.equal(reason(schedule,Date.parse('2026-01-04T18:59Z')),'Outside access hours');
+  assert.equal(reason(schedule,Date.parse('2026-01-04T19:00Z')),null);
+  assert.equal(reason(schedule,Date.parse('2026-01-04T21:00Z')),'Bedtime');
+  assert.equal(reason(weekly,Date.parse('2026-01-05T06:59Z')),'Bedtime');
+  assert.equal(reason(weekly,Date.parse('2026-01-05T07:00Z')),null);
+  assert.equal(reason(weekly,Date.parse('2026-01-05T22:00Z')),null);
+});
+test('weekly rules use local wall time through DST and reject invalid input',()=>{
+  const s={zone:'America/New_York',windows:[{...night,days:[6]}]};
+  for (const time of ['2026-11-01T05:30Z','2026-11-01T06:30Z','2026-03-08T10:59Z'])
+    assert.equal(reason(s,Date.parse(time)),'Bedtime');
+  assert.equal(reason(s,Date.parse('2026-03-08T11:00Z')),null);
+  assert.throws(()=>validate({...s,zone:'Invalid/City'}));
+  assert.throws(()=>validate({...s,windows:Array(9).fill(night)}));
+  for (const bad of [{days:[7]},{days:[]},{days:[3,3]},{mode:'shell'},{end:'21:00'},{start:'24:00'},{cmd:'test'}])
+    assert.throws(()=>validate({...s,windows:[{...night,...bad}]}));
+});
+test('minute reconciliation restores schedules at boot and preserves manual blocks and quarantine',t=>{
+  const o=fixture(t);
+  o.now=Date.parse('2026-01-04T20:59Z');
+  update('device',{mac,schedule:weekly},o);
+  const plan=o.plan;
+  update('tick',null,o);
+  assert.equal(o.plan,plan);
+  o.now+=60000;
+  assert.equal(update('tick',null,o).scheduled[mac],'Bedtime');
+  assert.ok(o.plan.input.indexOf('DROP')>=0 && o.plan.input.indexOf('DROP')<o.plan.input.indexOf('RETURN'));
+  assert.equal(update('init',null,o).scheduled[mac],'Bedtime');
+  update('device',{mac,blocked:true},o);
+  update('device',{mac,quarantined:true},{...o,isolate:()=>{}});
+  o.now+=10*3600000;
+  const state=update('tick',null,{...o,isolate:()=>assert.fail()});
+  assert.deepEqual(state.scheduled,{});
+  assert.deepEqual(state.blocked,[mac]);
+  assert.deepEqual(state.quarantined,[mac]);
+  assert.match(o.plan.input,/DROP/);
+  assert.deepEqual(update('device',{mac,schedule:null},o).schedules,{});
+});
+test('failed firewall replacement leaves previous schedule intact',t=>{
+  const o=fixture(t);
+  update('device',{mac,schedule:weekly},o);
+  assert.throws(()=>update('device',{mac,schedule:null},{...o,install:()=>{throw Error('failed')}}));
+  assert.deepEqual(update('init',null,o).schedules[mac],weekly);
+});
