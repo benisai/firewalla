@@ -360,3 +360,12 @@ The dashboard polls authenticated `GET /v1/alerts` every 15 seconds. Send
 `POST /v1/alerts` with `{"id":42,"through":false}` for one alert, or set
 `through` to true to acknowledge through that ID, preserving newer arrivals.
 The inbox remains available during a FireMain outage while FireApi is running.
+
+### Geographic blocks
+
+In **Rules → New rule**, choose a device or group. Under **Match**, select
+**Country or territory** or **Region**. Selecting a region shows its members.
+Save to block outbound IPv4 traffic across all ports. Use **Disable** to pause it.
+
+The editor uses the bundled 2020 GeoIP data. IP reassignment, proxies, VPNs and
+shared hosting can make the mapped location differ from the service location.

@@ -134,7 +134,7 @@ function automatic(request, {config='/etc/firewalla/',runtime='/run/firewalla-ne
   return next;
 }
 
-function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', shape=qosCore.manager(runtime).apply, install=apply, lookup=customCore.lookup, now=Date.now(), isolate=quarantine.enforce} = {}) {
+function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', geography=customCore.geo.manager(runtime), shape=qosCore.manager(runtime).apply, install=apply, lookup=customCore.lookup, now=Date.now(), isolate=quarantine.enforce} = {}) {
   const manual = config + 'policies.json', blocks = config + 'device-blocks.json';
   const isolated = config + 'device-quarantine.json';
   const changingIsolation = action === 'device' && typeof request?.quarantined === 'boolean';
@@ -228,7 +228,17 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   // Restore quarantine before replacing FireRouter's initial forwarding guard.
   if ((!changed && action!=='tick') || changingIsolation) isolate(quarantined,action,auto);
   const replaceFirewall=!changingIsolation && !same;
-  if (replaceFirewall) install(plan);
+  const wanted=customCore.geo.required(custom,groups);
+  const priorSets=customCore.geo.required(disk.custom,priorGroups);
+  if (replaceFirewall) {
+    try {
+      geography.prepare(wanted);
+      install(plan);
+    } catch (err) {
+      geography.prune(priorSets);
+      throw err;
+    }
+  }
   try {
     if (rebuild) {
       try {
@@ -260,8 +270,10 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
       fs.writeFileSync(file + '.new', JSON.stringify(prior), {mode:0o600});
       fs.renameSync(file + '.new', file);
     }
+    geography.prune(priorSets);
     throw err;
   }
+  if (replaceFirewall) geography.prune(wanted);
   return next;
 }
 
@@ -326,6 +338,7 @@ function main(action, arg) {
     return;
   }
   if (action === 'cleanup') {
+    customCore.geo.manager().prune(new Set());
     try { qosCore.manager().remove(); }
     finally { quarantine.enforce([],action); }
     return;

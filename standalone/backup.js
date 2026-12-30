@@ -295,6 +295,8 @@ async function main(action,path) {
   const password=fs.readFileSync(0,'utf8');
   const next=action==='--backup'?null:load(path,password);
   if (next) console.log(summary(next));
+  if (action==='--restore' && next.policy.rules.items.some(rules.geo.managed))
+    requireValid(fs.existsSync('/opt/firewalla/standalone/geo.js'),'Install --regions before restoring geographic rules');
   if (action==='--verify-backup') return;
   requireValid(action==='--backup' || action==='--restore');
   if (next) {

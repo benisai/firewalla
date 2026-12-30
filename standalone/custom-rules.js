@@ -1,6 +1,7 @@
 'use strict';
 
 const fs=require('node:fs');
+const geo=require('./geo');
 const apps=require('./apps');
 const {execFileSync}=require('node:child_process');
 const {isIPv4}=require('node:net');
@@ -24,7 +25,10 @@ function validate(v) {
     if (lo>hi || hi>65535) throw Error('Invalid port range');
   }
   const t=v.target;
-  if (apps.managed(v)) {
+  if (geo.managed(v)) {
+    geo.setName(v);
+    if (v.action!=='block' || v.port || v.protocol!=='any') throw Error('Expected a geographic block');
+  } else if (apps.managed(v)) {
     if (!apps.selected(v).length || v.action!=='block' || v.port || v.protocol!=='any')
       throw Error('Expected a catalog block');
   } else if (v.type==='port') {
@@ -128,7 +132,8 @@ function expand(state,groups,cache,validMac) {
     for (const mac of r.members) for (const target of targets) for (const proto of protocols) {
       const rule=new Rule().chn('FIREWALLA_POLICY').mdl('mac','--mac-source '+mac);
       if (r.type==='domain' && !isIPv4(target)) throw Error('Invalid mapping');
-      if (target) rule.dst(target);
+      if (geo.managed(r)) rule.set(geo.setName(r),'dst');
+      else if (target) rule.dst(target);
       if (proto) rule.pro(proto);
       if (r.port) rule.dport(r.port.replace('-',':'));
       lines.push('-A '+rule.jmp(r.isBlockAction()?'DROP':'RETURN').essential());
@@ -136,4 +141,4 @@ function expand(state,groups,cache,validMac) {
   }
   return lines;
 }
-module.exports={empty,change,expand,refresh,lookup,apps};
+module.exports={empty,change,expand,refresh,lookup,apps,geo};

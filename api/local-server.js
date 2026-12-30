@@ -212,7 +212,7 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
           res.locals.snapshot.blocks = state.blocked || [];
           res.locals.snapshot.quarantined = state.quarantined || [];
           res.locals.snapshot.policies = state;
-          res.locals.snapshot.catalog=customCore.apps.catalog;
+          res.locals.snapshot.catalog={...customCore.apps.catalog,...customCore.geo.catalog};
           res.locals.snapshot.appMatches=customCore.apps.describe(state.custom,state.addresses||{});
           res.locals.snapshot.auto = state.auto || {enabled:false,pending:[],approved:[]};
           const {approved,pending} = res.locals.snapshot.auto;

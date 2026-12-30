@@ -21,6 +21,7 @@ if (typeof global.geodatadir === 'undefined') {
     geodatadir = global.geodatadir;
 }
 
+const {countryCode4} = require('./countryRecord');
 var dataFiles = {
     city: path.join(geodatadir, 'geoip-city.dat'),
     city6: path.join(geodatadir, 'geoip-city6.dat'),
@@ -123,7 +124,7 @@ function lookup4(ip) {
             geodata.range = [floor, ceil];
 
             if (recordSize === RECORD_SIZE) {
-                geodata.country = buffer.toString('utf8', (line * recordSize) + 8, (line * recordSize) + 10);
+                geodata.country = countryCode4(buffer, line * recordSize);
             } else {
                 locId = buffer.readUInt32BE((line * recordSize) + 8);
 

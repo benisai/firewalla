@@ -12,6 +12,10 @@ mkdir -p "$out"/{standalone,scripts,alarm,sensor,net2,util,api/{bin,routes,publi
 mkdir -p "$out"/{platform,firerouter/platform}
 cp platform/{PlatformLoader,UbuntuPlatform}.js "$out/platform/"
 cp "$router/platform/PlatformLoader.js" "$out/firerouter/platform/"
+for file in standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json; do
+  mkdir -p "$out/$(dirname "$file")"
+  cp "$file" "$out/$file"
+done
 mkdir -p "$out/extension/dnscrypt"
 cp extension/dnscrypt/{config.js,defaultServers.json,dnscrypt.template.toml,LICENSE} "$out/extension/dnscrypt/"
 cp standalone/{bypass.js,family.js,firewalla-family.service,firewalla-family.timer,install-doh.sh,doh.js,doh.conf,firewalla-doh@.service,subscriptions.js,dns-history.js,native-build.sh,native-dns.js,firewalla-dns-native.service,adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,firewalla-dns-policy.service,firewalla-dns-plain.service,adblock.sh,adblock.js,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer} "$out/standalone/"

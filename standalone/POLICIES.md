@@ -143,3 +143,16 @@ still applies. See [coverage and limitations](DASHBOARD.md#application-and-categ
 The authenticated device helper serializes [Smart Queue](DASHBOARD.md#smart-queue) updates
 with group and firewall changes. QoS only assigns bandwidth. It does not grant access or lift
 a block. Device overrides take precedence over group membership for queue selection.
+
+### Country and region rules
+
+The existing authenticated rule endpoint accepts `type` values `country` and
+`region`. Use a catalog key such as `CA` or `northAmerica` for `target` and
+the existing device MAC or group tag for `scope`. These rules require `block`,
+protocol `any` and an empty port. Regular device and group ordering still applies.
+
+The compiler matches destination IPv4 networks using shared hash:net sets.
+Only enabled rules with members need a set. The policy lock covers set creation,
+iptables validation, publication and cleanup. Country and region IDs persist
+in custom rules and encrypted backups. Kernel sets are rebuilt at startup.
+Restoring a geographic rule requires an installation with Phase 6U support.

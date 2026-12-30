@@ -43,6 +43,7 @@ const DISK_CACHE_FOLDER = firewalla.getTempFolder() + '/country'
 
 // CountryUpdater is responsible for updating dynamic ip/subnet
 // presistent subnet set update is triggered in CategoryUpdateSensor
+const countryCore = require('./CountryCore');
 class CountryUpdater extends CategoryUpdaterBase {
 
   constructor() {
@@ -59,11 +60,11 @@ class CountryUpdater extends CategoryUpdaterBase {
   }
 
   getCategory(code) {
-    return `country:${code.toUpperCase()}`;
+    return countryCore.getCategory(code);
   }
 
   getCountry(category) {
-    return category.substring(8);
+    return countryCore.getCountry(category);
   }
 
   getDynamicKey(category, ip6 = false) {

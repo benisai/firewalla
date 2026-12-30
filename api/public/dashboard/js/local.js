@@ -820,9 +820,11 @@ function renderRules() {
       else if (match.resolved<match.total) status='Partial DNS';
     }
     const label=type==='app'?data.catalog.apps.find(a=>a.id===target)?.name:
-      type==='category'?data.catalog.categories[target]:target;
+      type==='category'?data.catalog.categories[target]:type==='country'?data.catalog.countries[target]:
+      type==='region'?data.catalog.regions[target]:target;
     const tr=row('ruleRows',[action==='block'?'Block':'Allow',scopes.get(scope)||scope,label||'All destinations',status]);
     if (match) adLabel(tr.cells[3],match.resolved+'/'+match.total+' hosts · '+match.addresses+' IPs');
+    if (type==='country'||type==='region') adLabel(tr.cells[2],type==='region'?'Region':'Country · '+target);
     if (type==='category'||type==='app') adLabel(tr.cells[2],type==='category'?'Category':'Application');
     adLabel(tr.cells[2],proto+(port?' · '+port:''));
     if (mapping?.ips.length) adLabel(tr.cells[2],mapping.ips.join(', '));
@@ -843,6 +845,13 @@ function renderRules() {
 }
 function describeCatalog() {
   const id=el('catalogTarget').value;
+  const type=el('ruleType').value;
+  if (type==='country'||type==='region') {
+    const members=type==='region'?Object.keys(data.catalog.countries).filter(k=>data.catalog.membership[k]===id)
+      .map(k=>data.catalog.countries[k]).sort().join(', ')+'. ':'';
+    el('catalogHelp').textContent=members+'Blocks destination IPv4 ranges using the bundled 2020 GeoIP snapshot. Locations may be outdated. VPNs and shared hosting can affect results.';
+    return;
+  }
   const names=data.catalog.apps.filter(a=>el('ruleType').value==='category'?a.category===id:a.id===id);
   el('catalogHelp').textContent=names.map(a=>a.name).join(', ')+
     '. Blocks resolved IPv4 addresses across all ports. Shared hosting can affect other services. Some app traffic may still work.';
@@ -851,7 +860,7 @@ el('catalogTarget').onchange=describeCatalog;
 function ruleFields(selected) {
   const type=el('ruleType').value;
   const target=el('ruleTarget');
-  const preset=type==='app'||type==='category';
+  const preset=['app','category','country','region'].includes(type);
   el('targetLabel').hidden=target.disabled=preset||type==='port';
   target.required=!target.disabled;
   el('catalogLabel').hidden=el('catalogHelp').hidden=!preset;
@@ -865,7 +874,13 @@ function ruleFields(selected) {
     el('rulePort').value='';
     el('catalogType').textContent=type==='app'?'Application':'Category';
     list.replaceChildren();
-    for (const [key,name] of Object.entries(data.catalog.categories)) {
+    if (type==='country'||type==='region') {
+      const country=type==='country';
+      el('catalogType').textContent=country?'Country or territory':'Region';
+      const choices=country?data.catalog.countries:data.catalog.regions;
+      for (const [key,name] of Object.entries(choices).sort((a,b)=>a[1].localeCompare(b[1])))
+        list.add(new Option(country?name+' ('+key+')':name,key));
+    } else for (const [key,name] of Object.entries(data.catalog.categories)) {
       const apps=data.catalog.apps.filter(a=>a.category===key);
       if (type==='category') list.add(new Option(name+' ('+apps.length+')',key));
       else {
@@ -905,7 +920,7 @@ el('ruleForm').onsubmit=e=>{
   e.preventDefault();
   const type=el('ruleType').value;
   const value={type,scope:el('ruleScope').value,action:el('ruleAction').value,
-    target:type==='app'||type==='category'?el('catalogTarget').value:type==='port'?'':el('ruleTarget').value.trim().toLowerCase().replace(/\.$/,''),
+    target:['app','category','country','region'].includes(type)?el('catalogTarget').value:type==='port'?'':el('ruleTarget').value.trim().toLowerCase().replace(/\.$/,''),
     protocol:el('ruleProtocol').value,port:el('rulePort').value.trim(),disabled:!el('ruleEnabled').checked};
   saveRule({...ruleEdit,value},true);
 };

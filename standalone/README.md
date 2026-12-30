@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6T
+## Project checklist through Phase 6U
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -17,6 +17,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6R. [Smart Queue and device and group bandwidth limits](../CHG-NOTES/phase-6r-qos.md).
 - [x] 6S. [Local alerts and dashboard notifications](../CHG-NOTES/phase-6s-alerts.md).
 - [x] 6T. [Encrypted configuration backup and restore](../CHG-NOTES/phase-6t-backup.md).
+- [x] 6U. [Regional and country blocking](../CHG-NOTES/phase-6u-regions.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -587,3 +588,14 @@ See [Phase 6S](../CHG-NOTES/phase-6s-alerts.md).
 - [ ] Verify on Ubuntu using a disposable router or console access, including reboot and DNS tests.
 
 See [backup and recovery instructions](../CHG-NOTES/phase-6t-backup.md).
+
+### Phase 6U — Regional and country blocking
+
+- [x] Bundle the original IPv4 country data and labels. Show the 2020 snapshot date in Rules.
+- [x] Select a country, territory or region for an individual LAN device or group.
+- [x] Share address sets, follow policy precedence and preserve installed sets on failed changes.
+- [x] Include ipset and an isolated kernel test in fresh installs and `--regions` upgrades.
+- [x] Test data coverage, device exceptions, inactive groups, rollback and dashboard editing.
+- [ ] Verify real packet counters, group membership changes and reboot persistence on Ubuntu.
+
+See [Phase 6U](../CHG-NOTES/phase-6u-regions.md).
