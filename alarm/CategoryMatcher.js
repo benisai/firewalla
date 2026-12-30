@@ -15,6 +15,7 @@
 
 'use strict';
 
+const {matchDomain}=require('./CategoryDomain');
 const log = require('../net2/logger.js')(__filename);
 
 const CategoryUpdater = require('../control/CategoryUpdater');
@@ -77,18 +78,7 @@ class CategoryMatcher {
   }
 
   matchDomain(s) {
-    if (this.domainSet.has(s)) {
-      return true;
-    }
-    const tokens = s.split(".");
-    for (let i = 0; i < tokens.length - 1; i++) {
-      const toMatchPattern = "*." + tokens.slice(i).join(".");
-      if (this.domainSet.has(toMatchPattern)) {
-        return true;
-      }
-    }
-    return false;
-    //TODO add hashed domain match
+    return matchDomain(this.domainSet,s);
   }
 }
 

@@ -722,7 +722,17 @@ function renderRules() {
       if (!mapping?.ips.length) status='Awaiting DNS';
       else if (mapping.stale) status=action==='block'?'Using saved IPs':'Awaiting DNS';
     }
-    const tr=row('ruleRows',[action==='block'?'Block':'Allow',scopes.get(scope)||scope,target||'All destinations',status]);
+    const match=data.appMatches?.[uid];
+    if (status==='Active' && match) {
+      if (!match.addresses) status='Awaiting DNS';
+      else if (!match.resolved) status='Using saved IPs';
+      else if (match.resolved<match.total) status='Partial DNS';
+    }
+    const label=type==='app'?data.catalog.apps.find(a=>a.id===target)?.name:
+      type==='category'?data.catalog.categories[target]:target;
+    const tr=row('ruleRows',[action==='block'?'Block':'Allow',scopes.get(scope)||scope,label||'All destinations',status]);
+    if (match) adLabel(tr.cells[3],match.resolved+'/'+match.total+' hosts · '+match.addresses+' IPs');
+    if (type==='category'||type==='app') adLabel(tr.cells[2],type==='category'?'Category':'Application');
     adLabel(tr.cells[2],proto+(port?' · '+port:''));
     if (mapping?.ips.length) adLabel(tr.cells[2],mapping.ips.join(', '));
     const buttons=tr.insertCell();
@@ -740,11 +750,44 @@ function renderRules() {
     });
   }
 }
-function ruleFields() {
+function describeCatalog() {
+  const id=el('catalogTarget').value;
+  const names=data.catalog.apps.filter(a=>el('ruleType').value==='category'?a.category===id:a.id===id);
+  el('catalogHelp').textContent=names.map(a=>a.name).join(', ')+
+    '. Blocks resolved IPv4 addresses across all ports. Shared hosting can affect other services. Some app traffic may still work.';
+}
+el('catalogTarget').onchange=describeCatalog;
+function ruleFields(selected) {
   const type=el('ruleType').value;
   const target=el('ruleTarget');
-  el('targetLabel').hidden=type==='port';
-  target.required=type!=='port';
+  const preset=type==='app'||type==='category';
+  el('targetLabel').hidden=target.disabled=preset||type==='port';
+  target.required=!target.disabled;
+  el('catalogLabel').hidden=el('catalogHelp').hidden=!preset;
+  const list=el('catalogTarget');
+  list.disabled=!preset;
+  list.required=preset;
+  for (const field of ['ruleAction','rulePort','ruleProtocol']) el(field).disabled=preset;
+  if (preset) {
+    el('ruleAction').value='block';
+    el('ruleProtocol').value='any';
+    el('rulePort').value='';
+    el('catalogType').textContent=type==='app'?'Application':'Category';
+    list.replaceChildren();
+    for (const [key,name] of Object.entries(data.catalog.categories)) {
+      const apps=data.catalog.apps.filter(a=>a.category===key);
+      if (type==='category') list.add(new Option(name+' ('+apps.length+')',key));
+      else {
+        const group=document.createElement('optgroup');
+        group.label=name;
+        for (const app of apps) group.append(new Option(app.name,app.id));
+        list.append(group);
+      }
+    }
+    if (selected) list.value=selected;
+    describeCatalog();
+    target.value='';
+  }
   target.placeholder=type==='ip'?'192.0.2.1 or 192.0.2.0/24':'www.example.com';
   el('rulePort').required=type==='port';
   el('domainHelp').hidden=type!=='domain';
@@ -761,17 +804,17 @@ function openRule(uid=null,value={type:'domain',action:'block',protocol:'any'}) 
   select.value=value.scope||'';
   for (const id of ['Type','Action','Target','Protocol','Port']) el('rule'+id).value=value[id.toLowerCase()]||'';
   el('ruleEnabled').checked=!value.disabled;
-  ruleFields();
+  ruleFields(value.target);
   ruleDialog.showModal();
 }
 el('newRule').onclick=()=>openRule();
 el('cancelRule').onclick=()=>ruleDialog.close();
-el('ruleType').onchange=ruleFields;
+el('ruleType').onchange=()=>ruleFields();
 el('ruleForm').onsubmit=e=>{
   e.preventDefault();
   const type=el('ruleType').value;
   const value={type,scope:el('ruleScope').value,action:el('ruleAction').value,
-    target:type==='port'?'':el('ruleTarget').value.trim().toLowerCase().replace(/\.$/,''),
+    target:type==='app'||type==='category'?el('catalogTarget').value:type==='port'?'':el('ruleTarget').value.trim().toLowerCase().replace(/\.$/,''),
     protocol:el('ruleProtocol').value,port:el('rulePort').value.trim(),disabled:!el('ruleEnabled').checked};
   saveRule({...ruleEdit,value},true);
 };

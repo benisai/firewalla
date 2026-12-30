@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6P
+## Project checklist through Phase 6Q
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -13,6 +13,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6N. [Weekly access and bedtime rules](../CHG-NOTES/phase-6n-schedules.md).
 - [x] 6O. [Device groups, shared internet pauses and weekly windows](../CHG-NOTES/phase-6o-groups.md).
 - [x] 6P. [Custom outbound rules for devices and groups](../CHG-NOTES/phase-6p-rules.md).
+- [x] 6Q. [Local application and category blocks](../CHG-NOTES/phase-6q-apps.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -540,3 +541,13 @@ See [Phase 6O](../CHG-NOTES/phase-6o-groups.md).
 - [ ] Confirm live Ubuntu counters, DNS rotation, selected and exempt clients, and reboot persistence.
 
 See [Phase 6P](../CHG-NOTES/phase-6p-rules.md).
+
+### Phase 6Q — Application and category blocking
+
+- [x] Package a local catalog for streaming, social media, gaming, messaging and shopping.
+- [x] Reuse CategoryMatcher, AppTimeUsageSensor definitions, PolicyCore, Zeek and router DNS.
+- [x] Manage device and group blocks, display address coverage and retain existing exceptions.
+- [x] Test mobile editing, scope changes, offline behavior, loopback DNS and simulated 6P upgrade.
+- [ ] Compare protected and exempt Ubuntu clients, check for shared-IP side effects and verify reboot recovery.
+
+See [Phase 6Q](../CHG-NOTES/phase-6q-apps.md).

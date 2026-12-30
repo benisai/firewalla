@@ -129,3 +129,11 @@ blocks it even with automatic quarantine off. Use **Approve** to reverse the
 decision. Renew DHCP or reconnect Wi-Fi if needed. Manual quarantine and
 internet blocks remain independent. If all 512 pending slots are occupied,
 review the queue first. Traffic switched entirely within the AP bypasses the router.
+
+## Application and category targets
+
+The live editor accepts `app` and `category` rules using IDs from the authenticated
+dashboard catalog. These require `action=block`, `protocol=any` and an empty port.
+The shared rule compiler uses Firewalla's app_block action and expands group membership
+before installing MAC-scoped IPv4 drops. Existing device and group exception ordering
+still applies. See [coverage and limitations](DASHBOARD.md#application-and-category-blocking).

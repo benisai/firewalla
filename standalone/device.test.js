@@ -339,3 +339,60 @@ test('shared DomainBlock timeout and failed lookups return no new addresses',asy
   assert.deepEqual(await resolve4WithTimeout(()=>new Promise(()=>{}),'host.example',10),[]);
   assert.deepEqual(await resolve4WithTimeout(async()=>['192.0.2.1'],'host.example',10),['192.0.2.1']);
 });
+
+const appRule={...outbound,type:'app',target:'youtube',protocol:'any',port:''};
+test('application blocks use original wildcard inclusions, exclusions and locally resolved IPs',()=>{
+  const core=require(process.cwd()+'/standalone/custom-rules');
+  const state={items:[{...appRule,uid:'1'}]};
+  const now=1800000000000;
+  const row=(host,smac=mac)=>({host,smac,ts:now/1000-10,du:5,dh:'9.9.9.9'});
+  const rows=[row('a.googlevideo.com'),row('redirector.googlevideo.com'),row('googlevideo.com.evil.test'),
+    row('b.googlevideo.com',member),row('www.google.com'),row('a.nflxvideo.net'),row('bad;cmd.googlevideo.com')];
+  const cache=core.refresh(state,{},names=>{
+    assert.ok(names.includes('www.youtube.com'));
+    assert.deepEqual(names.filter(n=>n.includes('googlevideo')),['a.googlevideo.com']);
+    return {'a.googlevideo.com':['1.2.3.4'],'www.youtube.com':['1.2.3.4','192.168.1.1']};
+  },now,{items:[]},rows);
+  const lines=core.expand(state,{items:[]},cache,()=>true);
+  assert.equal(lines.length,1);
+  assert.ok(lines[0].includes('1.2.3.4/32') && lines[0].includes(mac) && lines[0].endsWith('DROP'));
+  assert.equal(core.apps.describe(state,cache)['1'].addresses,1);
+  const stale=core.refresh(state,cache,()=>({}),now+60000);
+  assert.equal(core.apps.describe(state,stale)['1'].resolved,0);
+  assert.deepEqual(core.expand(state,{items:[]},stale,()=>true),lines);
+  assert.ok(!core.refresh(state,stale,null,now+1900000)['a.googlevideo.com']);
+});
+test('category blocks follow group membership and support individual allow exceptions and removal',t=>{
+  const o=fixture(t);
+  const group={...club,schedule:null};
+  writeGroup(o,0,null,group);
+  o.lookup=names=>{
+    assert.ok(names.includes('www.netflix.com')&&names.includes('www.youtube.com'));
+    assert.ok(!names.includes('www.instagram.com'));
+    return {'www.netflix.com':['1.2.3.4'],'www.youtube.com':['8.8.4.4']};
+  };
+  const value={...appRule,scope:'tag:1',type:'category',target:'av'};
+  writeRule(o,0,null,value);
+  assert.equal((o.plan.input.match(/DROP/g)||[]).length,4);
+  writeRule(o,1,null,{...outbound,target:'1.2.3.4',action:'allow'});
+  assert.ok(o.plan.input.indexOf('1.2.3.4/32 -p tcp')<o.plan.input.indexOf('DROP'));
+  writeGroup(o,1,'1',{...group,members:[member]});
+  assert.equal((o.plan.input.match(/DROP/g)||[]).length,2);
+  update('init',null,o);
+  assert.equal((o.plan.input.match(/DROP/g)||[]).length,2);
+  writeRule(o,2,'1',{...value,disabled:true});
+  assert.doesNotMatch(o.plan.input,/DROP/);
+  writeRule(o,3,'1',null);
+  for (const bad of [{action:'allow'},{target:'unknown'},{target:'__proto__'},{protocol:'tcp'},{port:'22'}])
+    assert.throws(()=>writeRule(o,4,null,{...appRule,...bad}));
+});
+test('catalog is locally available and category seed membership is consistent',()=>{
+  const {catalog,hosts}=require(process.cwd()+'/standalone/apps');
+  assert.equal(new Set(catalog.apps.map(a=>a.id)).size,catalog.apps.length);
+  for (const [category] of Object.entries(catalog.categories)) {
+    const seeds=hosts({type:'category',target:category},{});
+    assert.ok(seeds.length);
+    for (const app of catalog.apps.filter(a=>a.category===category))
+      assert.ok(hosts({type:'app',target:app.id},{}).every(h=>seeds.includes(h)));
+  }
+});

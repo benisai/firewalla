@@ -9,6 +9,7 @@ ConditionPathExists=/run/firewalla-network/policies.json
 
 [Service]
 Type=oneshot
+SupplementaryGroups=firewalla-flows
 Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
 ExecStart=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/policies.js tick
 TimeoutStartSec=35

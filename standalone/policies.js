@@ -200,7 +200,9 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const {scheduled,reasons}=changingIsolation?
     {scheduled:current.scheduled||{},reasons:current.groupReasons||{}}:groupsCore.evaluate(groups,schedules,now,validMac);
   const query=action==='tick'||action==='reload'||editing?lookup:null;
-  const addresses=customCore.refresh(custom,cache,query,now);
+  const rows=action==='tick' && custom.items.some(r=>!r.disabled && customCore.apps.managed(r))?
+    customCore.apps.observations(now):[];
+  const addresses=customCore.refresh(custom,cache,query,now,groups,rows);
   if (action==='init') for (const entry of Object.values(addresses)) entry.stale=true;
   const lines=customCore.expand(custom,groups,addresses,validMac);
   const same=action==='tick' && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&

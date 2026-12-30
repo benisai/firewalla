@@ -308,3 +308,20 @@ Within the live list, device rules precede group rules. At the same scope level 
 Group membership updates apply automatically. A deleted group's rules stay inactive until
 reassigned or deleted. The rules cover routed outbound IPv4 traffic, excluding access to the
 router itself and direct traffic between clients on the same LAN.
+
+### Application and category blocking
+
+Run `sudo bash install-firewalla-ubuntu.sh --apps` on the confirmed router and sign back in.
+Open **Rules → New rule**, select a device or group and choose **Application** or **Category**
+under Match. The editor shows which apps a category covers. Save to apply the block across
+all ports. Disable or delete it from the live table to restore the previous policy.
+
+The local catalog covers only the listed apps. The router resolves the bundled hostnames and
+checks recent Zeek flows for additional matching names every minute. The table shows the
+number of resolved names and distinct blocked IPv4 addresses. **Partial DNS** means some names
+did not resolve. **Using saved IPs** indicates cached addresses. **Awaiting DNS** means no
+addresses are currently blocked by that rule.
+
+These are IP-based controls. Apps may still work over alternate endpoints, tunnels or
+different DNS answers. Shared CDN addresses can interrupt unrelated sites. Test with one
+client first. A category does not classify every service on the internet.

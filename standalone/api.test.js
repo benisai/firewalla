@@ -367,6 +367,20 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   page.once('dialog',dialog=>dialog.accept());
   await page.click('#ruleRows button:text-is("Delete")');
   await page.waitForSelector('#ruleRows td:text("No live custom rules")');
+  await page.click('#newRule');
+  await page.selectOption('#ruleScope',mac);
+  await page.selectOption('#ruleType','category');
+  await page.selectOption('#catalogTarget','av');
+  assert.match(await page.textContent('#catalogHelp'),/Netflix/);
+  assert.ok(await page.isDisabled('#ruleAction'));
+  await page.click('#ruleForm button.primary');
+  await page.waitForSelector('#ruleRows td:text("Streaming")');
+  await page.click('#ruleRows button:text-is("Edit")');
+  assert.equal(await page.inputValue('#catalogTarget'),'av');
+  await page.selectOption('#ruleType','app');
+  await page.selectOption('#catalogTarget','roblox');
+  await page.click('#ruleForm button.primary');
+  await page.waitForSelector('#ruleRows td:text("Roblox")');
   await page.click('#preview');
   await page.waitForSelector('#download:enabled');
   assert.equal(new URL(page.url()).hash,'#/rules');
@@ -660,4 +674,18 @@ test('live rules enforce login, revision checks, known targets and offline delet
   assert.equal((await request(path,body)).status,409);
   snapshot.devices=[];
   assert.equal((await request(path,{revision:1,uid:'1',value:null})).status,200);
+});
+
+test('application and category blocks require known devices, groups and catalog targets',async t=>{
+  const {request,login}=await fixture(t);
+  const url='/v1/policy/rules';
+  const value={scope:mac,type:'app',target:'youtube',action:'block',port:'',protocol:'any',disabled:false};
+  const edit={revision:0,uid:null,value};
+  assert.equal((await request(url,edit)).status,401);
+  await login();
+  for (const bad of [{scope:'tag:1'},{type:'category'},{target:'no-app'},{action:'allow'}])
+    assert.equal((await request(url,{...edit,value:{...value,...bad}})).status,400);
+  assert.equal((await request(url,edit)).status,200);
+  assert.equal((await request('/v1/policy/groups',{revision:0,uid:null,value:{name:'Kids',members:[mac],blocked:false,schedule:null}})).status,200);
+  assert.equal((await request(url,{...edit,revision:1,value:{...value,scope:'tag:1',type:'category',target:'games'}})).status,200);
 });

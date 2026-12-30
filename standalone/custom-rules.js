@@ -1,6 +1,7 @@
 'use strict';
 
 const fs=require('node:fs');
+const apps=require('./apps');
 const {execFileSync}=require('node:child_process');
 const {isIPv4}=require('node:net');
 const {Address4}=require('ip-address');
@@ -23,7 +24,10 @@ function validate(v) {
     if (lo>hi || hi>65535) throw Error('Invalid port range');
   }
   const t=v.target;
-  if (v.type==='port') {
+  if (apps.managed(v)) {
+    if (!apps.selected(v).length || v.action!=='block' || v.port || v.protocol!=='any')
+      throw Error('Expected a catalog block');
+  } else if (v.type==='port') {
     if (!v.port || t!=='') throw Error('Expected port');
   } else if (v.type==='ip') {
     if (!isIPv4(t) && !(/^[0-9.]+\/(?:[0-9]|[12]\d|3[0-2])$/.test(t) && isIPv4(t.split('/')[0]) &&
@@ -72,9 +76,16 @@ if (require.main===module) {
   resolve(JSON.parse(fs.readFileSync(0,'utf8')),gateway).then(result=>process.stdout.write(JSON.stringify(result)));
 }
 
-function refresh(state,cache,query,now) {
+function refresh(state,cache,query,now,groups={items:[]},rows=[]) {
   const names=[...new Set(state.items.filter(r=>!r.disabled&&r.type==='domain').map(r=>r.target))];
   if (names.length>32) throw Error('Too many hostnames');
+  const enabled=state.items.filter(r=>apps.managed(r)&&!r.disabled);
+  const seeds=new Set(enabled.flatMap(r=>apps.hosts(r,{})));
+  const seen=apps.discover(enabled,groups,cache,rows,now);
+  for (const name of seeds) delete seen[name];
+  const learned=[...new Set(enabled.flatMap(r=>apps.hosts(r,seen)))].filter(n=>seen[n])
+    .sort((a,b)=>seen[b].seen-seen[a].seen).slice(0,32);
+  for (const name of [...seeds,...learned]) if (!names.includes(name)) names.push(name);
   let answers={};
   if (query && names.length) {
     try { answers=query(names); } catch { console.error('Custom DNS lookup unavailable'); }
@@ -84,14 +95,16 @@ function refresh(state,cache,query,now) {
     const ips=[...new Set(answers[name]||[])].filter(isIPv4).sort();
     const previous=cache[name]||{ips:[],at:null};
     next[name]=ips.length && ips.length<=16 ? {ips,at:now,stale:false} :
-      query?{...previous,stale:true}:previous;
+      query?{...previous,stale:true}:{...previous};
+    if (seen[name]) next[name].seen=seen[name].seen;
+    else delete next[name].seen;
   }
   return next;
 }
 
 function expand(state,groups,cache,validMac) {
   const ordered=[];
-  let cost=0;
+  let cost=0,appCost=0;
   for (const {uid,...v} of state.items) {
     validate(v);
     const group=v.scope.startsWith(Policy.TAG_PREFIX);
@@ -99,14 +112,18 @@ function expand(state,groups,cache,validMac) {
     if (!members.every(validMac)) throw Error('Invalid rule MAC');
     const rule=Object.assign(new Policy(),{...v,scope:group?undefined:members,tag:group?[v.scope]:undefined,members});
     if (rule.isDisabled()) continue;
-    cost+=members.length*(v.type==='domain'?16:1)*(v.protocol==='any'&&v.port?2:1);
+    if (apps.managed(v)) {
+      rule.action='app_block';
+      appCost+=members.length*(apps.hosts(v,{}).length+apps.extraLimit)*16;
+      if (appCost>65536) throw Error('Too many expanded application matches');
+    } else cost+=members.length*(v.type==='domain'?16:1)*(v.protocol==='any'&&v.port?2:1);
     if (cost>16384) throw Error('Too many expanded rules');
     ordered.push(rule);
   }
   const lines=[];
   for (const r of ordered.sort((a,b)=>a.priorityCompare(b))) {
     const record=cache[r.target];
-    const targets=r.type!=='domain'?[r.target]:!record || (record.stale&&!r.isBlockAction())?[]:record.ips;
+    const targets=apps.managed(r)?apps.targets(r,cache):r.type!=='domain'?[r.target]:!record || (record.stale&&!r.isBlockAction())?[]:record.ips;
     const protocols=r.protocol!=='any'?[r.protocol]:r.port?['tcp','udp']:[null];
     for (const mac of r.members) for (const target of targets) for (const proto of protocols) {
       const rule=new Rule().chn('FIREWALLA_POLICY').mdl('mac','--mac-source '+mac);
@@ -119,4 +136,4 @@ function expand(state,groups,cache,validMac) {
   }
   return lines;
 }
-module.exports={empty,change,expand,refresh,lookup};
+module.exports={empty,change,expand,refresh,lookup,apps};
