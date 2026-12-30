@@ -1,5 +1,9 @@
 # Phase 6H — Firewalla DNS and native ad block counts
 
+After a successful build, the installer clears the native unit's systemd
+start counter once before activation. This allows recovery after a 6G
+downgrade exhausted the retry limit. Normal crash limits remain in place.
+
 Ubuntu compiler fix — the pinned fork calls pthread mutex functions without
 their header. The build now includes `pthread.h`, initializes the static mutex,
 and uses `-pthread` for compilation and linking. Undeclared functions remain
