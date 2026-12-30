@@ -32,7 +32,7 @@ sources() {
   fi
   local pin
   # Also check assets used only by the clean path, not just incremental updates.
-  for f in standalone/{audit.sh,bundle-integrity.js,security.js,admin.js,start.sh,firewalla@.service,firewalla-network.service,firewalla-api.conf,monitor.conf,speed.conf,speed.js,main.js,sensors.js,policies.js,policies.example.json} \
+  for f in standalone/{watchdog.js,firewalla-watchdog.service,firewalla-watchdog.timer,audit.sh,bundle-integrity.js,security.js,admin.js,start.sh,firewalla@.service,firewalla-network.service,firewalla-api.conf,monitor.conf,speed.conf,speed.js,main.js,sensors.js,policies.js,policies.example.json} \
     api/{app-local.js,local-server.js,routes/dashboard.js,public/dashboard/local.html,public/dashboard/js/local.js,public/dashboard/css/{bootstrap.min,local}.css} \
     alarm/PolicyCore.js sensor/{leaseHost,speedResults}.js net2/{Constants,Iptables,isMacAddress,networkInfo}.js util/hostNames.js \
     firerouter/{core/ubuntu-network.js,plugins/dhcp/render.js,plugins/nat/masquerade.js,etc/dnsmasq.dns.conf.template,network/ubuntu.example.json} \
@@ -65,7 +65,7 @@ launch_trial() {
   python3 -IB -c 'import json,sys; print(next(iter(json.load(open(sys.argv[1]))["dhcp"].values()))["gateway"])' "$work/network.json" > "$stage/gateway"
   install -m 0600 "$work/network.json" "$work/admin.json" "$stage/"
   install -m 0600 "$work/installer" "$stage/installer"
-  install -m 0644 "$app/standalone/"firewalla-{recover,hardening}.service "$units/"
+  install -m 0644 "$app/standalone/"firewalla-{recover,hardening,watchdog}.service "$app/standalone/firewalla-watchdog.timer" "$units/"
   systemctl daemon-reload
   systemctl enable firewalla-recover.service
   sync -f "$units"
@@ -152,7 +152,7 @@ case ${1:-} in
   --dns-policy) [[ $# == 1 ]] || die 'Usage: --dns-policy' ;;
   --adblock)
     [[ $# == 1 || ( $# == 2 && $2 == local ) ]] || die 'Usage: --adblock [local]' ;;
-  --audit|--security) [[ $# == 1 ]] || die "Usage: $1" ;;
+  --audit|--security|--watchdog) [[ $# == 1 ]] || die "Usage: $1" ;;
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
@@ -178,7 +178,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -202,6 +202,34 @@ flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
 dnsPolicy=firewalla-dns-policy.service
 dnsPlain=firewalla-dns-plain.service
+if [[ ${1:-} == --watchdog ]]; then
+  [[ -f $app/.firewalla-managed && ! -L $app && ! -L $app/standalone && -f /etc/firewalla/confirmed &&
+     ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
+  work=$(mktemp -d /run/firewalla.XXXXXXXX)
+  sources "$work/app"
+  cd "$app"
+  "$app/bin/node" --no-addons -e 'require("./standalone/runtime"); require("./standalone/zeek/capture")'
+  "$app/bin/node" --no-addons --check "$work/app/standalone/watchdog.js"
+  timer=firewalla-watchdog.timer
+  for f in firewalla-watchdog.{timer,service}; do
+    if [[ -e $units/$f || -L $units/$f ]]; then
+      [[ ! -L $units/$f ]] && cmp -s "$units/$f" "$work/app/standalone/$f" || die "Unexpected $f"
+    fi
+  done
+  for f in watchdog.js firewalla-watchdog.{timer,service}; do
+    [[ ! -L $app/standalone/$f ]] || die "Unexpected link at $f"
+    install -m 0644 "$work/app/standalone/$f" "$app/standalone/$f"
+  done
+  install -m 0644 "$app/standalone/"firewalla-watchdog.{timer,service} "$units/"
+  systemctl daemon-reload
+  systemctl enable --now "$timer"
+  systemctl is-active --quiet "$timer"
+  flock -u 9
+  systemctl start firewalla-watchdog.service
+  [[ -s /run/firewalla-watchdog/status.json ]] || die 'Check journalctl -u firewalla-watchdog.service'
+  echo 'Watchdog enabled. First check complete. Routing unchanged.'
+  exit 0
+fi
 if [[ ${1:-} == --audit || ${1:-} == --security ]]; then
   work=$(mktemp -d /run/firewalla.XXXXXXXX)
   sources "$work/app"
@@ -772,7 +800,7 @@ if (( interactive )); then
   for file in /etc/firewalla/{network.json,confirmed,hardening.json,safeguard-checkpoint} /run/firewalla-setup; do
     [[ ! -e $file && ! -L $file ]] || die "Existing router state at $file. Clean setup only."
   done
-  for file in firewalla-hardening.service firewalla-recover.service; do
+  for file in firewalla-hardening.service firewalla-recover.service firewalla-watchdog.{service,timer}; do
     if [[ -e $units/$file || -L $units/$file ]]; then
       [[ ! -L $units/$file ]] && cmp -s "$units/$file" "$work/app/standalone/$file" || die "Unexpected existing $file"
     fi

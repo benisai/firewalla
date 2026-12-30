@@ -13,7 +13,7 @@ guard=firewalla-hardening.service
 recover() {
   [[ -f $checkpoint ]] || return 0
   # Never wait on early boot jobs or apply Netplan here. /run is fresh at boot.
-  systemctl --no-reload disable "$network" "$guard"
+  systemctl --no-reload disable "$network" "$guard" firewalla-watchdog.timer
   rm -f "$settings/network.json" "$settings/confirmed" "$settings/hardening.json"
   sync -f "$settings"
   rm -f "$checkpoint"
@@ -24,6 +24,7 @@ recover() {
 failed() {
   trap - EXIT
   echo 'Setup failed. Restoring Ubuntu networking. Reboot if recovery cannot finish.' >&2
+  systemctl stop firewalla-watchdog.timer || true
   systemctl stop "$network" "$guard" || exit 1
   recover
   systemctl daemon-reload
@@ -57,6 +58,8 @@ trial() {
   systemctl enable "$guard" "$network"
   systemctl is-enabled --quiet "$guard"
   systemctl is-enabled --quiet "$network"
+  systemctl enable --now firewalla-watchdog.timer
+  systemctl is-active --quiet firewalla-watchdog.timer
   sync -f "$settings"
   rm "$checkpoint"
   trap - EXIT

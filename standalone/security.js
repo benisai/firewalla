@@ -15,6 +15,20 @@ function requireState(ok,message) {
   if (!ok) throw Error(message);
 }
 
+// Some upgraded profiles retain extra copies of the same native DNS returns.
+// Ignore only identical repeats scoped to this LAN, after the family hooks.
+function inputRules(lines,{network,gateway,lan},warn=console.warn) {
+  const known = new Set(['tcp','udp'].map(proto=>
+    `-A FIREWALLA_IN -s ${network} -d ${gateway}/32 -i ${lan} -p ${proto} -m ${proto} --dport 1054 -m conntrack --ctstate DNAT --ctproto ${proto==='tcp'?6:17} --ctorigdstport 53 -j RETURN`));
+  const unique=lines.filter((line,i)=>!known.has(line) || lines.indexOf(line)===i);
+  if (unique.length!==lines.length) {
+    const lastFamily=lines.findLastIndex(l=>l.endsWith(' -j FW_DNS_FAMILY'));
+    requireState(lastFamily>=0 && lines.findIndex(l=>known.has(l))>lastFamily,'Native DNS before family policy');
+    warn('WARNING: '+(lines.length-unique.length)+' duplicate LAN DNS port 1054 rules. Recheck after reboot.');
+  }
+  return unique;
+}
+
 function firewall(text,settings,lan,wan,exec=run) {
   const profile = JSON.parse(text);
   const plan = render(profile);
@@ -35,9 +49,11 @@ function firewall(text,settings,lan,wan,exec=run) {
     for (const [base,suffix] of [['INPUT','_IN'],['FORWARD','_FWD']]) {
       const chain = stem+suffix;
       requireState(list(base)[0]==='-A '+base+' -j '+chain,tool+' first hook changed on '+base);
-      const lines = list(chain);
-      requireState(lines.at(-1)==='-A '+chain+' -j DROP',chain+' missing terminal drop');
-      requireState(lines.length===expected.filter(([c])=>c===chain).length,chain+' unexpected rule count');
+      const raw = list(chain);
+      const lines = chain==='FIREWALLA_IN' ? inputRules(raw,plan) : raw;
+      requireState(raw.at(-1)==='-A '+chain+' -j DROP',chain+' missing terminal drop');
+      const count=expected.filter(([c])=>c===chain).length;
+      requireState(lines.length===count,chain+' expected '+count+' rules, found '+lines.length);
       if (chain==='FIREWALLA_FWD')
         requireState(lines[0].endsWith(' -j FW_DNS_FORWARD') && lines[1].endsWith(' -j FIREWALLA_POLICY'),
           'DNS and device policies must precede forwarding');
@@ -92,7 +108,7 @@ function main() {
   }
   console.log('Host guards, IPv6 transit drop, DNS hooks, NAT, dashboard listeners, Redis and worker privileges verified.');
 }
-module.exports={firewall,listeners};
+module.exports={firewall,listeners,inputRules};
 if (require.main===module) {
   try { main(); } catch (err) { console.error('Security check failed: '+err.message); process.exitCode=1; }
 }

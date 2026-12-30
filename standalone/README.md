@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 7B
+## Project checklist through Phase 7C
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -25,6 +25,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6Z. [Policy management and rule diagnostics](../CHG-NOTES/phase-6z-policies.md).
 - [x] 7A. [Clean installer, dependency and service audit](../CHG-NOTES/phase-7a-installer.md).
 - [x] 7B. [Firewall and legacy dependency checks](../CHG-NOTES/phase-7b-security.md).
+- [x] 7C. [Local service watchdog and bounded recovery](../CHG-NOTES/phase-7c-watchdog.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -706,3 +707,24 @@ This reads current state without applying rules or restarting services. The broa
 - [x] Add systemd worker restrictions to fresh installs and run live checks at both trial boundaries.
 - [ ] Review the [remaining legacy advisories](../CHG-NOTES/phase-7b-security.md) with each upstream update.
 - [ ] Run both checks before and after a physical Ubuntu reboot. Verify LAN connectivity and WAN access settings.
+
+### Phase 7C — Local watchdog
+
+Fresh interactive installs enable the timer after the 300-second trial passes.
+On an existing confirmed router, run the following with the latest installer.
+
+```sh
+sudo bash install-firewalla-ubuntu.sh --watchdog
+sudo bash install-firewalla-ubuntu.sh --security
+sudo cat /run/firewalla-watchdog/status.json
+sudo journalctl -u firewalla-watchdog.service -n 20 --no-pager
+```
+
+- [x] Check worker states, FireRouter responses, API authentication, the Redis snapshot TTL and Zeek health every minute.
+- [x] Limit automatic recovery to enabled app workers and Zeek after three consecutive misses.
+- [x] Suppress recovery during setup, critical dependency failures and intentional stops.
+- [x] Warn on known duplicate LAN DNS returns while checking all required rules.
+- [ ] Verify the timer and first report on Ubuntu, reboot persistence and recovery in a disposable lab.
+
+To pause checks for maintenance use `sudo systemctl disable --now firewalla-watchdog.timer`.
+Resume with `sudo systemctl enable --now firewalla-watchdog.timer`.

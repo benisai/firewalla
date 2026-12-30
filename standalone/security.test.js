@@ -83,3 +83,17 @@ test('read-only firewall audit checks approved rules, hook order, exceptions and
   settings.approved='';
   assert.throws(()=>check(fixture),/approval/);
 });
+
+test('only repeated copies of scoped native DNS returns get a warning',()=>{
+  const {inputRules}=require(root+'/standalone/security');
+  const lan={lan:'enp5s0',network:'10.10.0.0/24',gateway:'10.10.0.1'};
+  const pair=['tcp','udp'].map(p=>'-A FIREWALLA_IN -s 10.10.0.0/24 -d 10.10.0.1/32 -i enp5s0 -p '+p+
+    ' -m '+p+' --dport 1054 -m conntrack --ctstate DNAT --ctproto '+(p==='tcp'?6:17)+' --ctorigdstport 53 -j RETURN');
+  const family='-A FIREWALLA_IN -j FW_DNS_FAMILY';
+  const extra=pair[0].replace('enp5s0','enp4s0');
+  const warnings=[];
+  assert.deepEqual(inputRules([family,...pair,...pair,...pair,extra,extra],lan,m=>warnings.push(m)),
+    [family,...pair,extra,extra]);
+  assert.match(warnings[0],/4 duplicate/);
+  assert.throws(()=>inputRules([...pair,family,...pair],lan),/before family/);
+});

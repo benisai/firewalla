@@ -1,0 +1,28 @@
+[Unit]
+Description=Check and recover local Firewalla workers
+ConditionPathExists=/opt/firewalla/.firewalla-managed
+ConditionPathExists=/etc/firewalla/confirmed
+ConditionPathExists=!/etc/firewalla/safeguard-checkpoint
+After=firewalla-network.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -n -E 0 /run/firewalla-install.lock /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/watchdog.js
+TimeoutStartSec=50
+RuntimeDirectory=firewalla-watchdog
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+UnsetEnvironment=NODE_OPTIONS NODE_PATH REDISCLI_AUTH
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost

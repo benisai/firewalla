@@ -5,14 +5,14 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
 For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes all features through 6Z and the Phase 7A–7B checks. Running without flags selects observation only.
+It includes all features through 6Z and the Phase 7A–7C checks and watchdog. Running without flags selects observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-7b) tracks live
-hardware checks separately. **Current phase — 7B. Next proposed phase — 7C.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-7c) tracks live
+hardware checks separately. **Current phase — 7C. Next proposed phase — 7D.**
 
 ### Phase 1 — Repository audit
 
@@ -87,7 +87,7 @@ hardware checks separately. **Current phase — 7B. Next proposed phase — 7C.*
 
 - [x] 7A — [Clean installer and dependency audit through 6Z](CHG-NOTES/phase-7a-installer.md)
 - [x] 7B — [Firewall safeguards and Gold dependency audit](CHG-NOTES/phase-7b-security.md) (legacy advisories remain open)
-- [ ] 7C — Service watchdog and automatic recovery
+- [x] 7C — [Service watchdog and automatic recovery](CHG-NOTES/phase-7c-watchdog.md)
 - [ ] 7D — Database retention and storage management
 - [ ] 7E — Automated software updates and rollback
 - [ ] 7F — Authentication and administrator management

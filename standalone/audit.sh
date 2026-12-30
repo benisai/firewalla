@@ -84,6 +84,11 @@ case "${1:-}" in
     bin/node --no-addons "$checks/bundle-integrity.js"
     NODE_PATH="$app/firerouter/node_modules" bin/node --no-addons "$checks/security.js"
     if [[ $1 == security ]]; then exit 0; fi
+    if [[ -f standalone/watchdog.js ]]; then
+      systemctl is-enabled --quiet firewalla-watchdog.timer || fail 'Watchdog timer disabled'
+      systemctl is-active --quiet firewalla-watchdog.timer || fail 'Watchdog timer inactive'
+      if systemctl is-failed --quiet firewalla-watchdog.service; then fail 'Watchdog failed. Check its journal'; fi
+    fi
     prepared
     NODE_PATH="$app/firerouter/node_modules" FIREWALLA_STANDALONE=1 \
       unshare --net bin/node --no-addons standalone/check-runtime.js full
