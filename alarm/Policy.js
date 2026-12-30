@@ -350,7 +350,7 @@ class Policy extends PolicyCore {
   }
 
   isActiveProtectRule() {
-    return this.target == "default_c" && this.type === "category" && this.action == "block";
+    return require('./ActiveProtectCore').isActiveProtectRule(this);
   }
 
   isInboundAllowRule() {

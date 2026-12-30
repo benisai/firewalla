@@ -4,23 +4,12 @@ const fs=require('node:fs');
 const path=require('node:path');
 const https=require('node:https');
 const {Resolver}=require('node:dns').promises;
-const {BlockList,isIPv4}=require('node:net');
-const {networkInterfaces}=require('node:os');
+const {isIPv4}=require('node:net');
 const {randomUUID}=require('node:crypto');
 const {publish,selectLists,enabledLists}=require('../sensor/adblockCore');
 
 const maxBytes=8*1024*1024;
-const excluded=new BlockList();
-for (const cidr of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16',
-  '172.16.0.0/12','192.0.0.0/24','192.0.2.0/24','192.88.99.0/24','192.168.0.0/16',
-  '198.18.0.0/15','198.51.100.0/24','203.0.113.0/24','224.0.0.0/3']) {
-  const [ip,bits]=cidr.split('/');
-  excluded.addSubnet(ip,Number(bits));
-}
-function publicAddress(ip,interfaces=networkInterfaces()) {
-  return isIPv4(ip) && !excluded.check(ip) &&
-    !Object.values(interfaces).flat().some(entry=>entry.address===ip);
-}
+const {publicAddress}=require('./public-address');
 
 function source(value) {
   if (typeof value!=='string' || value.length>512 || !/^https:\/\//i.test(value) ||

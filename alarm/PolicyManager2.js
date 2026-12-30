@@ -752,12 +752,7 @@ class PolicyManager2 {
   }
 
   async createActiveProtectRule() {
-    const policy = new Policy({
-      target: 'default_c',
-      type: 'category',
-      category: 'intel',
-      method: 'auto',
-    })
+    const policy = new Policy(require('./ActiveProtectCore').policy())
     await Block.setupCategoryEnv("default_c", "hash:net", 4096)
     // setup active protect category mapping file
     await dnsmasq.createCategoryMappingFile("default_c", [categoryUpdater.getIPSetName("default_c"), categoryUpdater.getIPSetNameForIPV6("default_c")]);

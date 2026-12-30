@@ -12,7 +12,7 @@ const mac='02:00:00:00:00:01', password='testing local recovery';
 const mock=()=>({
   version:1,created:Date.now(),network:structuredClone(network),names:{[mac]:'Pixel'},
   quality:{enp1s0:{enabled:true,target:'1.1.1.1',minutes:5}},
-  policy:{quotas:{revision:0,rules:[],over:{}},manual:[],blocked:[mac],isolated:[],auto:{enabled:true,approved:[mac],pending:[]},
+  policy:{protect:{revision:1,mode:'monitor',targets:['example.test']},quotas:{revision:0,rules:[],over:{}},manual:[],blocked:[mac],isolated:[],auto:{enabled:true,approved:[mac],pending:[]},
     groups:{revision:4,items:[{uid:'2',name:'Family',type:'group',createTs:1,blocked:false,schedule:null,members:[mac]}]},
     schedules:{},rules:{revision:3,items:[{uid:'1',target:'example.com',type:'domain',port:'',action:'block',protocol:'any',disabled:false,scope:'tag:2'}]},
     queue:{revision:1,enabled:true,upload:10,download:100,rules:[{priority:'high',scope:'tag:2',upload:null,download:20}]}},

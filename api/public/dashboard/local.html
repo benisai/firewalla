@@ -20,6 +20,7 @@
     <a href="#/alerts" aria-label="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20q2 3 4 0"/></svg>Alerts<span id="alertCount" hidden></span></a>
     <a href="#/devices" aria-label="Devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16H3V4h14v4M8 16v4m-4 0h8 M15 10h6v11h-6z"/></svg>Devices<span id="pendingCount" hidden></span></a>
     <a href="#/groups" aria-label="Groups"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8m2 2q4 1 4 7"/></svg>Groups</a>
+    <a href="#/protect" aria-label="Active Protect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6ZM8 12l3 3 5-6"/></svg>Active Protect</a>
     <a href="#/quotas" aria-label="Quotas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a9 9 0 1 0 11 11H10zM14 2v8h8a9 9 0 0 0-8-8Z"/></svg>Quotas</a>
     <a href="#/qos" aria-label="Smart Queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h12m4 0h2"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Smart Queue</a>
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
@@ -158,6 +159,20 @@
         <thead><tr><th>Name</th><th>IP address</th><th>MAC address</th><th>Activity</th><th>Last seen</th><th>Actions</th></tr></thead>
         <tbody id="devices"></tbody>
       </table></div>
+    </section>
+    <section class="panel" data-pages="protect">
+      <div class="bar"><h2>Active Protect</h2><a href="#/alerts">View alerts</a></div>
+      <p id="protectStatus"></p>
+      <form id="protectForm">
+        <label>LAN protection <select id="protectMode"><option value="monitor">Monitor only</option><option value="block">Monitor and block</option><option value="off">Off</option></select></label>
+        <p>Zeek reports threat matches and bursts of failed DNS queries. A match alone does not prove compromise. DNS bursts only generate alerts.</p>
+        <label for="protectTargets">Local threat list</label>
+        <p>Paste one public IPv4 address or domain per line. Up to 512 entries, including 32 domains. No cloud feed.</p>
+        <textarea id="protectTargets" rows="8" maxlength="9900" spellcheck="false" placeholder="example.test"></textarea>
+        <p>Alerts include subdomains. Blocking looks up exact names through the router DNS service and drops traffic to their IPv4 addresses for all LAN devices. Shared addresses can affect unrelated sites. Manual firewall exceptions take priority.</p>
+        <div class="bar"><button class="primary" id="protectSave">Save protection</button><button type="button" id="protectReset">Discard edits</button></div>
+        <p role="status" id="protectResult"></p>
+      </form>
     </section>
     <section class="panel" data-pages="quotas" id="quotaPanel">
       <div class="bar"><h2>Data quotas</h2><button id="quotaNew" class="primary">Add quota</button></div>

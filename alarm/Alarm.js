@@ -1190,27 +1190,7 @@ class IntelAlarm extends Alarm {
   }
 
   getReadableDestination() {
-    const name = this["p.dest.name"];
-    const port = this["p.dest.port"];
-    const url = this["p.dest.url"];
-
-    if (url) {
-      return url;
-    } else if (name && port) {
-      if (port == 80) {
-        return `http://${name}`
-      } else if (port == 443) {
-        return `https://${name}`
-      } else {
-        return `${name}:${port}`
-      }
-    } else {
-      if (name) {
-        return name
-      } else {
-        return this["p.dest.ip"]
-      }
-    }
+    return require('./ActiveProtectCore').readableDestination(this);
   }
 
   keysToCompareForDedup() {

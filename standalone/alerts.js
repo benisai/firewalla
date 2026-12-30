@@ -2,6 +2,7 @@
 
 const {DatabaseSync} = require('node:sqlite');
 const {AlarmCore,sameQuarantine} = require('../alarm/AlarmCore');
+const intel=require('./protect');
 const isMac = require('../net2/isMacAddress');
 
 // Consume existing observations only. Never run probes or modify enforcement.
@@ -54,6 +55,8 @@ function observe(previous, snapshot, now) {
     const name=String(d?.name || d?.bname || mac).slice(0,64);
     emit(type,title,name,{'p.device.mac':mac,'p.device.name':name,'p.device.ip':d?.ipv4Addr || d?.ipv4,...fields});
   }
+  if (policy && snapshot.threatBatch)
+    state.threats=intel.detect(policy.protect||intel.empty,snapshot.threatBatch,snapshot.devices||[],now,state.threats,notify);
   if (policy) {
     const prior = new Set(state.isolated || []);
     for (const mac of new Set([...prior,...isolated])) {

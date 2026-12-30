@@ -10,6 +10,7 @@ const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
 const {identify}=require('../standalone/identity');
 const {getPreferredName} = require('../util/hostNames');
 const isMac = require('../net2/isMacAddress');
+const intel=require('../standalone/protect');
 const quotaCore=require('../standalone/quotas');
 const qosCore=require('../standalone/qos');
 const customCore = require('../standalone/custom-rules');
@@ -30,6 +31,7 @@ const {openHistory,maxPages} = require('../standalone/zeek/history');
 
 const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
+  protect:protect=>sendDevice({protect}),
   quotas:(quotas,groupRevision)=>sendDevice({quotas,groupRevision}),
   qos: qos=>sendDevice({qos}),
   rule: rule=>sendDevice({rule}),
@@ -280,7 +282,10 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       history.ingest(batch,{...intf,addresses},devices,now());
       lastBatch = batch.checkedAt;
     }
-    if (intf.type==='lan') lastLan=batch.checkedAt;
+    if (intf.type==='lan') {
+      lastLan=batch.checkedAt;
+      app.locals.threatBatch=batch;
+    }
     return {intf,checkedAt:batch.checkedAt,addresses:[...addresses],records:batch.rows.length};
   }
   app.locals.collectFlows = async () => {
@@ -356,6 +361,15 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       catch { res.sendStatus(503); }
     };
   }
+  app.post('/v1/policy/protect',async (req,res)=>{
+    const {blocks,policies}=res.locals.snapshot;
+    if (!blocks || !deviceControl?.protect) return res.sendStatus(503);
+    const previous=policies.protect||intel.empty;
+    try { intel.check(req.body); } catch { return res.sendStatus(400); }
+    if (req.body.revision!==previous.revision) return res.sendStatus(409);
+    try { res.json((await deviceControl.protect(req.body)).protect); }
+    catch { res.sendStatus(503); }
+  });
   app.post('/v1/policy/quotas',async (req,res)=>{
     const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
     if (!blocks || !deviceControl?.quotas) return res.sendStatus(503);
@@ -497,6 +511,9 @@ async function start() {
       try { snapshot=JSON.parse(await call('get',runtime.config.snapshot)); }
       catch (err) { console.error('Alert snapshot:',err.message); }
       if (snapshot?.policies) snapshot.quotaUsage=app.locals.quotaReport(snapshot.policies).rows;
+      if (snapshot?.zeek?.state==='running' && !snapshot.zeek.flowError &&
+          snapshot.interfaces?.some(i=>i.type==='lan' && i.name===snapshot.zeek.interface && i.name===app.locals.threatBatch?.interface))
+        snapshot.threatBatch=app.locals.threatBatch;
       alerts.collect(snapshot);
     } catch (err) { console.error('Alert collection:',err.message); }
     finally { reading=false; }

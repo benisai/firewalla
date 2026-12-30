@@ -23,6 +23,8 @@ async function fixture(t) {
   const results = [];
   const groupsCore=require(process.cwd()+'/standalone/groups');
   const quotaCore=require(process.cwd()+'/standalone/quotas');
+  const intel=require(process.cwd()+'/standalone/protect');
+  let protect=intel.empty;
   let quotas=quotaCore.empty;
   let qos=require(process.cwd()+'/standalone/qos').empty;
   let groups=groupsCore.empty;
@@ -60,7 +62,11 @@ async function fixture(t) {
       if (action==='list') return {entries:lists[list],matched:lists[list].length};
       return {ok:true};
     },
-    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,quotas,qos,qosActive:qos.enabled}),
+    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,protect,quotas,qos,qosActive:qos.enabled}),
+    protect:value=>{
+      protect=intel.change(protect,value);
+      return deviceControl.state();
+    },
     quotas:value=>{
       quotas=quotaCore.change(quotas,value,groups);
       return deviceControl.state();
@@ -224,6 +230,11 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.check('#unreadOnly');
   await page.click('#markAll');
   await page.waitForSelector('#alertStatus:text("All caught up")');
+  await visit('Active Protect');
+  await page.fill('#protectTargets','Example.test');
+  await page.click('#protectSave');
+  await page.waitForSelector('#protectResult:text("Protection saved")');
+  await page.waitForSelector('#protectStatus:text("1 indicator")');
   await visit('Quotas');
   await page.click('#quotaNew');
   await page.selectOption('#quotaScope',mac);

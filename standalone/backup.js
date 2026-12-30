@@ -7,6 +7,7 @@ const {execFileSync}=require('node:child_process');
 const policies=require('./policies');
 const groups=require('./groups');
 const rules=require('./custom-rules');
+const intel=require('./protect');
 const quotas=require('./quotas');
 const qos=require('./qos');
 const quarantine=require('./quarantine');
@@ -21,7 +22,7 @@ const root='/etc/firewalla/';
 const limit=64*1024*1024;
 const magic=Buffer.from('FWBACK01');
 const files={
-  quotas:['quotas.json',quotas.empty],manual:['policies.json',[]],blocked:['device-blocks.json',[]],
+  protect:['protect.json',{protect:intel.empty}],quotas:['quotas.json',quotas.empty],manual:['policies.json',[]],blocked:['device-blocks.json',[]],
   isolated:['device-quarantine.json',[]],auto:['new-devices.json',quarantine.defaults],
   groups:['device-groups.json',groups.empty],schedules:['device-schedules.json',{}],
   rules:['custom-rules.json',{custom:rules.empty}],queue:['qos.json',qos.empty]
@@ -72,7 +73,9 @@ function validate(data) {
   const plan=require('../firerouter/core/ubuntu').render(data.network);
   const p=data.policy;
   if (!Object.hasOwn(p,'quotas')) p.quotas=quotas.empty;
+  if (!Object.hasOwn(p,'protect')) p.protect=intel.empty;
   exact(p,Object.keys(files));
+  intel.check(p.protect);
   quotas.check(p.quotas);
   quarantine.validate(p.isolated);
   quarantine.validate(p.blocked);
@@ -139,6 +142,7 @@ async function capture(call) {
   const network=json('network.json');
   const policy={};
   for (const [key,[file,fallback]] of Object.entries(files)) policy[key]=json(file,fallback);
+  policy.protect=policy.protect.protect;
   policy.quotas={...policy.quotas,over:{}}; // counters and active periods belong to the destination
   policy.rules=policy.rules.custom; // omit learned DNS and Zeek addresses
   const quality={};
@@ -254,7 +258,7 @@ async function restore(before,next,call) {
     });
     for (const [key,[file]] of Object.entries(files)) {
       const item=data.policy[key];
-      const value=key==='rules'?{custom:item,addresses:{}}:item;
+      const value=key==='protect'?{protect:item}:key==='rules'?{custom:item,addresses:{}}:item;
       replaceFile(undo,file,JSON.stringify(value));
     }
     apply();
@@ -300,6 +304,8 @@ async function main(action,path) {
   const password=fs.readFileSync(0,'utf8');
   const next=action==='--backup'?null:load(path,password);
   if (next) console.log(summary(next));
+  if (action==='--restore' && next.policy.protect.revision)
+    requireValid(fs.existsSync('/opt/firewalla/standalone/protect.js'),'Install --protect before restoring threat intelligence');
   if (action==='--restore' && next.policy.quotas.rules.length)
     requireValid(fs.existsSync('/opt/firewalla/standalone/quotas.js'),'Install --quotas before restoring data limits');
   if (action==='--restore' && next.policy.rules.items.some(rules.geo.managed))

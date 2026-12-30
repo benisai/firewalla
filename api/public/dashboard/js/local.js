@@ -76,6 +76,7 @@ function refreshPage() {
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
   if (page === 'groups') renderGroups();
+  if (page === 'protect') renderProtect();
   if (page === 'quotas') renderQuotas();
   if (page === 'qos') renderQueue();
   if (page === 'rules') renderRules();
@@ -133,6 +134,9 @@ function session(active) {
     el('quotaDialog').close();
     el('quotaForm').reset();
     for (const id of ['quotaRows','quotaStatus','quotaScope','quotaError','quotaResult']) el(id).replaceChildren();
+    protectEdit=null;
+    el('protectForm').reset();
+    el('protectStatus').textContent=el('protectResult').textContent='';
     quotaEdit=null;
     queueDirty=false;
     el('queueForm').reset();
@@ -1915,3 +1919,45 @@ async function saveQuotas(revision,rules,modal) {
     if (page==='quotas' && data) renderQuotas();
   }
 }
+
+let protectEdit=null;
+function renderProtect() {
+  const p=data.policies?.protect||{revision:0,targets:[],mode:'monitor'};
+  const maps=data.policies?.threatMaps||{};
+  const stale=Object.keys(maps).filter(name=>maps[name].stale || !maps[name].ips.length);
+  el('protectStatus').textContent=!data.blocks?'Device controls unavailable.':
+    [p.mode==='block'?'Blocking':p.mode==='off'?'Off':'Monitoring',p.targets.length+(p.targets.length===1?' indicator':' indicators'),
+      data.quotaLive?'LAN capture live':'Waiting for LAN capture',
+      stale.length?'Stale or unresolved names (last addresses retained if available) — '+stale.join(', '):''].filter(Boolean).join(' · ');
+  el('protectSave').disabled=!data.blocks;
+  if (protectEdit===null) {
+    el('protectMode').value=p.mode;
+    el('protectTargets').value=p.targets.join('\n');
+  }
+}
+el('protectForm').oninput=()=>{
+  protectEdit??=data.policies?.protect?.revision||0;
+  el('protectResult').textContent='';
+};
+el('protectReset').onclick=()=>{
+  protectEdit=null;
+  el('protectResult').textContent='';
+  renderProtect();
+};
+el('protectForm').onsubmit=async event=>{
+  event.preventDefault();
+  const result=el('protectResult');
+  const revision=protectEdit??(data.policies?.protect?.revision||0);
+  const targets=[...new Set(el('protectTargets').value.trim().toLowerCase().split(/\s+/).filter(Boolean))];
+  el('protectForm').inert=true;
+  try {
+    const res=await api('/v1/policy/protect',{revision,targets,mode:el('protectMode').value});
+    if (res.status===401) return session(false);
+    if (res.status===409) throw Error('List changed. Discard edits to load the current list.');
+    if (!res.ok) throw Error(res.status===400?'Check public addresses, domain names and list limits.':'Could not apply protection. Refresh and retry.');
+    protectEdit=null;
+    await refresh();
+    result.textContent='Protection saved.';
+  } catch (err) { result.textContent=err.message; }
+  finally { el('protectForm').inert=false; }
+};

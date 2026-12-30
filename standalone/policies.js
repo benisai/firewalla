@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 const {isIPv4} = require('node:net');
 const {Address4} = require('ip-address');
+const intel=require('./protect');
 const quotaCore=require('./quotas');
 const qosCore=require('./qos');
 const customCore = require('./custom-rules');
@@ -139,6 +140,8 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const manual = config + 'policies.json', blocks = config + 'device-blocks.json';
   const isolated = config + 'device-quarantine.json';
   const changingIsolation = action === 'device' && typeof request?.quarantined === 'boolean';
+  const threatFile=config+'protect.json';
+  const protecting=action==='device' && Object.hasOwn(request||{},'protect');
   const quotaFile=config+'quotas.json';
   const metering=action==='device' && Object.hasOwn(request||{},'quotas');
   const priorQuotas=fs.existsSync(quotaFile)?quotaCore.check(JSON.parse(fs.readFileSync(quotaFile,'utf8'))):quotaCore.empty;
@@ -151,7 +154,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const grouping=action==='device' && Object.hasOwn(request||{},'group');
   const scheduleFile=config+'device-schedules.json';
   const scheduling=action==='device' && Object.hasOwn(request||{},'schedule');
-  const file = metering ? quotaFile : shaping ? qosFile : editing ? ruleFile : grouping ? groupFile : scheduling ? scheduleFile : changingIsolation ? isolated : blocks;
+  const file = protecting ? threatFile : metering ? quotaFile : shaping ? qosFile : editing ? ruleFile : grouping ? groupFile : scheduling ? scheduleFile : changingIsolation ? isolated : blocks;
   const status = runtime + 'policies.json';
   const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
   const auto = fs.existsSync(config+'new-devices.json') ? read(config+'new-devices.json') : quarantine.defaults;
@@ -169,25 +172,32 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const original=fs.existsSync(scheduleFile)?read(scheduleFile):{};
   const schedules={...original};
   const current=action==='device'||action==='tick'?read(status):null;
+  const savedIntel=fs.existsSync(threatFile)?read(threatFile):{protect:intel.empty};
+  let protect=intel.check(savedIntel.protect);
+  const previousMaps=current?.threatMaps||savedIntel.threatMaps||{};
   const disk=fs.existsSync(ruleFile)?read(ruleFile):{custom:customCore.empty,addresses:{}};
   let custom=disk.custom;
   const cache=current?.addresses||disk.addresses;
-  const oldLines=customCore.expand(custom,priorGroups,cache,validMac);
+  const oldLines=intel.lines(protect,previousMaps).concat(customCore.expand(custom,priorGroups,cache,validMac));
   const previous=combined(base,saved,current?.scheduled,oldLines);
-  const prior=metering?priorQuotas:shaping?oldQos:editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
+  const prior=protecting?savedIntel:metering?priorQuotas:shaping?oldQos:editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
   let blocked = saved;
   if (current) {
     if (current.digest !== digest && !(current.digest === undefined && current.rules === 0 &&
         !fs.existsSync(manual) && !saved.length)) throw Error('Reload manual policies first');
     if (JSON.stringify(current.blocked || []) !== JSON.stringify(saved)) throw Error('Block state mismatch');
     if (JSON.stringify(current.quarantined || []) !== JSON.stringify(priorIsolation)) throw Error('Quarantine state mismatch');
+    if (JSON.stringify(current.protect||intel.empty)!==JSON.stringify(protect)) throw Error('Active Protect state mismatch');
     if (JSON.stringify(current.quotas||quotaCore.empty)!==JSON.stringify(priorQuotas)) throw Error('Quota state mismatch');
     if (JSON.stringify(current.qos||qosCore.empty)!==JSON.stringify(oldQos)) throw Error('Queue state mismatch');
     if (JSON.stringify(current.custom||customCore.empty)!==JSON.stringify(custom)) throw Error('Custom rule state mismatch');
     if (JSON.stringify(current.groups||groupsCore.empty)!==JSON.stringify(priorGroups)) throw Error('Group state mismatch');
     if (JSON.stringify(current.schedules||{})!==JSON.stringify(original)) throw Error('Schedule state mismatch');
   }
-  if (metering) {
+  if (protecting) {
+    if (Object.keys(request).length!==1) throw Error('Invalid Active Protect request');
+    protect=intel.change(protect,request.protect);
+  } else if (metering) {
     if (Object.keys(request).length!==2 || request.groupRevision!==groups.revision) throw Error('Refresh quota groups');
     quotas=quotaCore.change(priorQuotas,request.quotas,groups);
   } else if (shaping) {
@@ -223,17 +233,19 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     customCore.apps.observations(now):[];
   const addresses=customCore.refresh(custom,cache,query,now,groups,rows);
   if (action==='init') for (const entry of Object.values(addresses)) entry.stale=true;
-  const lines=customCore.expand(custom,groups,addresses,validMac);
+  const threatMaps=intel.resolve(protect,previousMaps,protecting?lookup:query,now);
+  if (action==='init') for (const record of Object.values(threatMaps)) record.stale=true;
+  const lines=intel.lines(protect,threatMaps).concat(customCore.expand(custom,groups,addresses,validMac));
   const same=action==='tick' && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
     JSON.stringify(oldLines)===JSON.stringify(lines);
-  if (same && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
+  if (same && JSON.stringify(previousMaps)===JSON.stringify(threatMaps) && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
       JSON.stringify(cache)===JSON.stringify(addresses)) return current;
   const plan=combined(base,blocked,scheduled,lines);
   const rebuild=shaping || action==='init' || action==='reload' || (grouping && qos.enabled &&
     JSON.stringify(qosCore.classes(qos,groups))!==JSON.stringify(qosCore.classes(oldQos,priorGroups)));
-  const next = {quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
+  const next = {protect,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
   const changed = action === 'device';
-  const content=metering?quotas:shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
+  const content=protecting?{protect,threatMaps}:metering?quotas:shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
   if (changed) fs.writeFileSync(file+'.new',JSON.stringify(content),{mode:0o600});
   // Restore quarantine before replacing FireRouter's initial forwarding guard.
   if ((!changed && action!=='tick') || changingIsolation) isolate(quarantined,action,auto);

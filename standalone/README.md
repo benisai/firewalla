@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6W
+## Project checklist through Phase 6X
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -20,6 +20,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6U. [Regional and country blocking](../CHG-NOTES/phase-6u-regions.md).
 - [x] 6V. [Device and group data quotas](../CHG-NOTES/phase-6v-quotas.md).
 - [x] 6W. [Local device identification and fingerprinting](../CHG-NOTES/phase-6w-identity.md).
+- [x] 6X. [Active Protect and local threat intelligence](../CHG-NOTES/phase-6x-protect.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -624,3 +625,13 @@ See [Phase 6V](../CHG-NOTES/phase-6v-quotas.md).
 - [ ] Verify vendor lookup and live client observations on Ubuntu with the Pixel and GL-AR300M.
 
 See [Phase 6W](../CHG-NOTES/phase-6w-identity.md).
+
+### Phase 6X — Active Protect
+
+- [x] Package monitor, block and off modes in fresh installs and `--protect` upgrades.
+- [x] Apply validated local IPv4 indicators and exact domain resolutions to LAN forwarding.
+- [x] Report LAN Zeek matches and DNS failure bursts in Alerts with persistent suppression.
+- [x] Back up the threat list and mode without cached DNS results.
+- [ ] Verify live matches, rule counters, DNS refresh, disable and reboot on Ubuntu.
+
+See [Phase 6X](../CHG-NOTES/phase-6x-protect.md).

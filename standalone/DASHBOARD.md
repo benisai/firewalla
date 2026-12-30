@@ -389,3 +389,17 @@ dialog shows the lease name, MAC vendor and available evidence for device type,
 brand, model and OS. Search accepts those fields and “private MAC”. A locally
 assigned address skips vendor lookup. Conflicting client signals are shown
 separately. Estimates never change an administrator label, approval or policy.
+
+### Active Protect
+
+Run `sudo bash install-firewalla-ubuntu.sh --protect` to upgrade a configured
+router. Sign back in and select **Active Protect**. Monitoring starts with an
+empty list. Paste public IPv4 addresses and domains, one per line, then save.
+See **Alerts** for recent matches. Capture must be running on the LAN.
+
+Authenticated `POST /v1/policy/protect` replaces the list with a revision check.
+For example, the initial request can be
+`{"revision":0,"mode":"monitor","targets":["example.test"]}`.
+Use lowercase unique entries, at most 512 total including 32 domains and
+10,000 serialized characters. Modes are `off`, `monitor` and `block`.
+Turning protection off keeps the list. See [limitations](../CHG-NOTES/phase-6x-protect.md).
