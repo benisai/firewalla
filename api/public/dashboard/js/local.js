@@ -75,6 +75,7 @@ function refreshPage() {
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
+  if (page === 'groups') renderGroups();
   if (page === 'quality') refreshQuality();
   if (page === 'speed') {
     refreshSpeed();
@@ -122,6 +123,9 @@ function session(active) {
     clearDoh();
     clearDns();
     clearFamily();
+    groupEdit=null;
+    for (const id of ['groupResult','groupList','groupMembers']) el(id).replaceChildren();
+    el('groupName').value=el('groupSearch').value='';
     editor.close();
     windowsList.replaceChildren();
     el('scheduleName').textContent='';
@@ -190,10 +194,121 @@ function addWindow(w={mode:'bedtime',days:[0,1,2,3,4,5,6],start:'21:00',end:'07:
   windowsList.append(field);
   el('addWindow').disabled=windowsList.children.length>=8;
 }
+let groupEdit=null,groupSaving=false;
+function groupState() { return data?.policies?.groups||{revision:0,items:[]}; }
+function groupValue(g) {
+  const {name,members,blocked,schedule}=g;
+  return {name,members,blocked,schedule};
+}
+function renderGroups() {
+  const list=el('groupList');
+  list.replaceChildren();
+  const {items,revision}=groupState();
+  el('newGroup').disabled=!data.blocks||groupSaving||items.length>=64;
+  if (!data.blocks || !items.length) {
+    list.textContent=data.blocks?'No groups yet. Create one to share internet rules.':'Device controls unavailable.';
+    return;
+  }
+  for (const g of items) {
+    const card=document.createElement('article');
+    const title=document.createElement('h3');
+    title.textContent=g.name;
+    const summary=document.createElement('p');
+    const reason=data.policies.groupReasons?.[g.uid];
+    summary.textContent=[g.members.length+' devices',reason||'No active restriction',
+      g.schedule?g.schedule.windows.length+' windows · '+g.schedule.zone:'No schedule'].join(' · ');
+    const names=document.createElement('p');
+    names.textContent=g.members.map(mac=>data.devices.find(d=>d.mac===mac)?.name||data.savedNames?.[mac]||mac).join(', ');
+    const buttons=document.createElement('div');
+    buttons.className='bar';
+    const action=(label,fn)=>{
+      const b=document.createElement('button');
+      b.textContent=label;
+      b.disabled=groupSaving;
+      b.onclick=fn;
+      buttons.append(b);
+    };
+    action('Edit group',()=>openGroup(g));
+    action(g.blocked?'Resume internet':'Pause internet',()=>{
+      if (!g.blocked && !confirm('Pause internet for all members of '+g.name+'?')) return;
+      saveGroup({uid:g.uid,revision,value:{...groupValue(g),blocked:!g.blocked}});
+    });
+    action('Delete',()=>{
+      if (confirm('Delete '+g.name+' and its shared rules? Individual policies stay in place.'))
+        saveGroup({uid:g.uid,revision,value:null});
+    });
+    card.append(title,summary,names,buttons);
+    list.append(card);
+  }
+}
+function openGroup(g) {
+  groupEdit={uid:g?.uid??null,revision:groupState().revision};
+  el('groupFields').hidden=false;
+  el('scheduleTitle').textContent=g?'Edit group':'New group';
+  el('scheduleName').textContent='A pause or bedtime in any group takes priority over access hours.';
+  el('groupName').value=g?.name||'';
+  el('groupPaused').checked=!!g?.blocked;
+  el('groupSearch').value='';
+  const list=el('groupMembers');
+  list.replaceChildren();
+  const selected=new Set(g?.members||[]);
+  const choices=new Set([...selected,...data.devices.filter(d=>data.interfaces.some(i=>
+    i.type==='lan'&&i.uuid===d.intf)).map(d=>d.mac),...(data.auto?.approved||[])]);
+  for (const mac of choices) {
+    const d=data.devices.find(d=>d.mac===mac);
+    const label=document.createElement('label');
+    const box=document.createElement('input');
+    box.type='checkbox';
+    box.value=mac;
+    box.checked=selected.has(mac);
+    label.append(box,(d?.name||data.savedNames?.[mac]||'Offline')+' · '+mac);
+    list.append(label);
+  }
+  if (!choices.size) list.textContent='No known LAN devices.';
+  showWindows(g?.schedule,false);
+}
+el('newGroup').onclick=()=>openGroup(null);
+el('groupSearch').oninput=e=>{
+  const term=e.target.value.trim().toLowerCase();
+  for (const label of el('groupMembers').children) label.hidden=!label.textContent.toLowerCase().includes(term);
+};
+async function saveGroup(edit,modal=false) {
+  if (groupSaving) return;
+  const result=el(modal?'scheduleError':'groupResult');
+  result.textContent='';
+  groupSaving=true;
+  if (modal) editor.inert=true;
+  try {
+    const response=await api('/v1/policy/groups',edit);
+    if (response.status===401) return session(false);
+    if (response.status===409) {
+      if (modal) editor.close();
+      el('groupResult').textContent='Groups changed. Review the latest version and try again.';
+    } else if (!response.ok) {
+      result.textContent=response.status===400?'Check the name, devices and schedule. Group names must be unique.':'Could not apply the group. Check device controls.';
+      return;
+    } else {
+      if (modal) editor.close();
+      el('groupResult').textContent=edit.value?'Group saved.':'Group deleted.';
+    }
+  } catch { result.textContent='Could not verify the change. Refresh to check group settings.'; }
+  finally {
+    groupSaving=false;
+    editor.inert=false;
+    if (data) await refresh();
+  }
+}
 function openSchedule(device) {
+  groupEdit=null;
+  el('groupFields').hidden=true;
+  el('scheduleTitle').textContent='Internet schedule';
   const saved=data.policies?.schedules?.[device.mac];
   editor.dataset.mac=device.mac;
   el('scheduleName').textContent=device.name+' · '+device.mac;
+  showWindows(saved,true);
+}
+function showWindows(saved,initialWindow) {
+  el('saveHours').textContent=groupEdit?'Save group':'Save schedule';
   el('scheduleError').textContent='';
   const zone=saved?.zone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
   zoneSelect.replaceChildren();
@@ -201,7 +316,7 @@ function openSchedule(device) {
     zoneSelect.add(new Option(z,z));
   windowsList.replaceChildren();
   if (saved) saved.windows.forEach(addWindow);
-  else addWindow();
+  else if (initialWindow) addWindow();
   editor.showModal();
 }
 el('addWindow').onclick=()=>addWindow();
@@ -220,6 +335,12 @@ el('scheduleForm').onsubmit=async e=>{
     return;
   }
   const schedule=windows.length?{zone:zoneSelect.value,windows}:null;
+  if (groupEdit) {
+    const name=el('groupName').value.trim();
+    const members=Array.from(el('groupMembers').querySelectorAll('input:checked'),c=>c.value);
+    if (!name || members.length>256) { error.textContent='Enter a name and choose up to 256 members.'; return; }
+    return saveGroup({...groupEdit,value:{name,members,blocked:el('groupPaused').checked,schedule}},true);
+  }
   editor.inert=true;
   try {
     const res=await api('/v1/host/'+encodeURIComponent(mac)+'/schedule',{schedule});
@@ -307,7 +428,7 @@ function devices() {
     button.setAttribute('aria-pressed',String(button.id === accessFilter));
   const listed = [...data.devices,...(data.offlineDevices || [])];
   const live = new Set(listed.map(d=>d.mac));
-  const saved = reviewing ? approvedSet : new Set([...blockedSet,...isolatedSet,...pendingSet,...Object.keys(data.policies?.schedules||{})]);
+  const saved = reviewing ? approvedSet : new Set([...blockedSet,...isolatedSet,...pendingSet,...Object.keys(data.policies?.schedules||{}),...groupState().items.flatMap(g=>g.members)]);
   const offline = [...saved].filter(mac => !live.has(mac))
     .map(mac => ({mac,name:data.savedNames?.[mac] || (pendingSet.has(mac)?'New device':'Saved device'),status:'offline',saved:true}));
   const filters = {approvedAccess:approvedSet,pendingAccess:pendingSet,blockedAccess:allBlocks,isolatedAccess:isolatedSet};
@@ -327,6 +448,8 @@ function devices() {
     const tr = row('devices',[d.name,d.ip || '—',d.mac,d.status,
       d.lastActiveTimestamp ? new Date(d.lastActiveTimestamp*1000).toLocaleString() : '—']);
     if (d.status === 'recent') tr.cells[3].className = 'recent';
+    const membership=groupState().items.filter(g=>g.members.includes(d.mac)).map(g=>g.name);
+    if (membership.length) adLabel(tr.cells[0],membership.join(', '));
     const actions = tr.insertCell();
     const buttons = d.saved ? [] : [['Flows',showFlows],['Rename',rename],['Draft block',draft]];
     if (data.blocks) {

@@ -16,6 +16,7 @@
 'use strict';
 
 const _ = require('lodash');
+const tagCore = require('./TagCore');
 const log = require('./logger.js')(__filename);
 const rclient = require('../util/redis_manager.js').getRedisClient();
 const f = require('./Firewalla.js');
@@ -131,7 +132,7 @@ class TagManager {
 
       const newUid = await this._getNextTagUid();
       const now = Math.floor(Date.now() / 1000);
-      const newTag = new Tag(Object.assign({}, obj, {uid: newUid, name: name, createTs: now}))
+      const newTag = new Tag(tagCore.record(obj, newUid, name, now))
       await newTag.save()
       await rclient.saddAsync(Constants.TAG_TYPE_MAP[type].redisIndexKey, newUid)
       this.tags[newUid] = newTag
@@ -234,13 +235,7 @@ class TagManager {
   }
 
   getTagByName(name, type = Constants.TAG_TYPE_GROUP) {
-    if (!name)
-      return null;
-    for (const tag of Object.values(this.tags)) {
-      if (tag.getTagType() == type && tag.o.name === name)
-        return tag;
-    }
-    return null;
+    return tagCore.byName(this.tags, name, type);
   }
 
   getTag(tagName) {

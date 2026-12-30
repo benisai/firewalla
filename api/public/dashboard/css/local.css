@@ -208,3 +208,12 @@ header .brand{gap:10px}
 #scheduleEditor .weekdays label{display:grid;justify-items:center;gap:4px;flex:1;font-size:13px;cursor:pointer}
 #scheduleEditor input[type=checkbox]{width:18px;height:18px;accent-color:#086455}
 #scheduleError{color:#973d25}
+#groupList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:14px}
+#groupList article{padding:18px;border:1px solid #dbe4e9;border-radius:12px;overflow-wrap:anywhere}
+#groupList h3{margin:0;font-size:18px}
+#groupList .bar{gap:7px}
+#groupFields:not([hidden]){display:grid;gap:12px;margin-bottom:16px}
+#groupFields input:not([type=checkbox]){width:100%;min-width:0}
+#groupMembers{max-height:180px;overflow:auto;border-block:1px solid #dbe4e9}
+#groupMembers label:not([hidden]){display:flex;align-items:center;gap:9px;padding:7px;cursor:pointer;font-size:14px;overflow-wrap:anywhere}
+#groupMembers input{flex:none}

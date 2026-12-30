@@ -89,6 +89,7 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 | POST /v1/host/:mac/approve | Approve a pending MAC with approve set to true |
 | POST /v1/host/:mac/revoke | Move a saved approval to pending quarantine with revoke set to true |
 | POST /v1/host/:mac/quarantine | Set quarantined to true or false. Release also works for saved offline devices. |
+| POST /v1/policy/groups | Create or update a group by revision and UID. A null value deletes the group. |
 | POST /v1/host/:mac/schedule | Replace weekly hours with a schedule object or clear with null |
 | POST /v1/host/:mac/internet | Set blocked to true or false with device controls enabled |
 | POST /v1/policy/preview | Validate a policy array and return the proposed rules |
@@ -274,3 +275,15 @@ For example, Sunday 21:00 to 07:00 ends Monday morning. The start is included an
 
 The Ubuntu router enforces the saved time zone even with the browser closed. A client changing
 its MAC address is treated as a different device. Local traffic on the same switch may continue.
+
+### Groups
+
+Open **Groups → New group**, name it and select LAN clients. You can search by name or MAC.
+Previously approved devices and existing members can be managed while offline. Save without
+windows for a group you only pause manually, or add [weekly windows](#device-schedules).
+Use **Edit group** to change membership, rename the group or change hours.
+
+A device can belong to multiple groups. Any active pause or bedtime blocks internet. Access
+hours must satisfy each applicable schedule. Resuming or deleting one group keeps other
+restrictions in place. **Devices** shows membership and an active reason for a pause.
+Ad Block, Family DNS and quarantine remain separate controls.

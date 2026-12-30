@@ -238,3 +238,42 @@ test('failed firewall replacement leaves previous schedule intact',t=>{
   assert.throws(()=>update('device',{mac,schedule:null},{...o,install:()=>{throw Error('failed')}}));
   assert.deepEqual(update('init',null,o).schedules[mac],weekly);
 });
+
+const member='02:00:00:00:00:BC';
+const club={name:'Kids',members:[mac,member],blocked:false,schedule:weekly};
+const writeGroup=(o,revision,uid,value)=>update('device',{group:{revision,uid,value}},o);
+
+test('group bedtime, overlap, removal and individual pauses survive reboot and ticks',t=>{
+  const o=fixture(t);
+  o.now=Date.parse('2026-01-04T20:59Z');
+  const first=writeGroup(o,0,null,club);
+  assert.deepEqual(first.scheduled,{});
+  o.now+=60000;
+  assert.equal(update('tick',null,o).scheduled[member],'Kids · Bedtime');
+  assert.ok(o.plan.input.indexOf('DROP')<o.plan.input.indexOf('RETURN'));
+  const pause={name:'School',members:[member],blocked:true,schedule:null};
+  writeGroup(o,1,null,pause);
+  update('device',{mac,blocked:true},o);
+  assert.equal(update('init',null,o).groupReasons['2'],'Internet paused');
+  assert.equal((o.plan.input.match(/DROP/g)||[]).length,2);
+  o.now+=10*3600000;
+  const state=update('tick',null,o);
+  assert.deepEqual(state.scheduled,{[member]:'School · Internet paused'});
+  assert.deepEqual(state.blocked,[mac]);
+  const changed=writeGroup(o,2,'2',{...pause,name:'Homework',members:[mac]});
+  assert.equal(changed.scheduled[mac],'Homework · Internet paused');
+  assert.equal((o.plan.input.match(/DROP/g)||[]).length,1);
+  assert.deepEqual(writeGroup(o,3,'2',null).scheduled,{});
+  assert.match(o.plan.input,/DROP/);
+  assert.deepEqual(update('init',null,o).blocked,[mac]);
+});
+test('reject stale edits, invalid membership, unsafe payloads and roll back failed group writes',t=>{
+  const o=fixture(t);
+  writeGroup(o,0,null,club);
+  assert.throws(()=>writeGroup(o,0,'1',null));
+  assert.throws(()=>writeGroup(o,1,null,club));
+  for (const bad of [{members:[mac,mac]},{members:['invalid']},{name:' '},{blocked:1},{schedule:{}},{x:1}])
+    assert.throws(()=>writeGroup(o,1,'1',{...club,...bad}));
+  assert.throws(()=>writeGroup({...o,install:()=>{throw Error('kernel')}},1,'1',null));
+  assert.equal(update('init',null,o).groups.items[0].name,'Kids');
+});

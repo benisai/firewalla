@@ -1,8 +1,8 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6N
+## Project checklist through Phase 6O
 
-Checked items describe implemented features. The detailed sections below track remaining tests separately.
+See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
 - [x] Phases 1–3. Audit, Ubuntu dependencies, cloud-independent FireRouter, FireMain, local authentication and dashboard.
 - [x] Phase 4. Zeek, device flows, quality and interface monitoring, Ubuntu internet and LAN tests.
@@ -11,6 +11,7 @@ Checked items describe implemented features. The detailed sections below track r
 - [x] 6E–6J. Ad filtering, device DNS rules, native dnsmasq, logs, statistics and subscriptions.
 - [x] 6K–6M. Upstream DoH, adult filtering, SafeSearch and family bypass protection.
 - [x] 6N. [Weekly access and bedtime rules](../CHG-NOTES/phase-6n-schedules.md).
+- [x] 6O. [Device groups, shared internet pauses and weekly windows](../CHG-NOTES/phase-6o-groups.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -138,7 +139,7 @@ bash standalone/start.sh main
 - [x] Merge DHCP leases and passive neighbor records, report link counters and policy status.
 - [x] Test staged service startup, policy validation and device aging without cloud clients.
 - [ ] Verify actual iptables-restore, MAC matches, DHCP lease permissions and sensor values on Ubuntu.
-- [ ] Evaluate additional FireMain features such as tags and general domain policies separately.
+- [ ] Evaluate nested tags and general domain policies separately.
 - [ ] Verify actual packet filtering, reboot recovery and absence of vendor traffic.
 
 - [x] Start FireApi locally without pairing, cloud clients or external assets.
@@ -518,3 +519,13 @@ See the [Phase 6M change note](../CHG-NOTES/phase-6m-bypass.md).
 - [ ] Test live transitions, active traffic and reboot during bedtime on the Ubuntu mini PC.
 
 See [Phase 6N](../CHG-NOTES/phase-6n-schedules.md).
+
+### Phase 6O — Device groups and shared policies
+
+- [x] Reuse tag records, MAC validation, scheduling, firewall compilation and the authenticated device service.
+- [x] Manage groups, search members, pause internet and set shared weekly hours from the dashboard.
+- [x] Keep individual restrictions and other groups active on resume or deletion.
+- [x] Test mobile editing, API authorization, overlap, offline membership and the simulated 6N upgrade.
+- [ ] Verify a group without individual schedules, membership changes during bedtime, counters and reboot on Ubuntu.
+
+See [Phase 6O](../CHG-NOTES/phase-6o-groups.md).

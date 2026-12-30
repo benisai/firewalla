@@ -1,3 +1,142 @@
+# Firewalla standalone for Ubuntu
+
+A self-hosted Ubuntu firewall using Firewalla and FireRouter components without Encipher or
+Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md),
+[dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
+
+## Roadmap
+
+Checked items are implemented. Unchecked items are proposed work. The
+[verification checklist](standalone/README.md#project-checklist-through-phase-6o) tracks live
+hardware checks separately. **Current phase — 6O. Next proposed phase — 6P.**
+
+### Phase 1 — Repository audit
+
+- [x] Original Firewalla architecture
+- [x] FireRouter dependencies
+- [x] Encipher and cloud dependency identification
+
+### Phase 2 — Ubuntu compatibility
+
+- [x] Ubuntu dependency audit
+- [x] Node.js 24 compatibility
+- [x] Redis compatibility
+- [x] Original dependency bundle testing
+
+### Phase 3 — Standalone foundation
+
+- [x] 3A — FireRouter and FireMain startup
+- [x] 3B — WAN, LAN, DHCP, DNS and NAT
+- [x] 3C — Firewall policies, device discovery and sensors
+- [x] 3D — Local API, authentication and dashboard
+
+### Phase 4 — Monitoring
+
+- [x] 4A — Original installation and startup audit
+- [x] 4B — Zeek integration
+- [x] 4C — Per-device flows and history
+- [x] 4D — Internet health and quality
+- [x] 4E — Internet speed tests
+- [x] 4F — LAN speed tests
+- [x] 4G — Interface monitoring
+
+### Phase 5 — Firewall and device management
+
+- [x] 5A — Firewall hardening and IPv6 protection
+- [x] 5B — Device blocking and unblocking
+- [x] 5C — Manual quarantine
+- [x] 5D — Automatic quarantine
+- [x] 5E — Approved device management
+- [x] Interactive installer and recovery safeguards
+- [x] Dashboard navigation and LAN/WAN access
+
+### Phase 6 — Advanced Firewalla features
+
+- [x] 6A — Ubuntu compatibility and original code reuse
+- [x] 6B — FireRouter integration
+- [x] 6C — Redis device management
+- [x] 6D — Zeek flow processing
+- [x] 6E — Ad blocking
+- [x] 6F — Per-device DNS policies
+- [x] 6G — Ad blocking dashboard
+- [x] 6H — Native Firewalla dnsmasq
+- [x] 6I — DNS audit logs
+- [x] 6J — Custom blocklist subscriptions
+- [x] 6K — DNS over HTTPS
+- [x] 6L — Family protection and SafeSearch
+- [x] 6M — DoH and VPN bypass protection
+- [x] 6N — Internet schedules and bedtime
+- [x] 6O — [Device groups and shared internet policies](CHG-NOTES/phase-6o-groups.md)
+- [ ] 6P — Custom domain, IP and port rules
+- [ ] 6Q — Application and category blocking
+- [ ] 6R — Smart Queue, QoS and bandwidth limits
+- [ ] 6S — Security alerts and notifications
+- [ ] 6T — Configuration backup and restore
+- [ ] 6U — Regional and country blocking
+- [ ] 6V — Data usage limits and quotas
+- [ ] 6W — Device identification and fingerprinting
+- [ ] 6X — Active Protect and threat intelligence
+- [ ] 6Y — Intrusion detection and prevention
+- [ ] 6Z — Policy management and rule diagnostics
+
+### Phase 7 — System reliability and security
+
+- [ ] 7A — Complete installer and dependency audit
+- [ ] 7B — Firewall security audit
+- [ ] 7C — Service watchdog and automatic recovery
+- [ ] 7D — Database retention and storage management
+- [ ] 7E — Automated software updates and rollback
+- [ ] 7F — Authentication and administrator management
+- [ ] 7G — Clean installation and reboot testing
+
+### Phase 8 — Advanced networking
+
+- [ ] 8A — VLAN management
+- [ ] 8B — Multiple LAN networks
+- [ ] 8C — Network segmentation and isolation
+- [ ] 8D — Multi-WAN and failover
+- [ ] 8E — Policy-based routing
+- [ ] 8F — Static routes and DHCP reservations
+- [ ] 8G — Port forwarding and NAT management
+- [ ] 8H — Full IPv6 routing and firewall support
+- [ ] 8I — Local DNS records and custom DNS servers
+
+### Phase 9 — VPN services
+
+- [ ] 9A — WireGuard server
+- [ ] 9B — WireGuard client
+- [ ] 9C — OpenVPN server and client
+- [ ] 9D — Per-device VPN routing
+- [ ] 9E — VPN kill switch
+- [ ] 9F — Site-to-site VPN
+
+### Phase 10 — Dashboard and reporting
+
+- [ ] 10A — Dashboard redesign
+- [ ] 10B — Historical traffic charts
+- [ ] 10C — Application usage reports
+- [ ] 10D — Security event timeline
+- [ ] 10E — Device detail pages
+- [ ] 10F — Network topology map
+- [ ] 10G — Mobile-friendly interface
+- [ ] 10H — System diagnostics and logs
+
+### Phase 11 — Production readiness
+
+- [ ] 11A — Performance optimization
+- [ ] 11B — Hardware compatibility testing
+- [ ] 11C — Extended stability testing
+- [ ] 11D — Disaster recovery
+- [ ] 11E — Documentation
+- [ ] 11F — Upstream Firewalla synchronization strategy
+- [ ] 11G — First stable release
+
+---
+
+# Upstream Firewalla documentation
+
+The original project links and appliance images below refer to the upstream project.
+For the Ubuntu installer use the [standalone instructions](standalone/README.md).
 
 ## Firewalla
 * Support https://help.firewalla.com (email help@firewalla.com)

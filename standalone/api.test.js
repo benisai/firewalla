@@ -21,6 +21,8 @@ async function fixture(t) {
   }]};
   let config = {enabled:false,target:'1.1.1.1',minutes:5};
   const results = [];
+  const groupsCore=require(process.cwd()+'/standalone/groups');
+  let groups=groupsCore.empty;
   const schedules={};
   let blocked = [], quarantined = [];
   let auto = {enabled:false,approved:[],pending:[]};
@@ -53,7 +55,11 @@ async function fixture(t) {
       if (action==='list') return {entries:lists[list],matched:lists[list].length};
       return {ok:true};
     },
-    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{}}),
+    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups}),
+    group:edit=>{
+      groups=groupsCore.change(groups,edit,null,now);
+      return deviceControl.state();
+    },
     schedule:(mac,schedule)=>{
       if (schedule) schedules[mac]=schedule;
       else delete schedules[mac];
@@ -190,6 +196,23 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#menuToggle');
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
+  await visit('Groups');
+  await page.click('#newGroup');
+  await page.fill('#groupName','Kids');
+  await page.check('#groupMembers input');
+  await page.click('#addWindow');
+  await page.click('#saveHours');
+  await page.waitForSelector('#groupList h3:text("Kids")');
+  await page.click('#groupList button:text("Edit group")');
+  assert.equal(await page.locator('#scheduleWindows fieldset').count(),1);
+  assert.ok(await page.isChecked('#groupMembers input'));
+  await page.click('#cancelSchedule');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#groupList button:text("Pause internet")');
+  await page.waitForSelector('#groupList button:text("Resume internet")');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#groupList button:text("Delete")');
+  await page.waitForSelector('#groupList:text("No groups yet")');
   await visit('Family');
   await page.waitForSelector('#familyRows select');
   assert.match(await page.textContent('#bypassAge'),/Built-in rules/);
@@ -585,4 +608,20 @@ test('schedules require login, valid windows and an observed or scheduled device
   assert.deepEqual((await (await request(path,body)).json()).schedule,body.schedule);
   snapshot.devices=[];
   assert.equal((await request(path,{schedule:null})).status,200);
+});
+
+test('group API accepts known members, protects revisions and retains offline members',async t=>{
+  const {request,login,snapshot}=await fixture(t);
+  const path='/v1/policy/groups';
+  const value={name:'Kids',members:[mac],blocked:true,schedule:null};
+  const create={revision:0,uid:null,value};
+  assert.equal((await request(path,create)).status,401);
+  await login();
+  assert.equal((await request(path,create,{origin:'https://other.test'})).status,403);
+  assert.equal((await request(path,{...create,value:{...value,members:['02:00:00:00:00:FE']}})).status,400);
+  assert.equal((await request(path,create)).status,200);
+  assert.equal((await request(path,create)).status,409);
+  snapshot.devices=[];
+  assert.equal((await request(path,{revision:1,uid:'1',value:{...value,blocked:false}})).status,200);
+  assert.equal((await request(path,{revision:2,uid:'1',value:null})).status,200);
 });
