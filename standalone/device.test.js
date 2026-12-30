@@ -277,3 +277,65 @@ test('reject stale edits, invalid membership, unsafe payloads and roll back fail
   assert.throws(()=>writeGroup({...o,install:()=>{throw Error('kernel')}},1,'1',null));
   assert.equal(update('init',null,o).groups.items[0].name,'Kids');
 });
+
+const outbound={scope:mac,action:'block',type:'ip',target:'203.0.113.0/24',protocol:'tcp',port:'443',disabled:false};
+const writeRule=(o,revision,uid,value)=>update('device',{rule:{revision,uid,value}},o);
+test('custom group scopes follow members and device exceptions never bypass pauses',t=>{
+  const o=fixture(t);
+  const group={...club,schedule:null};
+  writeGroup(o,0,null,group);
+  writeRule(o,0,null,{...outbound,scope:'tag:1'});
+  writeRule(o,1,null,{...outbound,action:'allow'});
+  const rules=o.plan.input.split('\n').filter(l=>l.includes('203.0.113.0/24'));
+  assert.equal(rules.length,3);
+  assert.ok(rules[0].includes(mac)&&rules[0].endsWith('RETURN'));
+  assert.ok(rules[1].endsWith('DROP'));
+  update('device',{mac,blocked:true},o);
+  assert.ok(o.plan.input.indexOf('DROP')<o.plan.input.indexOf('RETURN'));
+  writeGroup(o,1,'1',{...group,members:[mac]});
+  assert.ok(!o.plan.input.includes(member));
+  writeGroup(o,2,'1',null);
+  assert.equal(o.plan.input.split('\n').filter(l=>l.includes('203.0.113.0/24')).length,1);
+  writeRule(o,2,'1',null);
+  assert.equal(update('init',null,o).custom.items.length,1);
+});
+test('port-only matches both transports, supports changes and rejects invalid rules',t=>{
+  const o=fixture(t);
+  const value={...outbound,type:'port',protocol:'any',port:'8000-8100',target:''};
+  writeRule(o,0,null,value);
+  assert.match(o.plan.input,/-p tcp .*--dport 8000:8100/);
+  assert.match(o.plan.input,/-p udp .*--dport 8000:8100/);
+  assert.throws(()=>writeRule(o,0,'1',null));
+  for (const bad of [{target:'192.0.2.3/24'},{scope:'tag:99'},{type:'domain',target:'*.*'},
+    {port:'65536'},{port:'0'},{port:'22 -j DROP'},{port:'8-1'},{protocol:'icmp'},{addresses:[]},{disabled:1}])
+    assert.throws(()=>writeRule(o,1,'1',{...outbound,...bad}));
+  writeRule(o,1,'1',{...value,disabled:true});
+  assert.doesNotMatch(o.plan.input,/8000:8100/);
+  assert.throws(()=>writeRule({...o,install:()=>{throw Error('kernel')}},2,'1',null));
+  assert.equal(update('init',null,o).custom.items[0].disabled,true);
+});
+test('exact domains track A answers, keep stale blocks and suspend stale allows',t=>{
+  const o=fixture(t);
+  const domain={...outbound,type:'domain',target:'host.example'};
+  let ips=['192.0.2.3','192.0.2.4'];
+  o.lookup=names=>{assert.deepEqual(names,[domain.target]); return {[domain.target]:ips};};
+  writeRule(o,0,null,domain);
+  writeRule(o,1,null,{...domain,action:'allow'});
+  assert.match(o.plan.input,/192\.0\.2\.3.*RETURN/);
+  ips=['192.0.2.5'];
+  update('tick',null,o);
+  assert.doesNotMatch(o.plan.input,/192\.0\.2\.3/);
+  assert.match(o.plan.input,/192\.0\.2\.5.*DROP/);
+  ips=[];
+  assert.ok(update('tick',null,o).addresses[domain.target].stale);
+  assert.match(o.plan.input,/192\.0\.2\.5.*DROP/);
+  assert.doesNotMatch(o.plan.input,/192\.0\.2\.5.*RETURN/);
+  update('init',null,o);
+  assert.doesNotMatch(o.plan.input,/192\.0\.2\.3.*RETURN/);
+});
+test('shared DomainBlock timeout and failed lookups return no new addresses',async()=>{
+  const {resolve4WithTimeout}=require(process.cwd()+'/net2/DomainLookup');
+  assert.deepEqual(await resolve4WithTimeout(()=>Promise.reject(Error('timeout')),'host.example',30),[]);
+  assert.deepEqual(await resolve4WithTimeout(()=>new Promise(()=>{}),'host.example',10),[]);
+  assert.deepEqual(await resolve4WithTimeout(async()=>['192.0.2.1'],'host.example',10),['192.0.2.1']);
+});

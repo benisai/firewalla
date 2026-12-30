@@ -9,6 +9,7 @@ const {networkInterfaces} = require('node:os');
 const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
 const {getPreferredName} = require('../util/hostNames');
 const isMac = require('../net2/isMacAddress');
+const customCore = require('../standalone/custom-rules');
 const groupsCore = require('../standalone/groups');
 const scheduleCore = require('../alarm/ScheduleCore');
 const {compile, validMac, sendDevice} = require('../standalone/policies');
@@ -26,6 +27,7 @@ const {openHistory,maxPages} = require('../standalone/zeek/history');
 
 const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
+  rule: rule=>sendDevice({rule}),
   group: group=>sendDevice({group}),
   schedule: (mac,schedule) => sendDevice({mac,schedule}),
   set: (mac,blocked) => sendDevice({mac,blocked}),
@@ -311,6 +313,22 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       catch { res.sendStatus(503); }
     };
   }
+  app.post('/v1/policy/rules',async (req,res)=>{
+    const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
+    if (!blocks || !deviceControl?.rule) return res.sendStatus(503);
+    const state=policies.custom||customCore.empty;
+    if (Number.isInteger(req.body?.revision) && req.body.revision!==state.revision) return res.sendStatus(409);
+    const groups=policies.groups||groupsCore.empty;
+    const known=new Set([...auto.approved,...devices.filter(d=>
+      interfaces.some(i=>i.type==='lan' && i.uuid===d.intf)).map(d=>d.mac)]);
+    try {
+      const next=customCore.change(state,req.body,groups,known,validMac);
+      customCore.refresh(next,{},null,now());
+      customCore.expand(next,groups,{},validMac);
+    } catch { return res.sendStatus(400); }
+    try { res.json((await deviceControl.rule(req.body)).custom); }
+    catch { res.sendStatus(503); }
+  });
   app.post('/v1/policy/groups',async (req,res)=>{
     const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
     if (!blocks || !deviceControl?.group) return res.sendStatus(503);
@@ -321,6 +339,7 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     try {
       const next=groupsCore.change(state,req.body,known);
       groupsCore.evaluate(next,policies.schedules||{},now(),validMac);
+      customCore.expand(policies.custom||customCore.empty,next,{},validMac);
       if (Buffer.byteLength(JSON.stringify({group:req.body}))>12288) throw Error();
     } catch { return res.sendStatus(400); }
     try { res.json((await deviceControl.group(req.body)).groups); }

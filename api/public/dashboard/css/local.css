@@ -217,3 +217,13 @@ header .brand{gap:10px}
 #groupMembers{max-height:180px;overflow:auto;border-block:1px solid #dbe4e9}
 #groupMembers label:not([hidden]){display:flex;align-items:center;gap:9px;padding:7px;cursor:pointer;font-size:14px;overflow-wrap:anywhere}
 #groupMembers input{flex:none}
+#ruleDialog{width:min(470px,94vw);max-height:92vh;border:0;border-radius:14px;padding:22px;color:#183f50}
+#ruleDialog::backdrop{background:#112e3d88}
+#ruleForm{display:grid;gap:12px}
+#ruleForm select,#ruleForm input:not([type=checkbox]){display:block;margin-top:5px;border:1px solid #cbd9df;border-radius:7px;background:white;padding:9px;font:inherit;color:inherit;width:100%;box-sizing:border-box}
+#ruleForm label{min-width:0}
+#ruleForm p{font-size:14px;margin:0}
+#ruleError{color:#973d25}
+#liveRules{margin-bottom:18px}
+#ruleRows small{display:block;color:#546c79;max-width:320px;overflow-wrap:anywhere;white-space:normal}
+#ruleRows button{margin:2px}

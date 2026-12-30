@@ -89,6 +89,7 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 | POST /v1/host/:mac/approve | Approve a pending MAC with approve set to true |
 | POST /v1/host/:mac/revoke | Move a saved approval to pending quarantine with revoke set to true |
 | POST /v1/host/:mac/quarantine | Set quarantined to true or false. Release also works for saved offline devices. |
+| POST /v1/policy/rules | Edit or delete one validated live outbound rule by revision and UID |
 | POST /v1/policy/groups | Create or update a group by revision and UID. A null value deletes the group. |
 | POST /v1/host/:mac/schedule | Replace weekly hours with a schedule object or clear with null |
 | POST /v1/host/:mac/internet | Set blocked to true or false with device controls enabled |
@@ -287,3 +288,23 @@ A device can belong to multiple groups. Any active pause or bedtime blocks inter
 hours must satisfy each applicable schedule. Resuming or deleting one group keeps other
 restrictions in place. **Devices** shows membership and an active reason for a pause.
 Ad Block, Family DNS and quarantine remain separate controls.
+
+### Live outbound rules
+
+On a confirmed router, upgrade with `sudo bash install-firewalla-ubuntu.sh --rules`.
+Open **Rules → New rule**, choose a device or group, then select Block or Allow.
+Save applies enabled rules immediately. The JSON preview below the live table remains a draft.
+
+- **IPv4** accepts a single address or a network such as `192.0.2.0/24`. Use the network address.
+- **Port** accepts one destination port or an inclusive range such as `8000-8080`. Any protocol with
+  a port matches TCP and UDP. A port may also narrow an IP or hostname rule.
+- **Exact hostname** accepts a DNS name such as `www.example.com`. Enter each subdomain separately.
+  The router checks A records every minute. Shared IPs can affect unrelated sites, including when
+  using Allow. Clients receiving different answers can miss the rule. Check the addresses and
+  status in the table. Awaiting DNS means no current match. Using saved IPs means a stale block.
+
+Manual pauses, schedules, quarantine, DNS protections and administrator rules retain priority.
+Within the live list, device rules precede group rules. At the same scope level an allow wins.
+Group membership updates apply automatically. A deleted group's rules stay inactive until
+reassigned or deleted. The rules cover routed outbound IPv4 traffic, excluding access to the
+router itself and direct traffic between clients on the same LAN.

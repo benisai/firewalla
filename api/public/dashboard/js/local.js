@@ -76,6 +76,7 @@ function refreshPage() {
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
   if (page === 'groups') renderGroups();
+  if (page === 'rules') renderRules();
   if (page === 'quality') refreshQuality();
   if (page === 'speed') {
     refreshSpeed();
@@ -123,6 +124,10 @@ function session(active) {
     clearDoh();
     clearDns();
     clearFamily();
+    ruleDialog.close();
+    ruleEdit=null;
+    el('ruleForm').reset();
+    for (const id of ['ruleRows','ruleScope','ruleResult','ruleError']) el(id).replaceChildren();
     groupEdit=null;
     for (const id of ['groupResult','groupList','groupMembers']) el(id).replaceChildren();
     el('groupName').value=el('groupSearch').value='';
@@ -682,6 +687,119 @@ async function rename(d) {
   if (res?.status===401) return session(false);
   if (!res?.ok) return alert('Unable to save this name. Use up to 64 characters.');
   refresh();
+}
+const ruleDialog=el('ruleDialog');
+let ruleEdit,ruleSaving=false;
+function ruleState() { return data?.policies?.custom||{revision:0,items:[]}; }
+function ruleScopes() {
+  const choices=new Map();
+  for (const g of groupState().items) choices.set('tag:'+g.uid,'Group · '+g.name);
+  for (const d of data.devices) if (data.interfaces.some(i=>i.type==='lan'&&i.uuid===d.intf))
+    choices.set(d.mac,d.name+' · '+d.mac);
+  for (const mac of data.auto?.approved||[]) if (!choices.has(mac))
+    choices.set(mac,(data.savedNames?.[mac]||'Offline')+' · '+mac);
+  return choices;
+}
+function renderRules() {
+  const table=el('ruleRows');
+  table.replaceChildren();
+  const {items,revision}=ruleState();
+  const scopes=ruleScopes();
+  el('newRule').disabled=!data.blocks||!scopes.size||ruleSaving||items.length>=128;
+  if (!items.length) {
+    row('ruleRows',[!data.blocks?'Device controls unavailable.':!scopes.size?
+      'Connect a LAN device or create a group first.':'No live custom rules.']).cells[0].colSpan=5;
+  }
+  for (const {uid,...value} of items) {
+    const {action,scope,type,target,port,protocol,disabled}=value;
+    const group=scope.startsWith('tag:');
+    const missing=group&&!scopes.has(scope);
+    const mapping=type==='domain'?data.policies.addresses?.[target]:null;
+    const proto=protocol==='any'?(port?'TCP + UDP':'All protocols'):protocol.toUpperCase();
+    let status=disabled?'Disabled':missing?'Group deleted':
+      group&&!groupState().items.find(g=>'tag:'+g.uid===scope)?.members.length?'Empty group':'Active';
+    if (status==='Active' && type==='domain') {
+      if (!mapping?.ips.length) status='Awaiting DNS';
+      else if (mapping.stale) status=action==='block'?'Using saved IPs':'Awaiting DNS';
+    }
+    const tr=row('ruleRows',[action==='block'?'Block':'Allow',scopes.get(scope)||scope,target||'All destinations',status]);
+    adLabel(tr.cells[2],proto+(port?' · '+port:''));
+    if (mapping?.ips.length) adLabel(tr.cells[2],mapping.ips.join(', '));
+    const buttons=tr.insertCell();
+    const button=(label,fn)=>{
+      const b=document.createElement('button');
+      b.textContent=label;
+      b.disabled=ruleSaving;
+      b.onclick=fn;
+      buttons.append(b);
+    };
+    button('Edit',()=>openRule(uid,value));
+    if (!missing) button(disabled?'Enable':'Disable',()=>saveRule({uid,revision,value:{...value,disabled:!disabled}}));
+    button('Delete',()=>{
+      if (confirm('Delete this '+action+' rule?')) saveRule({uid,revision,value:null});
+    });
+  }
+}
+function ruleFields() {
+  const type=el('ruleType').value;
+  const target=el('ruleTarget');
+  el('targetLabel').hidden=type==='port';
+  target.required=type!=='port';
+  target.placeholder=type==='ip'?'192.0.2.1 or 192.0.2.0/24':'www.example.com';
+  el('rulePort').required=type==='port';
+  el('domainHelp').hidden=type!=='domain';
+}
+function openRule(uid=null,value={type:'domain',action:'block',protocol:'any'}) {
+  ruleEdit={uid,revision:ruleState().revision};
+  el('ruleHeading').textContent=uid?'Edit rule':'New rule';
+  el('ruleError').textContent='';
+  const options=ruleScopes();
+  if (value.scope&&!options.has(value.scope)&&!value.scope.startsWith('tag:')) options.set(value.scope,value.scope);
+  const select=el('ruleScope');
+  select.replaceChildren(new Option('Select a device or group',''));
+  for (const [key,name] of options) select.add(new Option(name,key));
+  select.value=value.scope||'';
+  for (const id of ['Type','Action','Target','Protocol','Port']) el('rule'+id).value=value[id.toLowerCase()]||'';
+  el('ruleEnabled').checked=!value.disabled;
+  ruleFields();
+  ruleDialog.showModal();
+}
+el('newRule').onclick=()=>openRule();
+el('cancelRule').onclick=()=>ruleDialog.close();
+el('ruleType').onchange=ruleFields;
+el('ruleForm').onsubmit=e=>{
+  e.preventDefault();
+  const type=el('ruleType').value;
+  const value={type,scope:el('ruleScope').value,action:el('ruleAction').value,
+    target:type==='port'?'':el('ruleTarget').value.trim().toLowerCase().replace(/\.$/,''),
+    protocol:el('ruleProtocol').value,port:el('rulePort').value.trim(),disabled:!el('ruleEnabled').checked};
+  saveRule({...ruleEdit,value},true);
+};
+async function saveRule(edit,modal=false) {
+  if (ruleSaving) return;
+  ruleSaving=true;
+  ruleDialog.inert=true;
+  const result=el(modal?'ruleError':'ruleResult');
+  result.textContent='';
+  try {
+    const res=await api('/v1/policy/rules',edit);
+    if (res.status===401) return session(false);
+    if (res.status===409) {
+      ruleDialog.close();
+      el('ruleResult').textContent='Rules changed. Check the current list before editing.';
+    } else if (!res.ok) {
+      result.textContent=res.status===400?'Check the device, destination, ports and rule limits.':'Could not apply the change. Check the policy service.';
+      return;
+    } else {
+      ruleDialog.close();
+      el('ruleResult').textContent=edit.value?'Rule saved.':'Rule deleted.';
+    }
+  } catch { result.textContent='Could not verify the change. Refresh the list.'; }
+  finally {
+    ruleSaving=false;
+    ruleDialog.inert=false;
+    if (data) await refresh();
+  }
 }
 function draft(d) {
   try {

@@ -136,27 +136,7 @@ class DomainBlock {
   }
 
   resolve4WithTimeout(domain, timeout) {
-    let callbackCalled = false
-
-    return new Promise((resolve, reject) => {
-      resolve4Async(domain).then((addresses) => {
-        if (!callbackCalled) {
-          callbackCalled = true
-          resolve(addresses)
-        }
-      }).catch((err) => {
-        if (!callbackCalled) {
-          callbackCalled = true
-          resolve([]) // return empty array in case any error
-        }
-      })
-      setTimeout(() => {
-        if (!callbackCalled) {
-          callbackCalled = true
-          resolve([]) // return empty array in case timeout
-        }
-      }, timeout)
-    })
+    return require('../net2/DomainLookup').resolve4WithTimeout(resolve4Async, domain, timeout);
   }
 
   resolve6WithTimeout(domain, timeout) {

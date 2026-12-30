@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6O
+## Project checklist through Phase 6P
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -12,6 +12,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6K–6M. Upstream DoH, adult filtering, SafeSearch and family bypass protection.
 - [x] 6N. [Weekly access and bedtime rules](../CHG-NOTES/phase-6n-schedules.md).
 - [x] 6O. [Device groups, shared internet pauses and weekly windows](../CHG-NOTES/phase-6o-groups.md).
+- [x] 6P. [Custom outbound rules for devices and groups](../CHG-NOTES/phase-6p-rules.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -139,7 +140,7 @@ bash standalone/start.sh main
 - [x] Merge DHCP leases and passive neighbor records, report link counters and policy status.
 - [x] Test staged service startup, policy validation and device aging without cloud clients.
 - [ ] Verify actual iptables-restore, MAC matches, DHCP lease permissions and sensor values on Ubuntu.
-- [ ] Evaluate nested tags and general domain policies separately.
+- [ ] Evaluate nested tags and wildcard domain policies separately.
 - [ ] Verify actual packet filtering, reboot recovery and absence of vendor traffic.
 
 - [x] Start FireApi locally without pairing, cloud clients or external assets.
@@ -529,3 +530,13 @@ See [Phase 6N](../CHG-NOTES/phase-6n-schedules.md).
 - [ ] Verify a group without individual schedules, membership changes during bedtime, counters and reboot on Ubuntu.
 
 See [Phase 6O](../CHG-NOTES/phase-6o-groups.md).
+
+### Phase 6P — Custom outbound rules
+
+- [x] Add, edit, disable, enable and delete scoped rules from the authenticated Rules page.
+- [x] Support exact hostnames, IPv4 addresses, canonical CIDR networks, destination ports and ranges.
+- [x] Reuse Firewalla policy ordering, MAC rules and bounded DNS lookups with local refresh.
+- [x] Test scope changes, pauses, exceptions, DNS failures, API access, mobile editing and simulated upgrade.
+- [ ] Confirm live Ubuntu counters, DNS rotation, selected and exempt clients, and reboot persistence.
+
+See [Phase 6P](../CHG-NOTES/phase-6p-rules.md).

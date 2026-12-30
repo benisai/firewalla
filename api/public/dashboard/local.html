@@ -334,7 +334,30 @@
       </table></div>
     </section>
 
+  <section data-pages="rules" class="panel" id="liveRules">
+    <div class="bar"><h2>Live outbound rules</h2><button class="primary" id="newRule">New rule</button></div>
+    <p>Device rules take priority over group rules. At the same level, allow wins. Pauses, quarantine, DNS protections and administrator rules still apply.</p>
+    <p id="ruleResult" role="status"></p>
+    <div class="table-responsive"><table class="table table-striped"><thead><tr>
+      <th>Action</th><th>Applies to</th><th>Destination</th><th>Status</th><th>Manage</th>
+    </tr></thead><tbody id="ruleRows"></tbody></table></div>
+  </section>
   </div>
+  <dialog id="ruleDialog" aria-labelledby="ruleHeading">
+    <form id="ruleForm">
+      <h2 id="ruleHeading">New rule</h2>
+      <label>Applies to<select id="ruleScope" required></select></label>
+      <label>Action<select id="ruleAction"><option value="block">Block</option><option value="allow">Allow</option></select></label>
+      <label>Match<select id="ruleType"><option value="domain">Exact hostname</option><option value="ip">IPv4 address or subnet</option><option value="port">Port on any destination</option></select></label>
+      <label id="targetLabel">Destination<input id="ruleTarget" maxlength="253" autocomplete="off"></label>
+      <p id="domainHelp">Matches resolved IPv4 addresses, refreshed every minute. Shared IPs may affect other sites. Enter each subdomain separately.</p>
+      <label>Protocol<select id="ruleProtocol"><option value="any">Any (TCP + UDP for ports)</option><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+      <label>Destination port or range<input id="rulePort" placeholder="443 or 8000-8080" maxlength="11"></label>
+      <label><input type="checkbox" id="ruleEnabled"> Enabled</label>
+      <p id="ruleError" role="alert"></p>
+      <div class="bar"><button type="button" id="cancelRule">Cancel</button><button class="primary" type="submit">Save rule</button></div>
+    </form>
+  </dialog>
   <details id="editor" class="panel" data-pages="rules" open><summary>Preview outbound rules</summary>
     <p>Check a policy array before installing it on Ubuntu. This draft does not change live rules.</p>
     <textarea id="draft" aria-label="Policy JSON" rows="6" spellcheck="false">[]</textarea>

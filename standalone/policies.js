@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 const {isIPv4} = require('node:net');
 const {Address4} = require('ip-address');
+const customCore = require('./custom-rules');
 const groupsCore = require('./groups');
 const PolicyCore = require('../alarm/PolicyCore');
 const {Rule} = require('../net2/Iptables');
@@ -71,13 +72,15 @@ function apply(plan, execute = execFileSync) {
 }
 
 // A dashboard pause always precedes manual exceptions. Never edit policies.json.
-function combined(manual, blocked, scheduled={}) {
+function combined(manual, blocked, scheduled={}, lines=[]) {
   if (!Array.isArray(blocked) || blocked.length > 512 || !blocked.every(validMac))
     throw Error('Invalid block list');
   const first = compile([...new Set([...blocked,...Object.keys(scheduled)])].map(target => ({type:'mac',target,action:'block'})));
   const base = compile(manual);
-  return {count:first.count + base.count, rules:first.rules + base.rules,
-    input:first.input.replace(/COMMIT\n$/, '') + base.input.split('\n').slice(2).join('\n')};
+  // Existing administrator rules precede dashboard exceptions.
+  const input=first.input.replace(/COMMIT\n$/, '') + base.input.split('\n').slice(2).join('\n');
+  return {count:first.count + base.count, rules:first.rules + base.rules + lines.length,
+    input:lines.length?input.replace(/COMMIT\n$/,lines.join('\n')+'\nCOMMIT\n'):input};
 }
 
 function automatic(request, {config='/etc/firewalla/',runtime='/run/firewalla-network/',
@@ -130,15 +133,17 @@ function automatic(request, {config='/etc/firewalla/',runtime='/run/firewalla-ne
   return next;
 }
 
-function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', install=apply, now=Date.now(), isolate=quarantine.enforce} = {}) {
+function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', install=apply, lookup=customCore.lookup, now=Date.now(), isolate=quarantine.enforce} = {}) {
   const manual = config + 'policies.json', blocks = config + 'device-blocks.json';
   const isolated = config + 'device-quarantine.json';
   const changingIsolation = action === 'device' && typeof request?.quarantined === 'boolean';
+  const ruleFile=config+'custom-rules.json';
+  const editing=action==='device' && Object.hasOwn(request||{},'rule');
   const groupFile=config+'device-groups.json';
   const grouping=action==='device' && Object.hasOwn(request||{},'group');
   const scheduleFile=config+'device-schedules.json';
   const scheduling=action==='device' && Object.hasOwn(request||{},'schedule');
-  const file = grouping ? groupFile : scheduling ? scheduleFile : changingIsolation ? isolated : blocks;
+  const file = editing ? ruleFile : grouping ? groupFile : scheduling ? scheduleFile : changingIsolation ? isolated : blocks;
   const status = runtime + 'policies.json';
   const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
   const auto = fs.existsSync(config+'new-devices.json') ? read(config+'new-devices.json') : quarantine.defaults;
@@ -154,18 +159,26 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const original=fs.existsSync(scheduleFile)?read(scheduleFile):{};
   const schedules={...original};
   const current=action==='device'||action==='tick'?read(status):null;
-  const previous = combined(base,saved,current?.scheduled);
-  const prior=grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
+  const disk=fs.existsSync(ruleFile)?read(ruleFile):{custom:customCore.empty,addresses:{}};
+  let custom=disk.custom;
+  const cache=current?.addresses||disk.addresses;
+  const oldLines=customCore.expand(custom,priorGroups,cache,validMac);
+  const previous=combined(base,saved,current?.scheduled,oldLines);
+  const prior=editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
   let blocked = saved;
   if (current) {
     if (current.digest !== digest && !(current.digest === undefined && current.rules === 0 &&
         !fs.existsSync(manual) && !saved.length)) throw Error('Reload manual policies first');
     if (JSON.stringify(current.blocked || []) !== JSON.stringify(saved)) throw Error('Block state mismatch');
     if (JSON.stringify(current.quarantined || []) !== JSON.stringify(priorIsolation)) throw Error('Quarantine state mismatch');
+    if (JSON.stringify(current.custom||customCore.empty)!==JSON.stringify(custom)) throw Error('Custom rule state mismatch');
     if (JSON.stringify(current.groups||groupsCore.empty)!==JSON.stringify(priorGroups)) throw Error('Group state mismatch');
     if (JSON.stringify(current.schedules||{})!==JSON.stringify(original)) throw Error('Schedule state mismatch');
   }
-  if (grouping) {
+  if (editing) {
+    if (Object.keys(request).length!==1) throw Error('Invalid rule request');
+    custom=customCore.change(custom,request.rule,groups,null,validMac);
+  } else if (grouping) {
     if (Object.keys(request).length!==1) throw Error('Invalid group request');
     groups=groupsCore.change(priorGroups,request.group,null,now);
   } else if (action==='device') {
@@ -186,21 +199,27 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   }
   const {scheduled,reasons}=changingIsolation?
     {scheduled:current.scheduled||{},reasons:current.groupReasons||{}}:groupsCore.evaluate(groups,schedules,now,validMac);
-  const same=JSON.stringify(current?.scheduled||{})===JSON.stringify(scheduled);
-  if (action==='tick' && same && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons)) return current;
-  const plan=combined(base,blocked,scheduled);
-  const next = {count:plan.count,rules:plan.rules,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
+  const query=action==='tick'||action==='reload'||editing?lookup:null;
+  const addresses=customCore.refresh(custom,cache,query,now);
+  if (action==='init') for (const entry of Object.values(addresses)) entry.stale=true;
+  const lines=customCore.expand(custom,groups,addresses,validMac);
+  const same=action==='tick' && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
+    JSON.stringify(oldLines)===JSON.stringify(lines);
+  if (same && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
+      JSON.stringify(cache)===JSON.stringify(addresses)) return current;
+  const plan=combined(base,blocked,scheduled,lines);
+  const next = {count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
   const changed = action === 'device';
   fs.writeFileSync(status + '.new', JSON.stringify(next), {mode:0o644});
-  if (changed) fs.writeFileSync(file + '.new', JSON.stringify(grouping?groups:scheduling?schedules:changingIsolation ? quarantined : blocked), {mode:0o600});
+  if (changed) fs.writeFileSync(file + '.new', JSON.stringify(editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation ? quarantined : blocked), {mode:0o600});
   // Restore quarantine before replacing FireRouter's initial forwarding guard.
   if ((!changed && action!=='tick') || changingIsolation) isolate(quarantined,action,auto);
-  if (!changingIsolation) install(plan);
+  if (!changingIsolation && !same) install(plan);
   try {
     if (changed) fs.renameSync(file + '.new', file);
     fs.renameSync(status + '.new', status);
   } catch (err) {
-    if (action==='tick') install(previous);
+    if (action==='tick' && !same) install(previous);
     if (changed) {
       if (changingIsolation) isolate(priorIsolation,action,auto);
       if (!changingIsolation) install(previous);
@@ -259,7 +278,11 @@ function main(action, arg) {
     if (fs.readlinkSync('/proc/self/ns/net') === fs.readlinkSync('/proc/1/ns/net'))
       throw Error('Isolated network namespace required');
     quarantine.selftest();
-    return apply(combined([],['02:00:00:00:00:01']));
+    const example={type:'ip',target:'192.0.2.0/24',port:'8000-8100',protocol:'any',
+      scope:'tag:1',action:'block',disabled:false};
+    const lines=customCore.expand({items:[example]},
+      {items:[{uid:'1',members:['02:00:00:00:00:02']}]},{},validMac);
+    return apply(combined([],['02:00:00:00:00:01'],{},lines));
   }
   if (!['init','reload','device','cleanup','tick'].includes(action) || process.platform !== 'linux' || process.getuid() !== 0)
     throw Error('Ubuntu policy helper only');

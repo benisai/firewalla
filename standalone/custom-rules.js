@@ -1,0 +1,122 @@
+'use strict';
+
+const fs=require('node:fs');
+const {execFileSync}=require('node:child_process');
+const {isIPv4}=require('node:net');
+const {Address4}=require('ip-address');
+const {isLocalDomainSuffixValid,isReservedLocalHostname}=require('../util/domainRules');
+const {resolve4WithTimeout}=require('../net2/DomainLookup');
+const Policy=require('../alarm/PolicyCore');
+const {Rule}=require('../net2/Iptables');
+const empty={revision:0,items:[]};
+const exact=(o,keys)=>o && Object.getPrototypeOf(o)===Object.prototype &&
+  Object.keys(o).length===keys.length && keys.every(k=>Object.hasOwn(o,k));
+
+function validate(v) {
+  if (!exact(v,['scope','action','type','target','protocol','port','disabled']) ||
+      typeof v.scope!=='string'||!['block','allow'].includes(v.action)||typeof v.disabled!=='boolean'||
+      typeof v.target!=='string'||!['any','tcp','udp'].includes(v.protocol)||typeof v.port!=='string')
+    throw Error('Invalid custom rule');
+  if (v.port) {
+    if (!/^[1-9]\d{0,4}(-[1-9]\d{0,4})?$/.test(v.port)) throw Error('Invalid port');
+    const [lo,hi=lo]=v.port.split('-').map(Number);
+    if (lo>hi || hi>65535) throw Error('Invalid port range');
+  }
+  const t=v.target;
+  if (v.type==='port') {
+    if (!v.port || t!=='') throw Error('Expected port');
+  } else if (v.type==='ip') {
+    if (!isIPv4(t) && !(/^[0-9.]+\/(?:[0-9]|[12]\d|3[0-2])$/.test(t) && isIPv4(t.split('/')[0]) &&
+        new Address4(t).startAddress().correctForm()===t.split('/')[0])) throw Error('Invalid IPv4 address or subnet');
+  } else if (v.type!=='domain' || !isLocalDomainSuffixValid(t) || isReservedLocalHostname(t) ||
+      !/^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(t) || /(^|\.)-|-(\.|$)|\.(local|lan|arpa|localhost)$/.test(t))
+    throw Error('Expected a hostname');
+}
+function change(state,edit,groups,known,validMac) {
+  if (!exact(edit,['revision','uid','value']) || state.revision!==edit.revision) throw Error('Refresh rules');
+  const {uid,value}=edit;
+  const old=state.items.find(r=>r.uid===uid);
+  if (!old && (uid!==null || value===null)) throw Error('Unknown rule');
+  const items=state.items.filter(r=>r!==old);
+  const revision=state.revision+1;
+  if (value!==null) {
+    validate(value);
+    if (value.scope.startsWith(Policy.TAG_PREFIX)) {
+      if (!groups.items.some(g=>Policy.TAG_PREFIX+g.uid===value.scope)) throw Error('Unknown group');
+    } else if (!validMac(value.scope)||value.scope!==value.scope.toUpperCase()||
+      (known && !known.has(value.scope) && old?.scope!==value.scope)) throw Error('Unknown device');
+    if (items.length>=128) throw Error('Rule limit reached');
+    items.push({...value,uid:uid??String(revision)});
+    items.sort((a,b)=>Number(a.uid)-Number(b.uid));
+  }
+  return {revision,items};
+}
+
+// Resolve in parallel through the router's unfiltered upstream path, including
+// its configured DoH provider. Never fall back to an external bootstrap DNS.
+async function resolve(names,gateway) {
+  if (!isIPv4(gateway)) throw Error('Expected router IPv4 address');
+  const resolver=new (require('node:dns').promises.Resolver)({timeout:1500,tries:1});
+  resolver.setServers([gateway+':1053']);
+  const entries=await Promise.all(names.map(async name=>[name,await resolve4WithTimeout(
+    d=>resolver.resolve4(d+'.'),name,3000)]));
+  resolver.cancel();
+  return Object.fromEntries(entries);
+}
+function lookup(names) {
+  const input=JSON.stringify(names);
+  return JSON.parse(execFileSync(process.execPath,['--no-addons',__filename],{input,timeout:5000,encoding:'utf8'}));
+}
+if (require.main===module) {
+  const gateway=JSON.parse(fs.readFileSync('/run/firewalla-dns-policy/owner.json','utf8')).gateway;
+  resolve(JSON.parse(fs.readFileSync(0,'utf8')),gateway).then(result=>process.stdout.write(JSON.stringify(result)));
+}
+
+function refresh(state,cache,query,now) {
+  const names=[...new Set(state.items.filter(r=>!r.disabled&&r.type==='domain').map(r=>r.target))];
+  if (names.length>32) throw Error('Too many hostnames');
+  let answers={};
+  if (query && names.length) {
+    try { answers=query(names); } catch { console.error('Custom DNS lookup unavailable'); }
+  }
+  const next={};
+  for (const name of names) {
+    const ips=[...new Set(answers[name]||[])].filter(isIPv4).sort();
+    const previous=cache[name]||{ips:[],at:null};
+    next[name]=ips.length && ips.length<=16 ? {ips,at:now,stale:false} :
+      query?{...previous,stale:true}:previous;
+  }
+  return next;
+}
+
+function expand(state,groups,cache,validMac) {
+  const ordered=[];
+  let cost=0;
+  for (const {uid,...v} of state.items) {
+    validate(v);
+    const group=v.scope.startsWith(Policy.TAG_PREFIX);
+    const members=group?groups.items.find(g=>Policy.TAG_PREFIX+g.uid===v.scope)?.members||[]:[v.scope];
+    if (!members.every(validMac)) throw Error('Invalid rule MAC');
+    const rule=Object.assign(new Policy(),{...v,scope:group?undefined:members,tag:group?[v.scope]:undefined,members});
+    if (rule.isDisabled()) continue;
+    cost+=members.length*(v.type==='domain'?16:1)*(v.protocol==='any'&&v.port?2:1);
+    if (cost>16384) throw Error('Too many expanded rules');
+    ordered.push(rule);
+  }
+  const lines=[];
+  for (const r of ordered.sort((a,b)=>a.priorityCompare(b))) {
+    const record=cache[r.target];
+    const targets=r.type!=='domain'?[r.target]:!record || (record.stale&&!r.isBlockAction())?[]:record.ips;
+    const protocols=r.protocol!=='any'?[r.protocol]:r.port?['tcp','udp']:[null];
+    for (const mac of r.members) for (const target of targets) for (const proto of protocols) {
+      const rule=new Rule().chn('FIREWALLA_POLICY').mdl('mac','--mac-source '+mac);
+      if (r.type==='domain' && !isIPv4(target)) throw Error('Invalid mapping');
+      if (target) rule.dst(target);
+      if (proto) rule.pro(proto);
+      if (r.port) rule.dport(r.port.replace('-',':'));
+      lines.push('-A '+rule.jmp(r.isBlockAction()?'DROP':'RETURN').essential());
+    }
+  }
+  return lines;
+}
+module.exports={empty,change,expand,refresh,lookup};

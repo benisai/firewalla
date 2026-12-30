@@ -4,7 +4,7 @@ Use a fresh [Ubuntu router stage](NETWORK.md). The unprivileged FireMain process
 collects observations. The privileged network service initializes the dedicated
 FIREWALLA_POLICY chain before starting dnsmasq. No LAN rules are enabled by installing
 the observation services alone. Manual policies come from a root-managed file. Phase 5B optionally adds
-authenticated device blocks. The API cannot submit arbitrary live rules.
+authenticated device blocks. The dashboard accepts [validated live rules](DASHBOARD.md#live-outbound-rules) separately from manual JSON.
 
 ## Preview from the project root
 

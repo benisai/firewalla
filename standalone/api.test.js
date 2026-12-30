@@ -23,6 +23,8 @@ async function fixture(t) {
   const results = [];
   const groupsCore=require(process.cwd()+'/standalone/groups');
   let groups=groupsCore.empty;
+  const customCore=require(process.cwd()+'/standalone/custom-rules');
+  let custom=customCore.empty;
   const schedules={};
   let blocked = [], quarantined = [];
   let auto = {enabled:false,approved:[],pending:[]};
@@ -55,7 +57,11 @@ async function fixture(t) {
       if (action==='list') return {entries:lists[list],matched:lists[list].length};
       return {ok:true};
     },
-    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups}),
+    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom}),
+    rule:edit=>{
+      custom=customCore.change(custom,edit,groups,null,()=>true);
+      return deviceControl.state();
+    },
     group:edit=>{
       groups=groupsCore.change(groups,edit,null,now);
       return deviceControl.state();
@@ -347,6 +353,20 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.fill('#search','');
   await page.click('#allAccess');
   await page.getByText('Draft block').click();
+  await page.click('#newRule');
+  await page.selectOption('#ruleScope',mac);
+  await page.selectOption('#ruleType','port');
+  await page.fill('#rulePort','8080-8090');
+  await page.click('#ruleForm button.primary');
+  await page.waitForSelector('#ruleRows td:text("Active")');
+  await page.click('#ruleRows button:text-is("Disable")');
+  await page.waitForSelector('#ruleRows td:text("Disabled")');
+  await page.click('#ruleRows button:text-is("Edit")');
+  assert.equal(await page.inputValue('#rulePort'),'8080-8090');
+  await page.click('#cancelRule');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#ruleRows button:text-is("Delete")');
+  await page.waitForSelector('#ruleRows td:text("No live custom rules")');
   await page.click('#preview');
   await page.waitForSelector('#download:enabled');
   assert.equal(new URL(page.url()).hash,'#/rules');
@@ -624,4 +644,20 @@ test('group API accepts known members, protects revisions and retains offline me
   snapshot.devices=[];
   assert.equal((await request(path,{revision:1,uid:'1',value:{...value,blocked:false}})).status,200);
   assert.equal((await request(path,{revision:2,uid:'1',value:null})).status,200);
+});
+
+test('live rules enforce login, revision checks, known targets and offline deletion',async t=>{
+  const {request,login,snapshot}=await fixture(t);
+  const path='/v1/policy/rules';
+  const value={scope:mac,action:'block',type:'domain',target:'host.example',protocol:'any',port:'',disabled:false};
+  const body={revision:0,uid:null,value};
+  assert.equal((await request(path,body)).status,401);
+  await login();
+  assert.equal((await request(path,body,{origin:'https://other.test'})).status,403);
+  for (const invalid of [{scope:'tag:1'},{scope:'02:00:00:00:00:FE'},{target:'bad/name'},{action:'reject'}])
+    assert.equal((await request(path,{...body,value:{...value,...invalid}})).status,400);
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
+  snapshot.devices=[];
+  assert.equal((await request(path,{revision:1,uid:'1',value:null})).status,200);
 });
