@@ -1,5 +1,9 @@
 # Phase 6H — Firewalla DNS and native ad block counts
 
+Installer fix: Both unprivileged dashboard probes now run from `/opt/firewalla`.
+If Node reported `ERR_INVALID_PACKAGE_CONFIG` under a private home, rerun
+`--native-dns` with the updated installer. Home permissions stay unchanged.
+
 On a confirmed, hardened Ubuntu router run `sudo bash install-firewalla-ubuntu.sh --native-dns`.
 This upgrades Ad Block and dashboard controls first. If DNS policy is staged for the next boot,
 reboot and repeat the command. Sign back in and select Ad Block. Existing filter settings are preserved.

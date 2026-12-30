@@ -500,6 +500,8 @@ if [[ ${1:-} == --device-controls ]]; then
   fi
   systemctl daemon-reload
   systemctl enable --now firewalla-device.socket
+  # Node resolves package metadata from cwd. The probe user cannot enter a private home.
+  cd "$app"
   if (( ads )); then
     if (( capture )); then
       systemctl restart firewalla-zeek
@@ -519,7 +521,6 @@ if [[ ${1:-} == --device-controls ]]; then
         .then(s=>{if (!s.stats) process.exitCode=1;})' "$app/standalone/policies.js"
     echo 'Ad Block dashboard ready.'
   fi
-  cd "$app"
   setpriv --reuid=nobody --regid=firewalla-device --clear-groups "$app/bin/node" --no-addons "$app/standalone/policies.js" probe
   if systemctl restart firewalla@api && curl -q -fs --noproxy '*' --retry 5 --retry-connrefused --max-time 5 http://127.0.0.1:8838/dashboard/ >/dev/null; then
     trap cleanup EXIT
