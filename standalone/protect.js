@@ -42,10 +42,13 @@ function resolve(p,cache,query,now) {
   }
   return result;
 }
-function lines(p,cache) {
+function destinations(p,cache) {
   if (!core.isActiveProtectRule({...core.policy(),action:p.mode})) return [];
   const ips=new Set(p.targets.flatMap(t=>isIPv4(t)?[t]:cache[t]?.ips||[]));
-  return [...ips].filter(ip=>publicAddress(ip,{})).map(ip=>
+  return [...ips].filter(ip=>publicAddress(ip,{}));
+}
+function lines(p,cache) {
+  return destinations(p,cache).map(ip=>
     '-A '+new Rule().chn('FIREWALLA_POLICY').dst(ip).jmp('DROP').essential());
 }
 
@@ -87,4 +90,4 @@ function detect(p,batch,devices,now,seen,notify) {
       {'p.severity':'minor','p.dns.failed':set.size});
   return Object.fromEntries([...recent].slice(-1000));
 }
-module.exports={empty,check,change,resolve,lines,detect};
+module.exports={destinations,empty,check,change,resolve,lines,detect};

@@ -415,3 +415,18 @@ Authenticated `POST /v1/policy/intrusion` accepts a mode and the current revisio
 for example `{"revision":0,"mode":"monitor"}`. Modes are `monitor`, `prevent` and
 `off`. Stale edits return HTTP 409. The dashboard reads `policies.intrusion` and
 `policies.containment` from the snapshot. See [coverage](../CHG-NOTES/phase-6y-intrusion.md).
+
+### Manage and check rules
+
+On an existing router run `sudo bash install-firewalla-ubuntu.sh --policies`
+and sign back in. Open **Rules** and search by ID, device, group, destination
+or port. Filter by action or disabled status. The header checkbox selects the
+visible rows. Changing the filter clears the selection. Review the selected
+count before confirming a bulk change. Deletion is permanent.
+
+In **Rules → Check a connection**, choose a device and enter the destination
+IPv4 address, TCP or UDP, and destination port from a flow. The result shows
+which rule wins and which others also match. An allow returns control to
+FireRouter. A missing match leaves the decision to the rest of the firewall.
+Run the check again after a policy or DNS change. See the
+[diagnostic scope](POLICIES.md#outbound-connection-diagnostics).

@@ -437,9 +437,28 @@
   <section data-pages="rules" class="panel" id="liveRules">
     <div class="bar"><h2>Live outbound rules</h2><button class="primary" id="newRule">New rule</button></div>
     <p>Device rules take priority over group rules. At the same level, allow wins. Pauses, quarantine, DNS protections and administrator rules still apply.</p>
+    <details id="connectionCheck">
+      <summary>Check a connection</summary>
+      <p>Simulate a new outbound connection against the applied policy snapshot. This sends no traffic. DNS filtering, routing and other firewall chains can still affect access.</p>
+      <form id="traceForm" class="bar">
+        <label>LAN device<select id="traceMac" required></select></label>
+        <label>Destination IPv4<input id="traceIp" required maxlength="15" placeholder="192.0.2.10"></label>
+        <label>Protocol<select id="traceProto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+        <label>Port<input type="number" min="1" max="65535" id="tracePort" value="443" required></label>
+        <button class="primary" id="traceRun">Check</button>
+      </form>
+      <div id="traceResult" role="status"></div>
+    </details>
+    <div class="bar" id="ruleTools">
+      <input type="search" id="ruleSearch" placeholder="Search rules, scopes or ports" aria-label="Search rules">
+      <select id="ruleFilter" aria-label="Filter rules"><option value="all">All rules</option><option value="block">Block</option><option value="allow">Allow</option><option value="disabled">Disabled</option></select>
+      <span id="ruleTotal"></span>
+      <select id="ruleOperation" aria-label="Bulk action"><option value="disable">Disable</option><option value="enable">Enable</option><option value="delete">Delete</option></select>
+      <button id="applyRules" disabled>Apply to selected</button>
+    </div>
     <p id="ruleResult" role="status"></p>
     <div class="table-responsive"><table class="table table-striped"><thead><tr>
-      <th>Action</th><th>Applies to</th><th>Destination</th><th>Status</th><th>Manage</th>
+      <th><input type="checkbox" id="ruleAll" aria-label="Select visible rules"></th><th>Action</th><th>Applies to</th><th>Destination</th><th>Status</th><th>Manage</th>
     </tr></thead><tbody id="ruleRows"></tbody></table></div>
   </section>
   </div>

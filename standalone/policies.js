@@ -48,9 +48,13 @@ function normalize(raw, index) {
   return Object.assign(new PolicyCore(), {type, target, action, seq, disabled, scope, protocol, remotePort});
 }
 
-function compile(input) {
+function orderedManual(input) {
   if (!Array.isArray(input) || input.length > 1024) throw Error('Expected at most 1024 policies');
-  const active = input.map(normalize).filter(p => !p.isDisabled()).sort((a,b) => a.priorityCompare(b));
+  return input.map((raw,index)=>Object.assign(normalize(raw,index),{number:index+1})).filter(p => !p.isDisabled()).sort((a,b) => a.priorityCompare(b));
+}
+
+function compile(input) {
+  const active=orderedManual(input);
   const lines = ['*filter', '-F ' + chain];
   for (const p of active) {
     for (const mac of p.scope || [null]) {
@@ -408,7 +412,8 @@ function main(action, arg) {
     setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
-  const state = message === 'status' ? JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8')) :
+  const state = Object.hasOwn(message||{},'diagnose') ? require('./diagnostics').read(message.diagnose) :
+    message === 'status' ? JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8')) :
     message === 'sync' || message?.enabled !== undefined || message?.approve !== undefined || message?.revoke !== undefined ?
       automatic(message) : update(action,message);
   const response = Buffer.from(JSON.stringify(state));
@@ -416,5 +421,5 @@ function main(action, arg) {
   while (offset < response.length) offset += fs.writeSync(1,response,offset,response.length-offset);
 }
 
-module.exports = {setWanWeb, compile, apply, combined, update, validMac, sendDevice, automatic};
+module.exports = {setWanWeb, orderedManual, compile, apply, combined, update, validMac, sendDevice, automatic};
 if (require.main === module) main(process.argv[2], process.argv[3]);

@@ -3,7 +3,7 @@
 const fs=require('node:fs');
 const {execFileSync}=require('node:child_process');
 const {createHash,randomBytes}=require('node:crypto');
-const {eachNetwork4}=require('../vendor_lib/geoip-lite/countryRecord');
+const {eachNetwork4,countryCode4}=require('../vendor_lib/geoip-lite/countryRecord');
 const {getCategory}=require('../control/CountryCore');
 const countries=require('../extension/countryCodes/en.json');
 const digest='b8ec868dc486faee0d5b3e0adc3a02df6a55425ef46e6b90859408bc6f6966c8';
@@ -33,9 +33,26 @@ function setName(v) {
   const key=country?getCategory(v.target):'r:'+v.target;
   return prefix+key.replace(':','_');
 }
-function networks(wanted) {
+function countryTable() {
   const buffer=fs.readFileSync(__dirname+'/../extension/country/data/geoip-country.dat');
   if (createHash('sha256').update(buffer).digest('hex')!==digest) throw Error('Damaged IPv4 country data');
+  return buffer;
+}
+// Same inclusive IPv4 records as geoip-lite lookup4 and the installed ipsets.
+function country(ip) {
+  const buffer=countryTable();
+  const n=ip.split('.').reduce((v,octet)=>v*256+Number(octet),0);
+  let lo=0,hi=buffer.length/10-1;
+  while (lo<=hi) {
+    const mid=Math.floor((lo+hi)/2);
+    if (n<buffer.readUInt32BE(mid*10)) hi=mid-1;
+    else if (n>buffer.readUInt32BE(mid*10+4)) lo=mid+1;
+    else return countryCode4(buffer,mid*10);
+  }
+  return null;
+}
+function networks(wanted) {
+  const buffer=countryTable();
   const records=new Map([...wanted].map(name=>[name,[]]));
   const byCode=new Map([...membership].map(([code,region])=>[code,[
     records.get(setName({type:'country',target:code})),records.get(setName({type:'region',target:region}))
@@ -100,7 +117,7 @@ function required(custom,groups) {
   return new Set(custom.items.filter(r=>managed(r) && !r.disabled &&
     (!r.scope.startsWith('tag:') || groups.items.some(g=>'tag:'+g.uid===r.scope && g.members.length))).map(setName));
 }
-module.exports={catalog,managed,setName,networks,required,manager};
+module.exports={country,catalog,managed,setName,networks,required,manager};
 
 if (require.main===module && process.argv[2]==='selftest') {
   if (fs.readlinkSync('/proc/self/ns/net')===fs.readlinkSync('/proc/1/ns/net'))

@@ -702,27 +702,7 @@ class Policy extends PolicyCore {
   }
 
   portInRange(portRange, port) {
-    // portRange 555 || 555-666
-    // port '600' || '[52492,61734]'
-    portRange = (portRange || '').split('-');
-    if (portRange.length == 1) portRange.push(portRange[0]); // [555,555]
-    if (_.isString(port)) {
-      try {
-        port = JSON.parse(port);
-      } catch (e) {
-        port = (port || 0) * 1;
-      }
-    }
-    if (_.isArray(port)) {
-      let allInRange = true;
-      for (const p of port) {
-        allInRange = allInRange && portRange[0] * 1 <= p && p <= portRange[1] * 1;
-        if (!allInRange) return false;
-      }
-      return allInRange;
-    } else {
-      return portRange[0] * 1 <= port && port <= portRange[1] * 1;
-    }
+    return require('./PolicyMatch').portInRange(portRange, port);
   }
 
   needPolicyDisturb() {

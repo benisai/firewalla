@@ -41,6 +41,22 @@ function validate(v) {
     throw Error('Expected a hostname');
 }
 function change(state,edit,groups,known,validMac) {
+  if (exact(edit,['revision','uids','operation'])) {
+    const {revision,uids,operation}=edit;
+    if (state.revision!==revision || !['enable','disable','delete'].includes(operation) ||
+        !Array.isArray(uids) || !uids.length || uids.length>128 || new Set(uids).size!==uids.length)
+      throw Error('Invalid bulk edit');
+    // Use the same validation and scope checks as a single edit, then publish once.
+    let next=state;
+    for (const uid of uids) {
+      const item=next.items.find(r=>r.uid===uid);
+      if (!item) throw Error('Unknown rule');
+      const {uid:_,...v}=item;
+      const value=operation==='delete'?null:{...v,disabled:operation==='disable'};
+      next=change(next,{revision:next.revision,uid,value},groups,known,validMac);
+    }
+    return {revision:revision+1,items:next.items};
+  }
   if (!exact(edit,['revision','uid','value']) || state.revision!==edit.revision) throw Error('Refresh rules');
   const {uid,value}=edit;
   const old=state.items.find(r=>r.uid===uid);
@@ -106,7 +122,7 @@ function refresh(state,cache,query,now,groups={items:[]},rows=[]) {
   return next;
 }
 
-function expand(state,groups,cache,validMac) {
+function orderedRules(state,groups,validMac) {
   const ordered=[];
   let cost=0,appCost=0;
   for (const {uid,...v} of state.items) {
@@ -114,7 +130,7 @@ function expand(state,groups,cache,validMac) {
     const group=v.scope.startsWith(Policy.TAG_PREFIX);
     const members=group?groups.items.find(g=>Policy.TAG_PREFIX+g.uid===v.scope)?.members||[]:[v.scope];
     if (!members.every(validMac)) throw Error('Invalid rule MAC');
-    const rule=Object.assign(new Policy(),{...v,scope:group?undefined:members,tag:group?[v.scope]:undefined,members});
+    const rule=Object.assign(new Policy(),{uid,...v,scope:group?undefined:members,tag:group?[v.scope]:undefined,members});
     if (rule.isDisabled()) continue;
     if (apps.managed(v)) {
       rule.action='app_block';
@@ -124,10 +140,20 @@ function expand(state,groups,cache,validMac) {
     if (cost>16384) throw Error('Too many expanded rules');
     ordered.push(rule);
   }
+  return ordered.sort((a,b)=>a.priorityCompare(b));
+}
+
+function destinations(r,cache) {
+  if (apps.managed(r)) return apps.targets(r,cache);
+  if (r.type!=='domain') return [r.target];
+  const record=cache[r.target];
+  return !record || (record.stale&&!r.isBlockAction())?[]:record.ips;
+}
+
+function expand(state,groups,cache,validMac) {
   const lines=[];
-  for (const r of ordered.sort((a,b)=>a.priorityCompare(b))) {
-    const record=cache[r.target];
-    const targets=apps.managed(r)?apps.targets(r,cache):r.type!=='domain'?[r.target]:!record || (record.stale&&!r.isBlockAction())?[]:record.ips;
+  for (const r of orderedRules(state,groups,validMac)) {
+    const targets=destinations(r,cache);
     const protocols=r.protocol!=='any'?[r.protocol]:r.port?['tcp','udp']:[null];
     for (const mac of r.members) for (const target of targets) for (const proto of protocols) {
       const rule=new Rule().chn('FIREWALLA_POLICY').mdl('mac','--mac-source '+mac);
@@ -141,4 +167,4 @@ function expand(state,groups,cache,validMac) {
   }
   return lines;
 }
-module.exports={empty,change,expand,refresh,lookup,apps,geo};
+module.exports={empty,change,orderedRules,destinations,expand,refresh,lookup,apps,geo};

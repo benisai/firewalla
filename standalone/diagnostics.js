@@ -1,0 +1,76 @@
+'use strict';
+
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const {isIPv4}=require('node:net');
+const {Address4}=require('ip-address');
+const {portInRange}=require('../alarm/PolicyMatch');
+const {validMac,orderedManual}=require('./policies');
+const rules=require('./custom-rules');
+const intel=require('./protect');
+const ids=require('./intrusion');
+
+function valid(q) {
+  return q && Object.keys(q).length===4 && validMac(q.mac) && q.mac===q.mac.toUpperCase() &&
+    isIPv4(q.ip) && ['tcp','udp'].includes(q.protocol) && Number.isInteger(q.port) && q.port>0 && q.port<=65535;
+}
+
+// Simulate a new outbound connection. No lookup, packet transmission or policy writes.
+function trace(q,state,manual,now=Date.now()) {
+  if (!valid(q)) throw Error('Invalid connection');
+  const {mac,ip,protocol,port}=q;
+  const address=new Address4(ip);
+  const matches=[],notes=[];
+  const add=(source,action,detail)=>matches.push({source,action,detail});
+  const target=t=>!t || (t.includes('/')?address.isInSubnet(new Address4(t)):ip===t);
+  const service=(proto,range)=>(!proto || proto==='any' || proto===protocol) &&
+    (!range || portInRange(String(range),port));
+  const auto=state.auto;
+  if (state.quarantined?.includes(mac)) add('Quarantine','block','Device isolated');
+  else if (auto?.enabled?!auto.approved.includes(mac):auto?.pending.includes(mac))
+    add('Automatic quarantine','block','Approval required');
+  if (state.blocked?.includes(mac)) add('Device pause','block','Internet access paused');
+  if (state.scheduled?.[mac]) add('Scheduled or shared policy','block',String(state.scheduled[mac]));
+  for (const p of orderedManual(manual)) {
+    if (p.scope && !p.scope.some(m=>m.toUpperCase()===mac)) continue;
+    if ((p.type==='mac'||target(p.target)) && service(p.protocol,p.remotePort))
+      add('Administrator #'+p.number,p.action,p.target+' · priority '+p.seq);
+  }
+  if (protocol==='tcp') for (const r of ids.active(state.containment||[],now)) {
+    if (r.mac===mac && (r.host===ip || r.port===port))
+      add('Intrusion prevention','block','Until '+new Date(r.until).toISOString());
+  }
+  if (intel.destinations(state.protect||intel.empty,state.threatMaps||{}).includes(ip))
+    add('Active Protect','block',ip);
+  const groups=state.groups||{items:[]},cache=state.addresses||{};
+  let country;
+  for (const r of rules.orderedRules(state.custom||rules.empty,groups,validMac)) {
+    if (!r.members.includes(mac) || !service(r.protocol,r.port)) continue;
+    const group=r.tag && groups.items.find(g=>'tag:'+g.uid===r.tag[0]);
+    const source='Rule #'+r.uid+' · '+(group?group.name:'Device');
+    if (rules.geo.managed(r)) {
+      if (country===undefined) country=rules.geo.country(ip);
+      if ((r.type==='country'?country:rules.geo.catalog.membership[country])!==r.target) continue;
+    } else {
+      const targets=rules.destinations(r,cache);
+      if (!targets.length) {
+        notes.push(source+' · No active address for '+r.target);
+        continue;
+      }
+      if (!targets.some(target)) continue;
+    }
+    add(source,r.isBlockAction()?'block':'allow',[r.target,r.protocol,r.port].filter(Boolean).join(' '));
+  }
+  return {decision:matches[0]?.action||'pass',matches,notes,appliedAt:state.appliedAt,revision:state.custom?.revision||0};
+}
+
+function read(query,config='/etc/firewalla/',runtime='/run/firewalla-network/') {
+  if (!valid(query)) throw Error('Invalid connection');
+  const state=JSON.parse(fs.readFileSync(runtime+'policies.json','utf8'));
+  const file=config+'policies.json';
+  const manual=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):[];
+  const digest=createHash('sha256').update(JSON.stringify(manual)).digest('hex');
+  if (digest!==state.digest) return {mismatch:true};
+  return trace(query,state,manual);
+}
+module.exports={valid,trace,read};

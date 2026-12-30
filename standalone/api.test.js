@@ -64,6 +64,7 @@ async function fixture(t) {
       return {ok:true};
     },
     state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,intrusion,containment,protect,quotas,qos,qosActive:qos.enabled}),
+    diagnose:q=>require(process.cwd()+'/standalone/diagnostics').trace(q,{...deviceControl.state(),appliedAt:now},[],now),
     intrusion:value=>{
       intrusion={...value,revision:value.revision+1};
       containment=[];
@@ -441,6 +442,21 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.fill('#rulePort','8080-8090');
   await page.click('#ruleForm button.primary');
   await page.waitForSelector('#ruleRows td:text("Active")');
+  await page.click('#connectionCheck summary');
+  await page.selectOption('#traceMac',mac);
+  await page.fill('#traceIp','192.0.2.1');
+  await page.fill('#tracePort','8085');
+  await page.click('#traceRun');
+  await page.waitForSelector('#traceResult p:text("Rule #1")');
+  await page.fill('#ruleSearch','nothing');
+  await page.waitForSelector('#ruleRows td:text("No rules match")');
+  await page.fill('#ruleSearch','8080');
+  await page.check('#ruleAll');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#applyRules');
+  await page.waitForSelector('#ruleRows td:text("Disabled")');
+  await page.fill('#ruleSearch','');
+  await page.click('#ruleRows button:text-is("Enable")');
   await page.click('#ruleRows button:text-is("Disable")');
   await page.waitForSelector('#ruleRows td:text("Disabled")');
   await page.click('#ruleRows button:text-is("Edit")');
@@ -849,4 +865,18 @@ test('intrusion endpoint checks revisions and only prevents in opt-in mode',asyn
   assert.equal((await request(url,edit)).status,409);
   await inspect(snapshot);
   assert.equal(snapshot.containment.length,1);
+});
+
+test('connection checks require authentication and accept only a packet description',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/policy/diagnose';
+  const q={mac,ip:'192.0.2.1',protocol:'tcp',port:443};
+  assert.equal((await request(path,q)).status,401);
+  await login();
+  assert.equal((await request(path,q,{origin:'https://other.test'})).status,403);
+  for (const bad of [{ip:'host.test'},{mac:'bad'},{port:0},{port:65536},{protocol:'any'},{file:'/tmp/x'}])
+    assert.equal((await request(path,{...q,...bad})).status,400);
+  const result=await request(path,q);
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).decision,'pass');
 });

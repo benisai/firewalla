@@ -264,3 +264,15 @@ header .brand{gap:10px}
 #identityFields{display:grid;grid-template-columns:2fr 3fr;gap:9px 12px;margin:18px 0}
 #identityFields dt{color:#546c79}
 #identityFields dd{margin:0}
+
+#connectionCheck{padding:14px;border:1px solid #d8e4e8;border-radius:8px;margin:16px 0}
+#connectionCheck summary{cursor:pointer;font-weight:600}
+#traceForm{align-items:end}
+#traceForm label{min-width:0;max-width:100%}
+#traceForm input,#traceForm select{display:block;margin-top:5px;max-width:100%}
+#tracePort{width:100px}
+#traceForm select,#ruleTools select{font:inherit;color:inherit;background:white;border:1px solid #cbd9df;padding:8px;border-radius:7px}
+#traceResult:not(:empty){margin-top:16px;overflow-wrap:anywhere}
+#traceResult small{display:block;margin-top:5px}
+#ruleTools input{max-width:100%}
+#liveRules input[type=checkbox]{width:17px;height:17px;accent-color:#086455}

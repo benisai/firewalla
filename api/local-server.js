@@ -11,6 +11,7 @@ const {identify}=require('../standalone/identity');
 const {getPreferredName} = require('../util/hostNames');
 const isMac = require('../net2/isMacAddress');
 const ids=require('../standalone/intrusion');
+const diagnostics=require('../standalone/diagnostics');
 const intel=require('../standalone/protect');
 const quotaCore=require('../standalone/quotas');
 const qosCore=require('../standalone/qos');
@@ -37,6 +38,7 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   protect:protect=>sendDevice({protect}),
   quotas:(quotas,groupRevision)=>sendDevice({quotas,groupRevision}),
   qos: qos=>sendDevice({qos}),
+  diagnose:diagnose=>sendDevice({diagnose}),
   rule: rule=>sendDevice({rule}),
   group: group=>sendDevice({group}),
   schedule: (mac,schedule) => sendDevice({mac,schedule}),
@@ -436,6 +438,15 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     try {
       const {qos,qosActive}=await deviceControl.qos(req.body);
       res.json({qos,qosActive});
+    } catch { res.sendStatus(503); }
+  });
+  app.post('/v1/policy/diagnose',async (req,res)=>{
+    const {blocks}=res.locals.snapshot;
+    if (!blocks || !deviceControl?.diagnose) return res.sendStatus(503);
+    if (!diagnostics.valid(req.body)) return res.sendStatus(400);
+    try {
+      const report=await deviceControl.diagnose(req.body);
+      res.status(report.mismatch?409:200).json(report);
     } catch { res.sendStatus(503); }
   });
   app.post('/v1/policy/rules',async (req,res)=>{

@@ -7,8 +7,8 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-6r) tracks live
-hardware checks separately. **Current phase — 6Y. Next proposed phase — 6Z.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-6z) tracks live
+hardware checks separately. **Current phase — 6Z. Next proposed phase — 7A.**
 
 ### Phase 1 — Repository audit
 
@@ -77,7 +77,7 @@ hardware checks separately. **Current phase — 6Y. Next proposed phase — 6Z.*
 - [x] 6W — [Local device identification and fingerprinting](CHG-NOTES/phase-6w-identity.md)
 - [x] 6X — [Active Protect and local threat intelligence](CHG-NOTES/phase-6x-protect.md)
 - [x] 6Y — [Intrusion detection and prevention for outbound TCP scans](CHG-NOTES/phase-6y-intrusion.md)
-- [ ] 6Z — Policy management and rule diagnostics
+- [x] 6Z — [Policy management and rule diagnostics](CHG-NOTES/phase-6z-policies.md)
 
 ### Phase 7 — System reliability and security
 

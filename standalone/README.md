@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6Y
+## Project checklist through Phase 6Z
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -22,6 +22,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6W. [Local device identification and fingerprinting](../CHG-NOTES/phase-6w-identity.md).
 - [x] 6X. [Active Protect and local threat intelligence](../CHG-NOTES/phase-6x-protect.md).
 - [x] 6Y. [Local intrusion detection and prevention](../CHG-NOTES/phase-6y-intrusion.md).
+- [x] 6Z. [Policy management and rule diagnostics](../CHG-NOTES/phase-6z-policies.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -647,3 +648,14 @@ See [Phase 6X](../CHG-NOTES/phase-6x-protect.md).
 - [ ] Verify LAN capture, kernel time match, rule counters and expiry on the Ubuntu router.
 
 See [Phase 6Y](../CHG-NOTES/phase-6y-intrusion.md).
+
+### Phase 6Z — Policy management and rule diagnostics
+
+- [x] Show rule identifiers and support search, filtering and bulk enable, disable or delete.
+- [x] Share policy ordering, destination expansion and port matching with the local checker.
+- [x] Report the first match, lower-priority matches and missing address mappings.
+- [x] Include the checker in clean installs and `--policies` upgrades.
+- [x] Test packaged components, authenticated dashboard controls and a simulated upgrade from 6Y.
+- [ ] Compare the results with installed Ubuntu forwarding rules using a test device.
+
+See [Phase 6Z](../CHG-NOTES/phase-6z-policies.md).

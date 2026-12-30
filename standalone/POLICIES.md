@@ -171,3 +171,28 @@ Scopes are device MACs or existing group tags. Periods are `daily`, `weekly`
 and `monthly`. The integer limit is 1 to 1,000,000,000 decimal MB. Exceeded
 quotas use the same pause path as schedules, before custom allow rules. FireApi
 reconciles every 15 seconds. The schedule timer also releases expired pauses.
+
+## Outbound connection diagnostics
+
+Authenticated `POST /v1/policy/diagnose` accepts a single new outbound IPv4
+connection description. The destination must be a literal IP and the port
+must be an integer from 1 to 65535.
+
+```json
+{"mac":"02:00:00:00:00:01","ip":"192.0.2.10","protocol":"tcp","port":443}
+```
+
+The device service reads the applied snapshot under the policy lock. A manual
+file digest mismatch returns HTTP 409. Review the administrator file before
+reloading it. A successful response contains `decision`, ordered `matches`,
+`notes`, the custom rule revision and the snapshot timestamp. Decisions are
+`block`, `allow` or `pass` (no match). DNS, external chains, routing and live
+packet counters are outside the simulation.
+
+Bulk edits use authenticated `POST /v1/policy/rules` with the current custom
+revision, unique existing IDs and one operation (`enable`, `disable` or
+`delete`). Validation precedes a single policy installation.
+
+```json
+{"revision":4,"uids":["1","3"],"operation":"disable"}
+```

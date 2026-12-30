@@ -148,7 +148,13 @@ function session(active) {
     ruleDialog.close();
     ruleEdit=null;
     el('ruleForm').reset();
-    for (const id of ['ruleRows','ruleScope','ruleResult','ruleError']) el(id).replaceChildren();
+    el('traceForm').reset();
+    el('connectionCheck').open=false;
+    el('ruleSearch').value='';
+    el('ruleFilter').value='all';
+    selectedRules.clear();
+    clearTrace();
+    for (const id of ['traceMac','ruleTotal','ruleRows','ruleScope','ruleResult','ruleError']) el(id).replaceChildren();
     groupEdit=null;
     for (const id of ['groupResult','groupList','groupMembers']) el(id).replaceChildren();
     el('groupName').value=el('groupSearch').value='';
@@ -845,10 +851,25 @@ function renderRules() {
   table.replaceChildren();
   const {items,revision}=ruleState();
   const scopes=ruleScopes();
+  if (selectedRevision!==revision) {
+    selectedRules.clear();
+    selectedRevision=revision;
+  }
+  const select=el('traceMac'),prior=select.value;
+  const clients=new Map([...scopes].filter(([id])=>!id.startsWith('tag:')));
+  for (const d of data.offlineDevices||[]) if (!clients.has(d.mac)) clients.set(d.mac,d.name+' · '+d.mac);
+  for (const mac of [...(data.quarantined||[]),...(data.auto?.pending||[]),...(data.blocks||[])])
+    if (!clients.has(mac)) clients.set(mac,mac);
+  select.replaceChildren(...[...clients].map(([id,name])=>new Option(name,id)));
+  if (clients.has(prior)) select.value=prior;
+  if (prior!==select.value) clearTrace();
+  el('traceRun').disabled=!data.blocks||!clients.size;
+  const search=el('ruleSearch').value.trim().toLowerCase(),filter=el('ruleFilter').value;
+  visibleRules=[];
   el('newRule').disabled=!data.blocks||!scopes.size||ruleSaving||items.length>=128;
   if (!items.length) {
     row('ruleRows',[!data.blocks?'Device controls unavailable.':!scopes.size?
-      'Connect a LAN device or create a group first.':'No live custom rules.']).cells[0].colSpan=5;
+      'Connect a LAN device or create a group first.':'No live custom rules.']).cells[0].colSpan=6;
   }
   for (const {uid,...value} of items) {
     const {action,scope,type,target,port,protocol,disabled}=value;
@@ -871,12 +892,25 @@ function renderRules() {
     const label=type==='app'?data.catalog.apps.find(a=>a.id===target)?.name:
       type==='category'?data.catalog.categories[target]:type==='country'?data.catalog.countries[target]:
       type==='region'?data.catalog.regions[target]:target;
+    if (filter==='disabled'?!disabled:filter!=='all'&&filter!==action) continue;
+    if (![uid,'#'+uid,action,scope,scopes.get(scope),type,target,label,status,proto,port,...(mapping?.ips||[])].join(' ').toLowerCase().includes(search)) continue;
+    visibleRules.push(uid);
     const tr=row('ruleRows',[action==='block'?'Block':'Allow',scopes.get(scope)||scope,label||'All destinations',status]);
     if (match) adLabel(tr.cells[3],match.resolved+'/'+match.total+' hosts · '+match.addresses+' IPs');
     if (type==='country'||type==='region') adLabel(tr.cells[2],type==='region'?'Region':'Country · '+target);
     if (type==='category'||type==='app') adLabel(tr.cells[2],type==='category'?'Category':'Application');
     adLabel(tr.cells[2],proto+(port?' · '+port:''));
     if (mapping?.ips.length) adLabel(tr.cells[2],mapping.ips.join(', '));
+    adLabel(tr.cells[0],'#'+uid);
+    const check=document.createElement('input');
+    check.type='checkbox';
+    check.setAttribute('aria-label','Select rule '+uid);
+    check.checked=selectedRules.has(uid);
+    check.onchange=()=>{
+      if (check.checked) selectedRules.add(uid); else selectedRules.delete(uid);
+      selectionStatus();
+    };
+    tr.insertCell(0).append(check);
     const buttons=tr.insertCell();
     const button=(label,fn)=>{
       const b=document.createElement('button');
@@ -891,6 +925,9 @@ function renderRules() {
       if (confirm('Delete this '+action+' rule?')) saveRule({uid,revision,value:null});
     });
   }
+  if (items.length&&!visibleRules.length) row('ruleRows',['No rules match.']).cells[0].colSpan=6;
+  for (const uid of selectedRules) if (!visibleRules.includes(uid)) selectedRules.delete(uid);
+  selectionStatus();
 }
 function describeCatalog() {
   const id=el('catalogTarget').value;
@@ -990,7 +1027,8 @@ async function saveRule(edit,modal=false) {
       return;
     } else {
       ruleDialog.close();
-      el('ruleResult').textContent=edit.value?'Rule saved.':'Rule deleted.';
+      clearTrace();
+      el('ruleResult').textContent=edit.uids?'Updated '+edit.uids.length+' rules.':edit.value?'Rule saved.':'Rule deleted.';
     }
   } catch { result.textContent='Could not verify the change. Refresh the list.'; }
   finally {
@@ -2009,4 +2047,60 @@ el('idsForm').onsubmit=async event=>{
     output.textContent='Mode saved.';
   } catch (err) { output.textContent=err.message; }
   finally { el('idsForm').inert=false; }
+};
+
+const selectedRules=new Set();
+let selectedRevision,visibleRules=[],traceRequest=0;
+function selectionStatus() {
+  const count=selectedRules.size,total=visibleRules.length;
+  el('ruleTotal').textContent=count+' of '+total+' selected';
+  el('ruleAll').disabled=!total||ruleSaving;
+  el('ruleAll').checked=!!total&&count===total;
+  el('ruleAll').indeterminate=count>0&&count<total;
+  el('applyRules').disabled=!data.blocks||!count||ruleSaving;
+}
+el('ruleSearch').oninput=el('ruleFilter').onchange=()=>{
+  selectedRules.clear();
+  renderRules();
+};
+el('ruleAll').onchange=()=>{
+  selectedRules.clear();
+  if (el('ruleAll').checked) for (const uid of visibleRules) selectedRules.add(uid);
+  renderRules();
+};
+el('applyRules').onclick=()=>{
+  const uids=[...selectedRules],operation=el('ruleOperation').value;
+  if (uids.length && confirm('Apply '+operation+' to '+uids.length+' selected rules?'))
+    saveRule({revision:selectedRevision,uids,operation});
+};
+
+function clearTrace() {
+  traceRequest++;
+  el('traceResult').replaceChildren();
+}
+el('traceForm').oninput=clearTrace;
+el('traceForm').onsubmit=async event=>{
+  event.preventDefault();
+  const request=++traceRequest,out=el('traceResult');
+  out.textContent='Checking…';
+  try {
+    const res=await api('/v1/policy/diagnose',{mac:el('traceMac').value,ip:el('traceIp').value.trim(),
+      protocol:el('traceProto').value,port:Number(el('tracePort').value)});
+    if (request!==traceRequest) return;
+    if (res.status===401) return session(false);
+    if (res.status===409) throw Error('Administrator policies changed on disk. Reload them before checking.');
+    if (!res.ok) throw Error(res.status===400?'Enter a valid IPv4 address and port.':'Policy check unavailable.');
+    const report=await res.json();
+    if (request!==traceRequest) return;
+    const heading=document.createElement('strong');
+    heading.textContent={block:'Blocked by policy',allow:'Allowed by policy',pass:'No matching policy'}[report.decision];
+    out.replaceChildren(heading);
+    adLabel(out,'Snapshot '+new Date(report.appliedAt).toLocaleString()+' · Rule revision '+report.revision);
+    for (const [i,r] of report.matches.entries()) {
+      const line=document.createElement('p');
+      line.textContent=(i?'Also matches':'First match')+' · '+r.source+' · '+r.action+' · '+r.detail;
+      out.append(line);
+    }
+    for (const note of report.notes) adLabel(out,note);
+  } catch (err) { if (request===traceRequest) out.textContent=err.message; }
 };
