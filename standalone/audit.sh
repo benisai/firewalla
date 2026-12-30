@@ -2,7 +2,8 @@
 # Installed profile checks. Never start services, apply policies or query external hosts.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-unset NODE_OPTIONS NODE_PATH
+unset NODE_OPTIONS NODE_PATH REDISCLI_AUTH
+checks=$(cd "$(dirname "$0")" && pwd -P)
 app=/opt/firewalla
 fail() { echo "Firewalla audit: $*" >&2; exit 1; }
 tools() {
@@ -73,10 +74,16 @@ live() {
 case "${1:-}" in
   tools) tools ;;
   prepared) prepared ;;
-  trial) live trial ;;
-  installed)
+  trial)
+    cd "$app"
+    NODE_PATH="$app/firerouter/node_modules" "$app/bin/node" --no-addons "$checks/security.js"
+    live trial ;;
+  installed|security)
     [[ -f $app/.firewalla-managed && ! -e /etc/firewalla/safeguard-checkpoint ]] || fail 'Complete managed setup first'
     cd "$app"
+    bin/node --no-addons "$checks/bundle-integrity.js"
+    NODE_PATH="$app/firerouter/node_modules" bin/node --no-addons "$checks/security.js"
+    if [[ $1 == security ]]; then exit 0; fi
     prepared
     NODE_PATH="$app/firerouter/node_modules" FIREWALLA_STANDALONE=1 \
       unshare --net bin/node --no-addons standalone/check-runtime.js full

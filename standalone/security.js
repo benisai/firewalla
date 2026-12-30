@@ -1,0 +1,98 @@
+'use strict';
+
+// Inspect only. Reuse the router's renderers and the confirmed SSH exception.
+const fs = require('node:fs');
+const {execFileSync} = require('node:child_process');
+const {createHash} = require('node:crypto');
+const {rules,management} = require('./hardening');
+const {render} = require('../firerouter/core/ubuntu');
+const {forwarding} = require('../firerouter/core/ubuntu-network');
+const dns = require('./dns-policy');
+const web = require('./lan-web');
+const hash = text => createHash('sha256').update(text).digest('hex');
+const run = (cmd,...args) => execFileSync(cmd,args,{timeout:8000,encoding:'utf8'}).trim();
+function requireState(ok,message) {
+  if (!ok) throw Error(message);
+}
+
+function firewall(text,settings,lan,wan,exec=run) {
+  const profile = JSON.parse(text);
+  const plan = render(profile);
+  const guards = Object.fromEntries(['ip6tables','iptables'].map(t=>[t,rules(profile,settings.connection,t)]));
+  requireState(settings.profile===hash(text) && settings.approved===hash(JSON.stringify(guards)),
+    'Firewall approval does not match the router configuration');
+  const hooks = dns.rules({...plan,nativeCapable:true,familyCapable:true,bypassCapable:true},dns.defaults);
+  const v4 = guards.iptables.map(line=>line.slice(3).split(' '));
+  v4.push(...hooks.filter.hooks.map(h=>h.split(' ')),
+    ...forwarding(plan).map(args=>['FIREWALLA_FWD',...args]),['FIREWALLA_IN',...web.rule(lan)]);
+  if (wan) v4.push(['FIREWALLA_IN',...web.rule(wan)]);
+  for (const [tool,stem,expected] of [
+    ['iptables','FIREWALLA',v4],
+    ['ip6tables','FIREWALLA6',guards.ip6tables.map(line=>line.slice(3).split(' '))]
+  ]) {
+    const ipt = (...args)=>exec(tool,'-w','5',...args);
+    const list = chain=>ipt('-S',chain).split('\n').filter(l=>l.startsWith('-A '+chain+' '));
+    for (const [base,suffix] of [['INPUT','_IN'],['FORWARD','_FWD']]) {
+      const chain = stem+suffix;
+      requireState(list(base)[0]==='-A '+base+' -j '+chain,tool+' first hook changed on '+base);
+      const lines = list(chain);
+      requireState(lines.at(-1)==='-A '+chain+' -j DROP',chain+' missing terminal drop');
+      requireState(lines.length===expected.filter(([c])=>c===chain).length,chain+' unexpected rule count');
+      if (chain==='FIREWALLA_FWD')
+        requireState(lines[0].endsWith(' -j FW_DNS_FORWARD') && lines[1].endsWith(' -j FIREWALLA_POLICY'),
+          'DNS and device policies must precede forwarding');
+      if (chain==='FIREWALLA_IN') {
+        const index = token=>lines.findIndex(l=>l.includes(token));
+        requireState(index(' -j DROP') >= 0 && index(' -j DROP') < index('--ctstate INVALID') &&
+          index('--ctstate INVALID') < index('ESTABLISHED') && index('ESTABLISHED') < lines.findIndex(l=>l.includes(' -i '+plan.wan+' ') && l.includes('--dport '+management(settings.connection).port+' ') && l.includes('--ctstate NEW')),
+          'Host guard order changed');
+      }
+    }
+    for (const args of expected) ipt('-C',...args);
+  }
+  for (const h of hooks.nat.hooks) exec('iptables','-w','5','-t','nat','-C',...h.split(' '));
+  exec('iptables','-w','5','-t','nat','-C','POSTROUTING',...plan.nat);
+}
+
+function listeners(output,allowed) {
+  const found = new Set();
+  for (const line of output.trim().split('\n')) {
+    const local = line.trim().split(/\s+/)[3] || '';
+    const port = local.slice(local.lastIndexOf(':')+1);
+    const addr = local.slice(0,local.lastIndexOf(':'));
+    if (port==='80') requireState(allowed.includes(addr),'Unexpected HTTP listener '+local);
+    else if (['6379','8837','8838'].includes(port))
+      requireState(['127.0.0.1','[::1]'].includes(addr),'Expected loopback listener on '+port);
+    found.add(local);
+  }
+  for (const socket of ['127.0.0.1:6379','127.0.0.1:8837','127.0.0.1:8838',...allowed.map(a=>a+':80')])
+    requireState(found.has(socket),'Missing listener '+socket);
+}
+
+function main() {
+  const read = file=>fs.readFileSync('/etc/firewalla/'+file,'utf8');
+  const admin = fs.lstatSync('/etc/firewalla/admin.sha256');
+  requireState(admin.isFile() && admin.uid===0 && (admin.mode&0o777)===0o600 &&
+    /^[a-f0-9]{64}$/.test(read('admin.sha256').trim()),'Expected root-only administrator digest');
+  const lan = web.profile();
+  const wan = fs.existsSync('/etc/firewalla/wan-web.enabled') ? web.profile(true) : null;
+  if (wan) console.warn('WARNING: WAN HTTP enabled for all reachable sources. Disable under Network after testing.');
+  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan);
+  listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
+  requireState(run('redis-cli','-h','127.0.0.1','--raw','CONFIG','GET','protected-mode')==='protected-mode\nyes',
+    'Redis protected mode unavailable');
+  for (const worker of ['router','main','api','monitor','speed']) {
+    const unit='firewalla@'+worker+'.service';
+    const pid=run('systemctl','show','-p','MainPID','--value',unit);
+    requireState(/^[1-9]\d*$/.test(pid) && fs.readlinkSync('/proc/'+pid+'/exe')==='/opt/firewalla/bin/node',
+      unit+' needs the managed Node runtime');
+    const status=fs.readFileSync('/proc/'+pid+'/status','utf8');
+    requireState(/^Uid:\s+[1-9]\d*\s+[1-9]\d*\s/m.test(status) && /^NoNewPrivs:\s+1$/m.test(status) &&
+      /^CapEff:\s+0+$/m.test(status),unit+' privilege mismatch');
+  }
+  console.log('Host guards, IPv6 transit drop, DNS hooks, NAT, dashboard listeners, Redis and worker privileges verified.');
+}
+module.exports={firewall,listeners};
+if (require.main===module) {
+  try { main(); } catch (err) { console.error('Security check failed: '+err.message); process.exitCode=1; }
+}

@@ -32,7 +32,7 @@ sources() {
   fi
   local pin
   # Also check assets used only by the clean path, not just incremental updates.
-  for f in standalone/{audit.sh,admin.js,start.sh,firewalla@.service,firewalla-network.service,firewalla-api.conf,monitor.conf,speed.conf,speed.js,main.js,sensors.js,policies.js,policies.example.json} \
+  for f in standalone/{audit.sh,bundle-integrity.js,security.js,admin.js,start.sh,firewalla@.service,firewalla-network.service,firewalla-api.conf,monitor.conf,speed.conf,speed.js,main.js,sensors.js,policies.js,policies.example.json} \
     api/{app-local.js,local-server.js,routes/dashboard.js,public/dashboard/local.html,public/dashboard/js/local.js,public/dashboard/css/{bootstrap.min,local}.css} \
     alarm/PolicyCore.js sensor/{leaseHost,speedResults}.js net2/{Constants,Iptables,isMacAddress,networkInfo}.js util/hostNames.js \
     firerouter/{core/ubuntu-network.js,plugins/dhcp/render.js,plugins/nat/masquerade.js,etc/dnsmasq.dns.conf.template,network/ubuntu.example.json} \
@@ -152,7 +152,7 @@ case ${1:-} in
   --dns-policy) [[ $# == 1 ]] || die 'Usage: --dns-policy' ;;
   --adblock)
     [[ $# == 1 || ( $# == 2 && $2 == local ) ]] || die 'Usage: --adblock [local]' ;;
-  --audit) [[ $# == 1 ]] || die "Usage: --audit" ;;
+  --audit|--security) [[ $# == 1 ]] || die "Usage: $1" ;;
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
@@ -178,7 +178,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -202,10 +202,12 @@ flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
 dnsPolicy=firewalla-dns-policy.service
 dnsPlain=firewalla-dns-plain.service
-if [[ ${1:-} == --audit ]]; then
+if [[ ${1:-} == --audit || ${1:-} == --security ]]; then
   work=$(mktemp -d /run/firewalla.XXXXXXXX)
   sources "$work/app"
-  bash "$work/app/standalone/audit.sh" installed
+  mode=installed
+  if [[ $1 == --security ]]; then mode=security; fi
+  bash "$work/app/standalone/audit.sh" "$mode"
   exit 0
 fi
 if [[ ${1:-} == --backup || ${1:-} == --verify-backup || ${1:-} == --restore ]]; then
@@ -391,7 +393,7 @@ if [[ ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices ||
     die 'Existing Firewalla host index. Use a dedicated Redis database. No files changed.'
   fi
   changes=("${flowModules[@]}" "${hostModules[@]}" platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
-    net2/{InterfaceView,SysManager,Firewalla}.js standalone/{runtime,system,check-runtime,sensors,main,monitor,speed}.js
+    net2/{InterfaceView,SysManager,Firewalla}.js standalone/{runtime,system,bundle-integrity,check-runtime,sensors,main,monitor,speed}.js
     "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js alarm/AlarmCore.js standalone/alerts.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
   for f in "${changes[@]}"; do
     [[ ! -L $app/$f && $(realpath -m "$app/$f") == "$app/$f" ]] || die "Unexpected symlink at $f"
@@ -838,6 +840,7 @@ mv "$bundle/.git" "$work/git-metadata"
 chmod 755 "$new" "$new/.standalone" "$bundle"
 (
   cd "$new"
+  bin/node --no-addons standalone/bundle-integrity.js
   export NODE_PATH="$bundle/node_modules" FIREWALLA_STANDALONE=1
   unshare --net bin/node --no-addons standalone/check-runtime.js full
   unshare --net bin/node --no-addons standalone/geo.js selftest

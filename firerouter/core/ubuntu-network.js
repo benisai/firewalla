@@ -17,6 +17,17 @@ const save = (path, data) => {
   fs.renameSync(path + '.new', path);
 };
 
+function forwarding({lan,wan,network}) {
+  return [
+    ['-i', lan, '-o', wan, '-s', network, '-j', 'FIREWALLA_POLICY'],
+    ['-i', wan, '-o', lan, '-d', network,
+      '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT'],
+    ['-i', lan, '-o', wan, '-s', network,
+      '-m', 'conntrack', '--ctstate', 'NEW,ESTABLISHED,RELATED', '-j', 'ACCEPT'],
+    ['-j', 'DROP'],
+  ];
+}
+
 function apply(config, sys) {
   const plan = render(config);
   const {wan, lan, network, netplan, nat} = plan;
@@ -66,12 +77,7 @@ function apply(config, sys) {
   remember(['iptables', '-w', '5', '-t', 'filter', '-F', 'FIREWALLA_POLICY']);
   execute('iptables', '-w', '5', '-t', 'filter', '-A', 'FIREWALLA_POLICY', '-j', 'DROP');
   rule('filter', '-N', 'FIREWALLA_FWD');
-  rule('filter', '-A', 'FIREWALLA_FWD', '-i', lan, '-o', wan, '-s', network, '-j', 'FIREWALLA_POLICY');
-  rule('filter', '-A', 'FIREWALLA_FWD', '-i', wan, '-o', lan, '-d', network,
-    '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT');
-  rule('filter', '-A', 'FIREWALLA_FWD', '-i', lan, '-o', wan, '-s', network,
-    '-m', 'conntrack', '--ctstate', 'NEW,ESTABLISHED,RELATED', '-j', 'ACCEPT');
-  rule('filter', '-A', 'FIREWALLA_FWD', '-j', 'DROP');
+  for (const args of forwarding(plan)) rule('filter', '-A', 'FIREWALLA_FWD', ...args);
   rule('filter', '-I', 'FORWARD', '-j', 'FIREWALLA_FWD');
   rule('nat', '-A', 'POSTROUTING', ...nat);
   remember(['sysctl', '-w', 'net.ipv4.ip_forward=0']);
@@ -152,5 +158,5 @@ async function main(action) {
   } else throw Error('Unknown network action');
 }
 
-module.exports = {apply, rollback};
+module.exports = {apply, rollback, forwarding};
 if (require.main === module) main(process.argv[2]).catch(err => {console.error(err.message); process.exitCode = 1;});

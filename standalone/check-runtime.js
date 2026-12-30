@@ -9,7 +9,7 @@ function fullProfile() {
   const modules=fs.realpathSync(root+'/.standalone/'+rev+'/node_modules');
   assert.equal(fs.realpathSync(root+'/firerouter/node_modules'),modules);
   assert.equal(process.versions.node.split('.')[0],'24');
-  for (const name of ['redis','express','ip','ip-address','lodash','uuid','validator','useragent']) {
+  for (const name of require('./bundle-integrity').direct) {
     assert.ok(require.resolve(name).startsWith(modules+'/'),name+' must resolve from the pinned bundle');
   }
   require('redis');

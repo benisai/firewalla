@@ -1,0 +1,85 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const root=process.cwd();
+const bundle=require(root+'/standalone/bundle-integrity');
+const {firewall,listeners}=require(root+'/standalone/security');
+const {rules}=require(root+'/standalone/hardening');
+const web=require(root+'/standalone/lan-web');
+const dns=require(root+'/standalone/dns-policy');
+const profile=require(root+'/firerouter/network/ubuntu.example.json');
+const plan=require(root+'/firerouter/core/ubuntu').render(profile);
+const hash=obj=>createHash('sha256').update(JSON.stringify(obj)).digest('hex');
+
+test('Gold tree and pin match the reviewed checkout, including nested packages and native files',()=>{
+  assert.equal(fs.readFileSync('scripts/NODE_MODULES_REVISION.gold','utf8').trim(),bundle.pin);
+  const result=bundle.inspect('.standalone/'+bundle.pin);
+  assert.equal(result.digest,bundle.expected);
+  assert.equal(result.packages.length,555);
+  assert.equal(result.addons,4);
+  assert.equal(bundle.direct.length,8);
+});
+test('bundle fingerprint changes for modified content and redirected symlinks',t=>{
+  const dir=fs.mkdtempSync(require('node:os').tmpdir()+'/bundle-');
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  fs.mkdirSync(dir+'/node_modules');
+  const file=dir+'/node_modules/module.js';
+  fs.writeFileSync(file,'a');
+  fs.symlinkSync('module.js',file+'.link');
+  const original=bundle.inspect(dir).digest;
+  fs.writeFileSync(file,'b');
+  assert.notEqual(bundle.inspect(dir).digest,original);
+  fs.writeFileSync(file,'a');
+  fs.unlinkSync(file+'.link');
+  fs.symlinkSync('changed',file+'.link');
+  assert.notEqual(bundle.inspect(dir).digest,original);
+});
+test('private backends and explicit dashboard listeners only',()=>{
+  const lan='10.10.0.1',wan='192.168.1.2';
+  const output=['127.0.0.1:6379','[::1]:6379','127.0.0.1:8837','127.0.0.1:8838',lan+':80']
+    .map(s=>'LISTEN 0 128 '+s+' *:*').join('\n');
+  listeners(output,[lan]);
+  for(const extra of ['*:80','[::]:8838','0.0.0.0:6379',wan+':80'])
+    assert.throws(()=>listeners(output+'\nLISTEN 0 128 '+extra+' *:*',[lan]));
+  listeners(output+'\nLISTEN 0 128 '+wan+':80 *:*',[lan,wan]);
+});
+test('read-only firewall audit checks approved rules, hook order, exceptions and policy before ACCEPT',()=>{
+  const connection={client:'192.0.2.2',port:'22'};
+  const guards=Object.fromEntries(['ip6tables','iptables'].map(t=>[t,rules(profile,connection,t)]));
+  const settings={connection,approved:hash(guards),profile:hash(profile)};
+  const hooks=dns.rules({...plan,nativeCapable:true,familyCapable:true,bypassCapable:true},dns.defaults);
+  const wan={lan:plan.wan,network:'0.0.0.0/0',gateway:'192.0.2.1',isWan:true};
+  const fixture={INPUT:['-j FIREWALLA_IN'],FORWARD:['-j FIREWALLA_FWD']};
+  for(const line of guards.iptables.concat(guards.ip6tables)){
+    const [,c,...args]=line.split(' ');
+    (fixture[c]??=[]).push(args.join(' '));
+  }
+  fixture.FIREWALLA_IN.unshift(web.rule(plan).join(' '));
+  fixture.FIREWALLA_FWD=require(root+'/firerouter/core/ubuntu-network').forwarding(plan).map(a=>a.join(' '));
+  for(const hook of hooks.filter.hooks){
+    const [c,...args]=hook.split(' ');
+    fixture[c].unshift(args.join(' '));
+  }
+  const check=(tables,remote=null)=>firewall(JSON.stringify(profile),settings,plan,remote,(tool,w,timeout,op,c,...args)=>{
+    assert.equal(w,'-w');
+    if(op==='-t') {assert.equal(c,'nat');assert.equal(args[0],'-C');return;}
+    if(op==='-C') {assert.ok(tables[c].includes(args.join(' ')));return;}
+    assert.equal(op,'-S');
+    return tables[c].map(line=>'-A '+c+' '+(tool==='ip6tables'?line.replace('FIREWALLA_','FIREWALLA6_'):line)).join('\n');
+  });
+  check(fixture);
+  const remote=structuredClone(fixture);
+  remote.FIREWALLA_IN.splice(-1,0,web.rule(wan).join(' '));
+  check(remote,wan);
+  assert.throws(()=>check(remote));
+  for(const chain of ['INPUT','FORWARD','FIREWALLA6_FWD','FIREWALLA_IN','FIREWALLA6_IN']){
+    assert.throws(()=>check({...fixture,[chain]:['-j ACCEPT',...fixture[chain]]}));
+  }
+  const moved=structuredClone(fixture);
+  moved.FIREWALLA_FWD.unshift(moved.FIREWALLA_FWD.splice(2,1)[0]);
+  assert.throws(()=>check(moved),/precede/);
+  settings.approved='';
+  assert.throws(()=>check(fixture),/approval/);
+});

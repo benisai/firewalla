@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 7A
+## Project checklist through Phase 7B
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -24,6 +24,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6Y. [Local intrusion detection and prevention](../CHG-NOTES/phase-6y-intrusion.md).
 - [x] 6Z. [Policy management and rule diagnostics](../CHG-NOTES/phase-6z-policies.md).
 - [x] 7A. [Clean installer, dependency and service audit](../CHG-NOTES/phase-7a-installer.md).
+- [x] 7B. [Firewall and legacy dependency checks](../CHG-NOTES/phase-7b-security.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -692,3 +693,16 @@ See [Phase 6Z](../CHG-NOTES/phase-6z-policies.md).
 - [ ] Phase 7G. Run the clean install, power-loss recovery, client and reboot tests on Ubuntu.
 
 See [Phase 7A](../CHG-NOTES/phase-7a-installer.md).
+
+### Phase 7B — Firewall and dependency checks
+
+Run `sudo bash install-firewalla-ubuntu.sh --security` on a confirmed full router.
+This reads current state without applying rules or restarting services. The broader
+`--audit` includes these checks. A failure exits nonzero at the first mismatch.
+
+- [x] Keep Node.js 24 and the original Gold revision. Verify package contents before first load.
+- [x] Check approved SSH, host and transit guards, device policy order, NAT and DNS hooks.
+- [x] Check administrator digest permissions, HTTP bindings, local Redis and worker privileges.
+- [x] Add systemd worker restrictions to fresh installs and run live checks at both trial boundaries.
+- [ ] Review the [remaining legacy advisories](../CHG-NOTES/phase-7b-security.md) with each upstream update.
+- [ ] Run both checks before and after a physical Ubuntu reboot. Verify LAN connectivity and WAN access settings.
