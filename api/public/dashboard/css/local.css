@@ -190,3 +190,12 @@ header .brand{gap:10px}
 #feedRows .feedFailure{color:#a33528}
 #feedRows .dnsTools{margin-top:10px}
 #feedForm #feedUrl{flex-grow:3}
+#familyDefaults{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:18px 0}
+#familyDefaults>div{padding:16px;border-radius:12px;background:#f2f7f8}
+#familyDefaults input{width:auto;accent-color:#086455}
+#familyDefaults label{font-weight:650}
+#familyPanel p,#familyPanel small{color:#546c79;display:block;line-height:1.5}
+#familyPanel td{vertical-align:middle}
+#familyPanel select{width:auto}
+#familyFind{max-width:100%}
+@media(max-width:650px){#familyDefaults{grid-template-columns:100%}}

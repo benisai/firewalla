@@ -28,8 +28,14 @@ async function fixture(t) {
     subscriptions:[],blocked:1,capturing:true,devices:{},stats:{day:5,week:7,devices:[{mac,n:5}],
       top:[{domain:'ads.test',n:5}],recent:[{mac,domain:'ads.test',ts:now/1000}]}};
   let doh='off';
+  const family={native:true,updated:{},family:{default:false,devices:{}},safeSearch:{default:false,devices:{}}};
   const deviceControl = {
     adblock:({action,list,domain,mac,value,name,url,id})=>{
+      if (action==='familyStatus') return family;
+      if (action==='family'||action==='safeSearch') {
+        if (mac==='default') family[action].default=value==='on';
+        else family[action].devices[mac]=value;
+      }
       if (action==='doh') doh=value;
       if (action==='dohStatus') return {ready:true,installed:true,provider:doh,running:doh!=='off'};
       if (action==='subscribe') {
@@ -178,6 +184,14 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#menuToggle');
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
+  await visit('Family');
+  await page.waitForSelector('#familyRows select');
+  assert.equal(await page.locator('#familyRows b').count(),0);
+  await page.check('#adultDefault');
+  await page.waitForSelector('#familyRows option:text("Inherit · On")',{state:'attached'});
+  await page.selectOption('#familyRows td:nth-child(3) select','on');
+  await page.waitForFunction(()=>!document.querySelector('#familyPanel').inert);
+  assert.equal(await page.inputValue('#familyRows td:nth-child(3) select'),'on');
   await visit('DNS Logs');
   await page.waitForSelector('#dnsRows button:text("Block")');
   assert.equal(await page.locator('#dnsRows b').count(),0);
@@ -534,6 +548,7 @@ test('ad block controls require authentication, a supported command and a valid 
   assert.equal((await request(path)).status,401);
   assert.equal((await request(path,{action:'disable'})).status,401);
   assert.equal((await request(path,{action:'dnsLogs'})).status,401);
+  assert.equal((await request(path,{action:'family',mac,value:'on'})).status,401);
   assert.equal((await request(path,{action:'doh',value:'google'})).status,401);
   assert.equal((await request(path,{action:'subscribe',url:'https://feed.example',name:'List'})).status,401);
   await login();

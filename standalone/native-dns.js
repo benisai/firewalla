@@ -28,26 +28,30 @@ function commands(text) {
     if (!m || !valid(m[1])) throw Error('Invalid DNS rule');
     sets[m[2]?'allow':'block'].push('*.'+m[1]);
   }
+  return batch(sets);
+}
+function batch(sets) {
   const packet=args=>'*'+args.length+'\r\n'+args.map(x=>'$'+Buffer.byteLength(x)+'\r\n'+x+'\r\n').join('');
-  const out=[packet(['MULTI']),packet(['DEL','fw:block','fw:allow'])];
+  const out=[packet(['MULTI']),packet(['DEL',...Object.keys(sets).map(k=>'fw:'+k)])];
   for (const [key,list] of Object.entries(sets))
     for (let i=0;i<list.length;i+=1000) out.push(packet(['SADD','fw:'+key,...list.slice(i,i+1000)]));
   return out.join('')+packet(['EXEC']);
 }
 
 const audit=require('../sensor/dnsAuditCore');
+const family=require('./family');
 
 function decision(line) {
   const m=/^(?:dnsmasq\[\d+\]: )?\[ACL\]\[(Blocked|Allowed)\](ts=\d+ mac=[\da-fA-F:]{17} sh=[\d.]+ sh6= dn=[\w.-]+(?: lbl=\w+)? pid=-?\d+)$/.exec(line);
   if (!m) return;
   const r=audit.fields({ac:m[1]==='Blocked'?'block':'allow',type:'dns',ct:1},m[2].split(' '));
   if (!isIPv4(r.sh) || !valid(r.dn) || !Number.isSafeInteger(r.ts) ||
-      (r.ac==='block' && r.reason!=='adblock')) return;
+      (r.ac==='block' && !['adblock','family'].includes(r.reason))) return;
   if (!/^[0-9A-F][02468ACE](?::[0-9A-F]{2}){5}$/.test(r.mac) || r.mac==='00:00:00:00:00:00') r.mac=r.sh;
   return r;
 }
 function hit(r) {
-  if (r?.ac==='block') return {ts:r.ts,mac:r.mac,src:r.sh,domain:r.dn};
+  if (r?.ac==='block' && r.reason==='adblock') return {ts:r.ts,mac:r.mac,src:r.sh,domain:r.dn};
 }
 function parse(line) { return hit(decision(line)); }
 
@@ -75,12 +79,15 @@ function publish(client,events,now) {
 
 async function start() {
   const gateway=fs.readFileSync('/run/firewalla-dns-policy/plain.conf','utf8').match(/^listen-address=(.+)$/m)?.[1];
-  fs.writeFileSync(dir+'native.conf',config(gateway));
   const env={...process.env};
   delete env.NOTIFY_SOCKET;
-  function launch(bin,args) {
+  function launch(bin,args,name='native') {
     const child=spawn(bin,args,{env,stdio:['ignore','ignore','pipe']});
-    child.on('exit',()=>{ console.error(bin+' stopped'); process.exit(1); });
+    child.once('exit',(_,signal)=>{
+      if (name==='native') { console.error(bin+' stopped'); process.exit(1); }
+      if (children.get(name)?.child===child) children.delete(name);
+      if (signal!=='SIGTERM') console.error(name+' stopped, retrying');
+    });
     return child;
   }
   launch('/usr/bin/redis-server',['--port','0','--unixsocket',socket,'--unixsocketperm','700',
@@ -101,14 +108,56 @@ async function start() {
     return true;
   }
   load();
-  const dns=launch('/opt/firewalla/bin/dnsmasq-firewalla',['--keep-in-foreground','--conf-file='+dir+'native.conf']);
-  require('node:readline').createInterface({input:dns.stderr}).on('line',line=>{
-    const r=decision(line);
-    if (!r) return;
-    if (r.dn===probe) { if (r.ac==='block' && r.sh===gateway) verified=true; return; }
-    if (r.sh===gateway || pending.length>=16384) return;
-    pending.push({...r,_ts:Date.now()/1000,id:id+'-'+(++seq)});
-  });
+  function listen(name,body) {
+    const path=dir+name+'.conf';
+    fs.writeFileSync(path,body);
+    const child=launch('/opt/firewalla/bin/dnsmasq-firewalla',['--keep-in-foreground','--conf-file='+path],name);
+    require('node:readline').createInterface({input:child.stderr}).on('line',line=>{
+      const r=decision(line);
+      if (!r) return;
+      if (r.dn===probe) { if (name==='native' && r.ac==='block' && r.sh===gateway) verified=true; return; }
+      if (r.sh===gateway || r.dn===family.probe || pending.length>=16384) return;
+      pending.push({...r,_ts:Date.now()/1000,id:id+'-'+(++seq)});
+    });
+    return child;
+  }
+  const dns=listen('native',config(gateway));
+  const children=new Map();
+  let familyStamp,safeStamp,addresses;
+  async function syncFamily(changed) {
+    const stamps=family.status();
+    const adultChanged=stamps.family && stamps.family!==familyStamp;
+    if (adultChanged) {
+      const names=require('./adblock').domains(fs.readFileSync(family.files.family,'utf8'),true);
+      const input=batch({family:['*.'+family.probe,...Array.from(names,n=>'*.'+n)]});
+      execFileSync('/usr/bin/redis-cli',['-s',socket,'--pipe'],{input,timeout:30000});
+      familyStamp=stamps.family;
+    }
+    if (stamps.safeSearch && stamps.safeSearch!==safeStamp) {
+      const next=JSON.parse(fs.readFileSync(family.files.safeSearch,'utf8'));
+      family.redirects(next);
+      addresses=next;
+      safeStamp=stamps.safeSearch;
+    }
+    for (const mask of [1,2,3]) {
+      if (((mask&1) && !familyStamp) || ((mask&2) && !addresses)) continue;
+      for (const filtered of [false,true]) {
+        const key='family-'+family.port(mask,filtered);
+        const body=family.config(gateway,mask,filtered,addresses);
+        const old=children.get(key);
+        if (old?.body===body) {
+          if (changed || adultChanged) old.child.kill('SIGHUP');
+          continue;
+        }
+        if (old) {
+          const exit=require('node:events').once(old.child,'exit');
+          old.child.kill('SIGTERM');
+          await exit;
+        }
+        children.set(key,{body,child:listen(key,body)});
+      }
+    }
+  }
   async function check() {
     for (const transport of ['+notcp','+tcp']) {
       verified=false;
@@ -117,6 +166,8 @@ async function start() {
       if (!verified || !reply.includes('status: NXDOMAIN,')) throw Error('Native DNS ACL check failed');
     }
   }
+  try { await syncFamily(false); }
+  catch (err) { console.error('Family DNS startup failed:',err.message); }
   await delay(500);
   await check();
   async function snapshot() {
@@ -124,7 +175,7 @@ async function start() {
     let events=[];
     try { events=await publish(client,pending.splice(0),checkedAt/1000); }
     catch { console.error('DNS audit snapshot unavailable'); return; }
-    const rows=events.filter(r=>r.ac==='block').map(r=>({...hit(r),id:r.id}));
+    const rows=events.filter(r=>r.ac==='block' && r.reason==='adblock').map(r=>({...hit(r),id:r.id}));
     fs.writeFileSync(dir+'hits.tmp',JSON.stringify({gateway,checkedAt,rows,events}),{mode:0o640});
     fs.renameSync(dir+'hits.tmp',dir+'hits.json');
   }
@@ -134,6 +185,8 @@ async function start() {
     await delay(2000);
     const changed=load();
     if (changed) dns.kill('SIGHUP');
+    try { await syncFamily(changed); }
+    catch (err) { console.error('Family DNS reload failed:',err.message); }
     if (changed || cycle%15===0) await check();
     await snapshot();
   }

@@ -239,3 +239,14 @@ resolver are outside this setting. The selected provider receives queries.
 If the provider becomes unavailable, uncached queries can fail. Choose a
 different provider or select **Off → Use router DNS** to restore your original
 upstream. Off leaves filtering, device policies and DNS Logs unchanged.
+
+### Family
+
+On a confirmed Ubuntu router run `sudo bash install-firewalla-ubuntu.sh --family` and sign back in.
+Both network defaults start off. In **Family → Device overrides**, find a device and choose On, Off or Inherit
+separately for the adult filter and SafeSearch. Inherit follows the network default. Turning off a default
+leaves explicit On overrides in effect. A new private MAC inherits the defaults.
+
+The first activation downloads the adult list or resolves SafeSearch targets. Wait for the saved state.
+Test with fresh DNS queries from the selected client. DNS Logs labels adult blocks separately.
+Ad Block allow rules do not exempt a site from family protection. See [limits and recovery](../CHG-NOTES/phase-6l-family.md).

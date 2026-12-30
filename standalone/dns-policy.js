@@ -8,6 +8,9 @@ const {validate} = require('./quarantine');
 const path = '/etc/firewalla/adblock/devices.json';
 const runtime = '/run/firewalla-dns-policy';
 const port = 1053;
+const family=require('./family');
+const {setDevice}=require('../sensor/familyCore');
+const familyChain='FW_DNS_FAMILY';
 const redirect = getDNSRedirectChain('local');
 const plain = 'FW_DNS_PLAIN', forward = 'FW_DNS_FORWARD';
 const defaults = {default:true,protect:true,encrypted:false,devices:{}};
@@ -18,13 +21,30 @@ function check(s) {
       !s.devices || Object.getPrototypeOf(s.devices)!==Object.prototype ||
       Object.values(s.devices).some(v=>v!==1 && v!==-1)) throw Error('Invalid DNS policy');
   validate(Object.keys(s.devices));
+  for (const type of family.types) {
+    const policy=s[type];
+    if (policy===undefined) continue;
+    if (typeof policy?.default!=='boolean' || !policy.devices || Object.getPrototypeOf(policy.devices)!==Object.prototype ||
+        Object.values(policy.devices).some(v=>v!==1 && v!==-1)) throw Error('Invalid family policy');
+    validate(Object.keys(policy.devices));
+  }
   return s;
 }
 
 function edit(old,[action,arg,value,...extra]) {
   const next = structuredClone(check(old));
   if (extra.length) throw Error('Unexpected arguments');
-  if (action==='device' && ['on','off','inherit'].includes(value)) {
+  if (family.types.includes(action)) {
+    const policy=next[action] ??= {default:false,devices:{}};
+    if (arg==='default' && ['on','off'].includes(value)) policy.default=value==='on';
+    else {
+      if (typeof arg!=='string' || !['inherit','on','off'].includes(value)) throw Error('Invalid family action');
+      const mac=arg.toUpperCase();
+      validate([mac]);
+      setDevice(policy.devices,mac,{on:true,off:null,inherit:false}[value]);
+      if (!policy.devices[mac]) delete policy.devices[mac];
+    }
+  } else if (action==='device' && ['on','off','inherit'].includes(value)) {
     const mac = arg.toUpperCase();
     validate([mac]);
     const state = deviceState({on:true,off:null,inherit:false}[value]);
@@ -45,35 +65,54 @@ function resolver({gateway,dnsmasq},managed=false) {
     'domain-needed','bogus-priv','strict-order','cache-size=1000','pid-file=',...(managed?['servers-file=/etc/firewalla/adblock/upstream']:upstream),''].join('\n');
 }
 
-function rules({lan,network,gateway,nativeCapable},settings,native=false) {
+function rules({lan,network,gateway,nativeCapable,familyCapable},settings,native=false) {
   const {devices,protect,encrypted} = check(settings);
   const filter = [], nat = [];
-  const overrides = Object.entries(devices).filter(([,state])=>(deviceAction(state)==='on')!==settings.default);
+  const overrides=new Set([...Object.keys(devices),...family.types.flatMap(t=>Object.keys(settings[t]?.devices||{}))]);
+  const selection=mac=>[mac,devices[mac] ?? (settings.default?1:-1),family.profile(settings,mac)];
+  const fallback=selection(null);
+  const rows=[...overrides].map(selection).filter(([,state,mask])=>state!==fallback[1] || mask!==fallback[2]);
+  rows.push(fallback);
   for (const proto of protocols) {
     const inbound = ()=>new Rule().chn(plain).pro(proto).mdl('conntrack',
       '--ctstate DNAT --ctproto '+proto+' --ctorigdstport 53');
     // Recheck the MAC even for cached DNAT connections after an override changes.
-    for (const [mac,state] of [...overrides,[null,settings.default ? 1 : -1]]) {
-      const filtered = deviceAction(state)==='on';
-      const match = r=>mac ? r.mdl('mac','--mac-source '+mac) : r;
-      const target = gateway+':'+(filtered ? (native ? 1054 : 53) : port);
-      const rule = match(new Rule('nat').chn(redirect).pro(proto).dport(53));
-      if (!protect) rule.dst(gateway);
-      nat.push('-A '+rule.dnat(target).essential());
-      filter.push('-A '+match(inbound())
-        .jmp(filtered ? 'DROP' : 'RETURN').essential());
-    }
     for (const dest of [protect && 53,encrypted && 853].filter(Boolean))
       filter.push('-A '+new Rule().chn(forward).pro(proto).dport(dest).jmp('DROP').essential());
+    for (const [mac,state,mask] of rows) {
+      const filtered = deviceAction(state)==='on';
+      const match = r=>mac ? r.mdl('mac','--mac-source '+mac) : r;
+      // Family clients retain their dedicated target even if the native proxy
+      // stops. Never silently send a protected client to unfiltered DNS.
+      const targetPort=mask?family.port(mask,filtered):filtered?(native?1054:53):port;
+      const target=gateway+':'+targetPort;
+      if (familyCapable) {
+        const matchMac=mac?' -m mac --mac-source '+mac:'';
+        const gate='-A '+familyChain+' -p '+proto+matchMac;
+        if (mask) filter.push(gate+' --dport '+targetPort+' -j RETURN');
+        filter.push(gate+' -j '+(mask?'DROP':'RETURN'));
+        filter.push('-A '+forward+' -p '+proto+matchMac+' -m multiport --dports 53,853 -j '+(mask?'DROP':'RETURN'));
+      }
+      const rule = match(new Rule('nat').chn(redirect).pro(proto).dport(53));
+      if (!protect && !mask) rule.dst(gateway);
+      nat.push('-A '+rule.dnat(target).essential());
+      if (!protect && !mask && mac && fallback[2])
+        nat.push('-A '+redirect+' -p '+proto+' --dport 53 -m mac --mac-source '+mac+' -j RETURN');
+      filter.push('-A '+match(inbound())
+        .jmp(filtered || mask ? 'DROP' : 'RETURN').essential());
+    }
   }
   filter.push('-A '+plain+' -j DROP');
   // Goto returns past FIREWALLA_IN only for authorized redirected queries.
   const scope = '-i '+lan+' -s '+network;
   return {
-    filter:{chains:[plain,forward],hooks:[
+    filter:{chains:familyCapable?[plain,forward,familyChain]:[plain,forward],hooks:[
       ...protocols.map(p=>'FIREWALLA_IN '+scope+' -d '+gateway+' -p '+p+' --dport '+port+' -g '+plain),
       ...(nativeCapable ? protocols.map(p=>'FIREWALLA_IN '+scope+' -d '+gateway+' -p '+p+
         ' --dport 1054 -m conntrack --ctstate DNAT --ctproto '+p+' --ctorigdstport 53 -j RETURN') : []),
+      ...(familyCapable ? protocols.flatMap(p=>[
+        'FIREWALLA_IN '+scope+' -d '+gateway+' -p '+p+' --dport 1055:1060 -m conntrack --ctstate DNAT --ctproto '+p+' --ctorigdstport 53 -j RETURN',
+        'FIREWALLA_IN '+scope+' -d '+gateway+' -p '+p+' -m multiport --dports 53,1054:1060 -j '+familyChain]) : []),
       'FIREWALLA_FWD '+scope+' -j '+forward],lines:filter},
     nat:{chains:[redirect],hooks:protocols.map(p=>
       'PREROUTING '+scope+' -p '+p+' --dport 53 -j '+redirect),lines:nat}
@@ -129,9 +168,9 @@ function selftest() {
   if (fs.readlinkSync('/proc/self/ns/net')===fs.readlinkSync('/proc/1/ns/net'))
     throw Error('Expected an isolated network namespace');
   const plan = require('../firerouter/core/ubuntu').render(require('../firerouter/network/ubuntu.example.json'));
-  const next = edit({...defaults,encrypted:true},['device','02:00:00:00:00:01','off']);
+  const next=edit({...defaults,encrypted:true},['family','02:00:00:00:00:01','on']);
   restore('*filter\n:FIREWALLA_IN - [0:0]\n:FIREWALLA_FWD - [0:0]\nCOMMIT\n',false);
-  plan.nativeCapable=true;
+  plan.nativeCapable=plan.familyCapable=true;
   install(plan,next,null);
   install(plan,next,next,restore,true);
   install(plan,defaults,next);
@@ -175,6 +214,10 @@ async function main(args) {
     return;
   }
   const old = fs.existsSync(path) ? check(read(path)) : defaults;
+  if (action==='family-refresh') {
+    if (fs.existsSync(marker)) await family.ensure(old,read(owner).gateway);
+    return;
+  }
   if (action==='devices') {
     console.log(JSON.stringify({...old,devices:Object.fromEntries(Object.entries(old.devices)
       .map(([mac,state])=>[mac,deviceAction(state)])),active:fs.existsSync(owner)},null,2));
@@ -189,6 +232,7 @@ async function main(args) {
   run('iptables',['-w','5','-C','FORWARD','-j','FIREWALLA_FWD']);
   if (action==='up') {
     if (fs.existsSync(owner)) throw Error('DNS rules already installed');
+    plan.familyCapable=true;
     for (const [table,{chains}] of Object.entries(rules(plan,old))) {
       const existing = run('iptables',['-w','5','-t',table,'-S']).split('\n');
       if (chains.some(c=>existing.includes('-N '+c))) throw Error('Reserved DNS chain already exists');
@@ -196,9 +240,9 @@ async function main(args) {
     const managed=fs.existsSync('/etc/firewalla/adblock/upstream');
     fs.writeFileSync(runtime+'/plain.conf',resolver(plan,managed),{mode:0o644});
     run('dnsmasq',['--test','--conf-file='+runtime+'/plain.conf']);
-    plan.nativeCapable=true;
+    plan.nativeCapable=plan.familyCapable=true;
     install(plan,old,null);
-    try { fs.writeFileSync(owner,JSON.stringify({lan,network,gateway,nativeCapable:true}),{mode:0o600,flag:'wx'}); }
+    try { fs.writeFileSync(owner,JSON.stringify({lan,network,gateway,nativeCapable:true,familyCapable:true}),{mode:0o600,flag:'wx'}); }
     catch (err) { install(plan,null,old); throw err; }
     return;
   }
@@ -206,6 +250,14 @@ async function main(args) {
   const active = read(owner);
   if (active.lan!==lan || active.network!==network || active.gateway!==gateway)
     throw Error('Restart DNS policy after changing the router configuration');
+  plan.familyCapable=active.familyCapable;
+  if (family.types.includes(action)) {
+    const proposed=edit(old,args);
+    if (family.types.some(t=>family.needed(proposed[t])) && args[2]!=='off') {
+      if (!active.familyCapable || !fs.existsSync(marker)) throw Error('Native DNS required');
+      await family.ensure(proposed,gateway);
+    }
+  }
   const next = await change(plan,old,args,s=>publish(path,tmp=>
     fs.promises.writeFile(tmp,JSON.stringify(s)+'\n',{mode:0o600})),
     (p,n,o)=>install(p,n,o,restore,fs.existsSync(marker)));

@@ -472,3 +472,13 @@ Interactive setup also stages DoH when the verified proxy is available. Encrypti
 - [ ] Verify the Linux proxy, LAN client traffic and reboot on the Ubuntu mini PC.
 
 See the [Phase 6K change note](../CHG-NOTES/phase-6k-doh.md).
+
+### Phase 6L — Family protection
+
+- [x] Package Firewalla search mappings, shared policy helpers and native DNS support with `--family`.
+- [x] Set independent adult filtering and SafeSearch defaults with per-MAC overrides.
+- [x] Refresh validated local data and distinguish family decisions from ad hits in DNS Logs.
+- [x] Test the dashboard, simulated upgrade, native DNS configurations and sample DNS answers.
+- [ ] On Ubuntu, compare protected and exempt clients, verify refresh and persistence after reboot.
+
+See the [Phase 6L change note](../CHG-NOTES/phase-6l-family.md).

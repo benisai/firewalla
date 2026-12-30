@@ -68,6 +68,7 @@ el('wanWeb').onclick = () => {
 };
 
 function refreshPage() {
+  if (page === 'family') refreshFamily();
   if (page === 'dns') refreshDns();
   if (page === 'adblock') refreshAds();
   if (page === 'network') { wanWeb(); refreshDoh(); }
@@ -120,6 +121,7 @@ function session(active) {
     clearAds();
     clearDoh();
     clearDns();
+    clearFamily();
     clearQuality();
     trafficSeq++;
     el('trafficChart').width = 1;
@@ -1097,6 +1099,11 @@ async function refreshDns(change) {
       adLabel(tr.cells[0],r.mac===r.ip?r.ip:r.ip+' · '+r.mac);
       adLabel(tr.cells[0],new Date(r.ts*1000).toLocaleString());
       tr.cells[2].dataset.action=r.action;
+      if (r.reason==='family') {
+        adLabel(tr.cells[2],'Adult filter');
+        tr.insertCell().textContent='Family policy';
+        continue;
+      }
       if (blocked) adLabel(tr.cells[2],'Ad Block');
       const b=document.createElement('button');
       b.textContent=blocked?'Allow':'Block';
@@ -1172,4 +1179,77 @@ async function refreshDoh(value) {
   } catch (e) {
     if (seq===dohSeq) {state.textContent='Unavailable';note.textContent=e.message;}
   } finally { if (seq===dohSeq) dohPending=false; }
+}
+
+let familyState,familyTimer,familySeq=0,familySaving=false;
+const familyFields={family:'adult',safeSearch:'safe'};
+function clearFamily() {
+  clearTimeout(familyTimer);
+  familySeq++; familySaving=false; familyState=null;
+  el('familyPanel').inert=false;
+  el('familyFind').value='';
+  for (const id of ['familyRows','familyStatus','adultAge','safeAge']) el(id).replaceChildren();
+  for (const key of Object.values(familyFields)) {
+    el(key+'Default').checked=false;
+    el(key+'Default').disabled=true;
+  }
+}
+function familyRows() {
+  const s=familyState;
+  if (!s) return;
+  const names=new Map([...data.devices,...(data.offlineDevices||[])].map(d=>[d.mac,d.name]));
+  for (const type of Object.keys(familyFields))
+    for (const mac of Object.keys(s[type].devices)) if (!names.has(mac)) names.set(mac,data.savedNames?.[mac]||mac);
+  el('familyRows').replaceChildren();
+  for (const [mac,name] of names) {
+    if (!(name+' '+mac).toLowerCase().includes(el('familyFind').value.trim().toLowerCase())) continue;
+    const tr=row('familyRows',[name]);
+    if (name!==mac) adLabel(tr.cells[0],mac);
+    for (const type of Object.keys(familyFields)) {
+      const select=document.createElement('select');
+      select.setAttribute('aria-label',(type==='family'?'Adult filter':'SafeSearch')+' for '+name);
+      select.add(new Option('Inherit · '+(s[type].default?'On':'Off'),'inherit'));
+      select.add(new Option('On','on'));
+      select.add(new Option('Off','off'));
+      select.value=s[type].devices[mac]||'inherit';
+      select.disabled=s.busy;
+      for (const o of select.options) o.disabled=!s.native && (o.value==='on'||(o.value==='inherit'&&s[type].default));
+      select.onchange=()=>refreshFamily({action:type,mac,value:select.value});
+      tr.insertCell().append(select);
+    }
+  }
+  if (!el('familyRows').children.length) row('familyRows',['No matching devices.']).cells[0].colSpan=3;
+}
+el('familyFind').oninput=familyRows;
+for (const [action,key] of Object.entries(familyFields))
+  el(key+'Default').onchange=e=>refreshFamily({action,mac:'default',value:e.target.checked?'on':'off'});
+async function refreshFamily(change) {
+  if (page!=='family'||familySaving) return;
+  const seq=++familySeq;
+  clearTimeout(familyTimer);
+  try {
+    if (change) {
+      familySaving=el('familyPanel').inert=true;
+      el('familyStatus').textContent='Preparing filters…';
+      await adRequest(change);
+      if (seq!==familySeq) return;
+    }
+    const s=await adRequest({action:'familyStatus'});
+    if (seq!==familySeq) return;
+    familyState=s;
+    el('familyStatus').textContent=s.busy?'Preparing filters…':s.lastError || (s.native?'Native DNS active':'Native DNS unavailable. Run the installer with --native-dns.');
+    for (const [type,key] of Object.entries(familyFields)) {
+      const input=el(key+'Default');
+      input.checked=s[type].default;
+      input.disabled=s.busy || (!s.native&&!input.checked);
+      el(key+'Age').textContent=s.updated[type]?'Last update '+new Date(s.updated[type]).toLocaleString():'Downloads on first use';
+    }
+    familyRows();
+    if (s.busy) familyTimer=setTimeout(()=>refreshFamily(),1500);
+  } catch (err) {
+    if (seq===familySeq) {
+      el('familyStatus').textContent=err.message;
+      if (change) familyTimer=setTimeout(()=>refreshFamily(),3000);
+    }
+  } finally { if (seq===familySeq) familySaving=el('familyPanel').inert=false; }
 }

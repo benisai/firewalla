@@ -5,7 +5,7 @@ self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
-adModules=(extension/dnscrypt/{config.js,defaultServers.json,dnscrypt.template.toml,LICENSE} standalone/{install-doh.sh,doh.js,doh.conf,firewalla-doh@.service,subscriptions.js,dns-history.js,native-build.sh,native-dns.js,firewalla-dns-native.service,adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/{adblockCore,dnsAuditCore}.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
+adModules=(extension/dnscrypt/{config.js,defaultServers.json,dnscrypt.template.toml,LICENSE} standalone/{family.js,firewalla-family.service,firewalla-family.timer,install-doh.sh,doh.js,doh.conf,firewalla-doh@.service,subscriptions.js,dns-history.js,native-build.sh,native-dns.js,firewalla-dns-native.service,adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/{adblockCore,dnsAuditCore,familyCore}.js sensor/safe-search.json util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
 flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{flows,history}.js)
 hostModules=(net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
@@ -110,6 +110,17 @@ case ${1:-} in
     install -m 755 "$work/installer" "$out"
     echo "$out"
     exit 0 ;;
+  --family)
+    [[ $# == 1 ]] || die 'Usage: --family'
+    if systemctl is-active --quiet firewalla-dns-native.service && systemctl is-enabled --quiet firewalla-dns-native.service; then
+      bash "$self" --adblock-ui
+      systemctl start firewalla-dns-native.service
+      [[ -f /run/firewalla-dns-policy/native ]] || die 'Native DNS unavailable'
+    else
+      bash "$self" --native-dns
+    fi
+    echo 'Family controls ready. Open Family in the dashboard. New protections default to off.'
+    exit 0 ;;
   --doh)
     [[ $# == 1 ]] || die 'Usage: --doh'
     bash "$self" --adblock-ui ;;
@@ -139,7 +150,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -171,6 +182,12 @@ fi
 if [[ ${1:-} == --native-dns || ${1:-} == --stock-dns ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed && ! -e /etc/firewalla/safeguard-checkpoint ]] ||
     die 'Finish managed router setup first'
+  if [[ $1 == --stock-dns && -f /etc/firewalla/adblock/devices.json && -f $app/standalone/family.js ]]; then
+    "$app/bin/node" --no-addons -e '
+      const f=require(process.argv[1]),s=require("/etc/firewalla/adblock/devices.json");
+      process.exitCode=f.types.some(type=>f.needed(s[type])) ? 1 : 0;
+    ' "$app/standalone/family.js" || die 'Turn off all Family protections before disabling native DNS'
+  fi
   native=firewalla-dns-native.service
   marker=/run/firewalla-dns-policy/native
   if [[ -e $units/$native || -L $units/$native ]]; then
@@ -230,7 +247,7 @@ activate_dns_policy() {
 install_adblock() {
   local dir=/etc/firewalla/adblock drop=firewalla-network.service.d/adblock.conf f
   local timer=firewalla-adblock.timer svc=firewalla-adblock.service
-  for f in "$drop" "$timer" "$svc"; do
+  for f in "$drop" "$timer" "$svc" firewalla-family.service firewalla-family.timer; do
     if [[ -e $units/$f || -L $units/$f ]]; then
       [[ ! -L $units/$f ]] && cmp -s "$units/$f" "$app/standalone/${f##*/}" || die "Unexpected unit $f"
     fi
@@ -249,11 +266,12 @@ install_adblock() {
   dnsmasq --test --conf-file="$dir/servers"
   dnsmasq --test --conf-file=/dev/null --servers-file="$dir/servers"
   install -m 0644 "$app/standalone/$dnsPolicy" "$app/standalone/$dnsPlain" "$units/"
+  install -m 0644 "$app/standalone/"firewalla-family.{service,timer} "$units/"
   install -m 0644 "$app/standalone/$timer" "$app/standalone/$svc" "$units/"
   install -D -m 0644 "$app/standalone/adblock.conf" "$units/$drop"
   systemctl daemon-reload
   systemctl enable "$dnsPolicy"
-  systemctl enable --now "$timer"
+  systemctl enable --now "$timer" firewalla-family.timer
 }
 if [[ ${1:-} == --adblock || ${1:-} == --dns-policy ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed && ! -e /etc/firewalla/safeguard-checkpoint ]] ||

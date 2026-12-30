@@ -40,6 +40,7 @@ Promise.promisifyAll(fs);
 
 const DNSMASQ = require('../extension/dnsmasq/dnsmasq.js');
 const dnsmasq = new DNSMASQ();
+const familyCore = require('./familyCore');
 const featureName = "safe_search";
 const policyKeyName = "safeSearch";
 
@@ -193,12 +194,7 @@ class SafeSearchPlugin extends Sensor {
           case "Host" : {
             const macAddress = host && host.o && host.o.mac;
             if (macAddress) {
-              if (policy && policy.state === true)
-                this.macAddressSettings[macAddress] = 1;
-              if (policy && policy.state === false)
-                this.macAddressSettings[macAddress] = 0;
-              if (policy && policy.state === null)
-                this.macAddressSettings[macAddress] = -1;
+              if (policy) familyCore.setDevice(this.macAddressSettings,macAddress,policy.state);
               await this.applyDeviceSafeSearch(macAddress);
             }
             break;
@@ -229,22 +225,7 @@ class SafeSearchPlugin extends Sensor {
   //   bing: "on" // "on", "off"
   // }
 
-  getMappingKey(type, value) {
-    switch(type) {
-    case "youtube":
-      switch(value) {
-        case "on":
-        case "strict":
-          return "youtube_strict";
-        case "moderate":
-          return "youtube_moderate";
-        default:
-          return null;
-      }
-    default:
-      return type;
-    }
-  }
+  getMappingKey(type,value) { return familyCore.getMappingKey(type,value); }
 
   getMappingResult(key) {
     if(key) {
@@ -299,9 +280,8 @@ class SafeSearchPlugin extends Sensor {
     return Promise.all(this.getAllDomains().map(async domain => this.updateDomainCache(domain)));
   }
 
-  generateCnameEntry(safeDomain, targetDomains) {
-    // One entry per domain to avoid lines exceeding dnsmasq's read buffer
-    return targetDomains.map(domain => `cname=${domain},${safeDomain}$${featureName}`);
+  generateCnameEntry(safeDomain,targetDomains) {
+    return familyCore.generateCnameEntry(safeDomain,targetDomains);
   }
 
   async patchHostRecordEntry(safeDomain) {

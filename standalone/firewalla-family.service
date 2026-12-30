@@ -1,0 +1,16 @@
+[Unit]
+Description=Refresh enabled family filters and SafeSearch targets
+After=firewalla-dns-native.service
+ConditionPathExists=/run/firewalla-dns-policy/native
+ConditionPathExists=/etc/firewalla/adblock/devices.json
+
+[Service]
+Type=oneshot
+ExecStart=/opt/firewalla/standalone/adblock.sh family-refresh
+TimeoutStartSec=150
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/firewalla/adblock /run/firewalla-dns.lock
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=512M

@@ -34,6 +34,7 @@ const util = require('util');
 const Promise = require('bluebird');
 const Constants = require('../net2/Constants.js');
 
+const familyCore = require('./familyCore');
 const featureName = "family_protect";
 const policyKeyName = "family";
 const configName = "familyConfig";
@@ -256,9 +257,7 @@ class FamilyProtectPlugin extends HealthCheckMixin(DnsServicePluginBase) {
         case "Host": {
           const macAddress = host && host.o && host.o.mac;
           if (macAddress) {
-            if (policy === true)  this.macAddressSettings[macAddress] = 1;
-            if (policy === false) this.macAddressSettings[macAddress] = 0;
-            if (policy === null)  this.macAddressSettings[macAddress] = -1;
+            familyCore.setDevice(this.macAddressSettings,macAddress,policy);
             await this.applyDevicePolicy(macAddress);
           }
           break;
