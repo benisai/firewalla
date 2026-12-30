@@ -176,8 +176,10 @@ if [[ ${1:-} == --native-dns || ${1:-} == --stock-dns ]]; then
   bash "$app/standalone/native-build.sh"
   install -m 0644 "$app/standalone/$native" "$units/$native"
   systemctl daemon-reload
-  # A previous incompatible DNS policy may have exhausted the unit's start limit.
-  systemctl reset-failed "$native"
+  # Inactive units can be unloaded after daemon-reload. Only reset a failure.
+  if systemctl is-failed --quiet "$native"; then
+    systemctl reset-failed "$native"
+  fi
   if systemctl start "$native" && [[ -f $marker ]] && systemctl enable "$native"; then
     echo 'Native DNS verified. Manage filtering in Ad Block.'
     exit 0

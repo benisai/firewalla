@@ -8,6 +8,9 @@ by default. Existing modes, device exemptions and allow rules carry over.
 
 ## Changes
 
+- Native installation now checks for a failed unit before clearing its start
+  limit. An inactive or unloaded unit proceeds directly to startup and verification.
+
 - Reused Firewalla's AdblockPlugin selection functions in `sensor/adblockCore.js`,
   atomic file publication, local domain validation, list lock, DNS health
   checks and native Redis rule loader. No Firewalla cloud or Encipher dependency.
