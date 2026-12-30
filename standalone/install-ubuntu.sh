@@ -33,7 +33,7 @@ sources() {
   local pin
   for f in "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
-    standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js standalone/firewalla-schedule.timer standalone/firewalla-schedule.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
+    standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js standalone/firewalla-schedule.timer standalone/firewalla-schedule.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -144,6 +144,7 @@ case ${1:-} in
     bash "$self" --device-controls
     exec bash "$self" --lan-web ;;
   --lan-web) [[ $# == 1 ]] || die "Usage: --lan-web" ;;
+  --qos) [[ $# == 1 ]] || die "Usage: --qos"; check_qos=1; set -- --device-controls ;;
   --apps|--rules|--groups|--schedules) [[ $# == 1 ]] || die "Usage: $1"; set -- --device-controls ;;
   --device-controls) [[ $# == 1 ]] || die "Usage: --device-controls" ;;
   --harden|--confirm-hardening)
@@ -152,7 +153,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -481,7 +482,7 @@ if [[ ${1:-} == --device-controls ]]; then
       fi
     done
   fi
-  changes=(alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
+  changes=(net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
            api/public/dashboard/local.html api/public/dashboard/css/local.css)
   # The API also imports flow history. Older routers lack the shared 6D modules.
   flow_changed=0
@@ -500,16 +501,16 @@ if [[ ${1:-} == --device-controls ]]; then
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
     if [[ ! -e $app/$f ]]; then
       case "$f" in
-        alarm/CategoryDomain.js|standalone/apps.js|standalone/app-domains.json|net2/DomainLookup.js|standalone/custom-rules.js|net2/TagCore.js|standalone/groups.js|alarm/ScheduleCore.js|standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
+        net2/QoSCore.js|standalone/qos.js|alarm/CategoryDomain.js|standalone/apps.js|standalone/app-domains.json|net2/DomainLookup.js|standalone/custom-rules.js|net2/TagCore.js|standalone/groups.js|alarm/ScheduleCore.js|standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
       esac
     fi
     [[ -f $app/$f && ! -L $app/$f ]] || die "Missing managed $f"
     install -D -m 0644 "$app/$f" "$work/old/$f"
   done
-  if [[ ! -x /usr/sbin/nft ]]; then
+  if [[ ! -x /usr/sbin/nft || ! -x /usr/sbin/tc ]]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
-    apt-get install -y --no-install-recommends nftables
+    apt-get install -y --no-install-recommends nftables iproute2
   fi
   # Exercise the kernel MAC match in a disposable namespace, never the live chain.
   unshare --net bash -ec '
@@ -521,6 +522,18 @@ if [[ ${1:-} == --device-controls ]]; then
       iptables -C FIREWALLA_POLICY -d 192.0.2.0/24 -p "$proto" -m "$proto" --dport 8000:8100 -m mac --mac-source 02:00:00:00:00:02 -j DROP
     done
   ' check "$app/bin/node" "$work/app/standalone/policies.js"
+  if ! unshare --net bash -ec '
+    ip link add testlan type dummy
+    ip link add testwan type dummy
+    ip link set testlan up
+    ip link set testwan up
+    "$1" --no-addons "$2" selftest
+  ' check "$app/bin/node" "$work/app/standalone/qos.js"; then
+    if [[ ${check_qos:-0} == 1 ]]; then die 'Smart Queue self-test failed. Check HTB, fq_codel, cls_fw and cls_flower support. No live queues changed.'; fi
+    echo 'Smart Queue kernel check failed. Check HTB, fq_codel, cls_fw and cls_flower support before enabling.' >&2
+  else
+    echo 'Smart Queue kernel check passed on isolated interfaces.'
+  fi
   if ! getent group firewalla-device >/dev/null; then groupadd --system firewalla-device; fi
   [[ -z $(getent group firewalla-device | cut -d: -f4) ]] || die 'Expected a dedicated empty firewalla-device group'
   rollback_devices() {
@@ -597,7 +610,7 @@ if [[ ${1:-} == --device-controls ]]; then
   setpriv --reuid=nobody --regid=firewalla-device --clear-groups "$app/bin/node" --no-addons "$app/standalone/policies.js" probe
   if systemctl restart firewalla@api && curl -q -fs --noproxy '*' --retry 5 --retry-connrefused --max-time 5 http://127.0.0.1:8838/dashboard/ >/dev/null; then
     trap cleanup EXIT
-    echo 'Device controls ready. Sign back in and open Rules, Groups or Devices. Routing unchanged.'
+    echo 'Device controls ready. Sign back in and open Smart Queue to configure QoS. Routing unchanged.'
     exit 0
   fi
   die 'Dashboard failed its startup check.'

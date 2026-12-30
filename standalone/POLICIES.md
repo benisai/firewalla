@@ -137,3 +137,9 @@ dashboard catalog. These require `action=block`, `protocol=any` and an empty por
 The shared rule compiler uses Firewalla's app_block action and expands group membership
 before installing MAC-scoped IPv4 drops. Existing device and group exception ordering
 still applies. See [coverage and limitations](DASHBOARD.md#application-and-category-blocking).
+
+## Smart Queue
+
+The authenticated device helper serializes [Smart Queue](DASHBOARD.md#smart-queue) updates
+with group and firewall changes. QoS only assigns bandwidth. It does not grant access or lift
+a block. Device overrides take precedence over group membership for queue selection.

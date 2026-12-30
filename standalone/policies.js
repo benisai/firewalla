@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 const {isIPv4} = require('node:net');
 const {Address4} = require('ip-address');
+const qosCore=require('./qos');
 const customCore = require('./custom-rules');
 const groupsCore = require('./groups');
 const PolicyCore = require('../alarm/PolicyCore');
@@ -133,17 +134,19 @@ function automatic(request, {config='/etc/firewalla/',runtime='/run/firewalla-ne
   return next;
 }
 
-function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', install=apply, lookup=customCore.lookup, now=Date.now(), isolate=quarantine.enforce} = {}) {
+function update(action, request, {config='/etc/firewalla/', runtime='/run/firewalla-network/', shape=qosCore.manager(runtime).apply, install=apply, lookup=customCore.lookup, now=Date.now(), isolate=quarantine.enforce} = {}) {
   const manual = config + 'policies.json', blocks = config + 'device-blocks.json';
   const isolated = config + 'device-quarantine.json';
   const changingIsolation = action === 'device' && typeof request?.quarantined === 'boolean';
+  const qosFile=config+'qos.json';
+  const shaping=action==='device' && Object.hasOwn(request||{},'qos');
   const ruleFile=config+'custom-rules.json';
   const editing=action==='device' && Object.hasOwn(request||{},'rule');
   const groupFile=config+'device-groups.json';
   const grouping=action==='device' && Object.hasOwn(request||{},'group');
   const scheduleFile=config+'device-schedules.json';
   const scheduling=action==='device' && Object.hasOwn(request||{},'schedule');
-  const file = editing ? ruleFile : grouping ? groupFile : scheduling ? scheduleFile : changingIsolation ? isolated : blocks;
+  const file = shaping ? qosFile : editing ? ruleFile : grouping ? groupFile : scheduling ? scheduleFile : changingIsolation ? isolated : blocks;
   const status = runtime + 'policies.json';
   const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
   const auto = fs.existsSync(config+'new-devices.json') ? read(config+'new-devices.json') : quarantine.defaults;
@@ -154,6 +157,8 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const priorIsolation = fs.existsSync(isolated) ? read(isolated) : [];
   quarantine.validate(priorIsolation);
   let quarantined = priorIsolation;
+  const oldQos=fs.existsSync(qosFile)?qosCore.check(read(qosFile)):qosCore.empty;
+  let qos=oldQos;
   const priorGroups=fs.existsSync(groupFile)?read(groupFile):groupsCore.empty;
   let groups=priorGroups;
   const original=fs.existsSync(scheduleFile)?read(scheduleFile):{};
@@ -164,18 +169,22 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const cache=current?.addresses||disk.addresses;
   const oldLines=customCore.expand(custom,priorGroups,cache,validMac);
   const previous=combined(base,saved,current?.scheduled,oldLines);
-  const prior=editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
+  const prior=shaping?oldQos:editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
   let blocked = saved;
   if (current) {
     if (current.digest !== digest && !(current.digest === undefined && current.rules === 0 &&
         !fs.existsSync(manual) && !saved.length)) throw Error('Reload manual policies first');
     if (JSON.stringify(current.blocked || []) !== JSON.stringify(saved)) throw Error('Block state mismatch');
     if (JSON.stringify(current.quarantined || []) !== JSON.stringify(priorIsolation)) throw Error('Quarantine state mismatch');
+    if (JSON.stringify(current.qos||qosCore.empty)!==JSON.stringify(oldQos)) throw Error('Queue state mismatch');
     if (JSON.stringify(current.custom||customCore.empty)!==JSON.stringify(custom)) throw Error('Custom rule state mismatch');
     if (JSON.stringify(current.groups||groupsCore.empty)!==JSON.stringify(priorGroups)) throw Error('Group state mismatch');
     if (JSON.stringify(current.schedules||{})!==JSON.stringify(original)) throw Error('Schedule state mismatch');
   }
-  if (editing) {
+  if (shaping) {
+    if (Object.keys(request).length!==1) throw Error('Invalid queue request');
+    qos=qosCore.change(oldQos,request.qos,groups);
+  } else if (editing) {
     if (Object.keys(request).length!==1) throw Error('Invalid rule request');
     custom=customCore.change(custom,request.rule,groups,null,validMac);
   } else if (grouping) {
@@ -210,19 +219,42 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   if (same && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
       JSON.stringify(cache)===JSON.stringify(addresses)) return current;
   const plan=combined(base,blocked,scheduled,lines);
-  const next = {count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
+  const rebuild=shaping || action==='init' || action==='reload' || (grouping && qos.enabled &&
+    JSON.stringify(qosCore.classes(qos,groups))!==JSON.stringify(qosCore.classes(oldQos,priorGroups)));
+  const next = {qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
   const changed = action === 'device';
-  fs.writeFileSync(status + '.new', JSON.stringify(next), {mode:0o644});
-  if (changed) fs.writeFileSync(file + '.new', JSON.stringify(editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation ? quarantined : blocked), {mode:0o600});
+  const content=shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
+  if (changed) fs.writeFileSync(file+'.new',JSON.stringify(content),{mode:0o600});
   // Restore quarantine before replacing FireRouter's initial forwarding guard.
   if ((!changed && action!=='tick') || changingIsolation) isolate(quarantined,action,auto);
-  if (!changingIsolation && !same) install(plan);
+  const replaceFirewall=!changingIsolation && !same;
+  if (replaceFirewall) install(plan);
   try {
+    if (rebuild) {
+      try {
+        shape(qos,groups,action);
+        next.qosActive=qos.enabled;
+      } catch (err) {
+        if (changed) throw err;
+        // An optional queue must never prevent protected routing from starting.
+        console.error('Smart Queue inactive:',err.message);
+        next.qosActive=false;
+      }
+    }
+    fs.writeFileSync(status+'.new',JSON.stringify(next),{mode:0o644});
     if (changed) fs.renameSync(file + '.new', file);
     fs.renameSync(status + '.new', status);
   } catch (err) {
     if (action==='tick' && !same) install(previous);
     if (changed) {
+      if (rebuild) {
+        try { shape(oldQos,priorGroups,action); }
+        catch (rollback) {
+          console.error('Smart Queue rollback failed:',rollback.message);
+          fs.writeFileSync(status+'.new',JSON.stringify({...current,qosActive:false}),{mode:0o644});
+          fs.renameSync(status+'.new',status);
+        }
+      }
       if (changingIsolation) isolate(priorIsolation,action,auto);
       if (!changingIsolation) install(previous);
       fs.writeFileSync(file + '.new', JSON.stringify(prior), {mode:0o600});
@@ -293,7 +325,11 @@ function main(action, arg) {
       '--no-addons',__filename,action,'locked'],{stdio:'inherit'});
     return;
   }
-  if (action === 'cleanup') return quarantine.enforce([],action);
+  if (action === 'cleanup') {
+    try { qosCore.manager().remove(); }
+    finally { quarantine.enforce([],action); }
+    return;
+  }
   if (action==='tick') execFileSync('/usr/bin/systemctl',['is-active','--quiet','firewalla-network.service']);
   if (action !== 'device') return update(action);
   // One bounded message per systemd socket instance. No paths or rule text.

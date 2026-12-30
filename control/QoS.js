@@ -26,16 +26,8 @@ const { versionCompare } = require('../util/util.js');
 
 const POLICY_QOS_HANDLER_MAP_KEY = "policy_qos_handler_map";
 const SKIP_QOS_SWITCH =  0x40000000;
-const QOS_UPLOAD_MASK = 0x3f800000;
-const QOS_DOWNLOAD_MASK = 0x7f0000;
-const PRIO_HIGH = 2;
-const PRIO_REG = 4;
-const PRIO_LOW = 6;
-const DEFAULT_PRIO = PRIO_REG;
-const DEFAULT_RATE_LIMIT = "200kbit";
-const DEFAULT_CEIL_LIMIT = "10240mbit";
-const DEFAULT_BURST_LIMIT = "15360kbit";
-const DEFAULT_QUANTUM = 60000;
+const {limits,classArgs,QOS_UPLOAD_MASK,QOS_DOWNLOAD_MASK,PRIO_HIGH,PRIO_REG,PRIO_LOW,
+  DEFAULT_PRIO,DEFAULT_RATE_LIMIT,DEFAULT_CEIL_LIMIT,DEFAULT_QUANTUM}=require('../net2/QoSCore');
 const DEFAULT_DELAY = "0";
 const DEFAULT_LOSS_RATE = "0";
 const pl = require('../platform/PlatformLoader.js');
@@ -148,31 +140,8 @@ async function createQoSClass(classId, parent, direction, rateLimit, priority, q
 
   qdisc = qdisc || "fq_codel";
 
-  const rateNum = Number(rateLimit);
-  let ceilLimit;
-  let burstLimit;
-  let quantum;
-
-  rateLimit = DEFAULT_RATE_LIMIT; //always use a very low default rate limit, the actual limit will be enforced by the ceil limit.
-  if (Number.isNaN(rateNum) || rateNum <= 0 || rateNum > 10240) {
-    ceilLimit = DEFAULT_CEIL_LIMIT;
-    burstLimit = DEFAULT_BURST_LIMIT;
-    quantum = DEFAULT_QUANTUM;
-  } else {
-    ceilLimit = `${rateNum}mbit`;
-    let burst = rateNum * 1.5; // in KB
-    if (burst < 15) {
-      burst = 15;
-    }
-    burstLimit = `${burst}kbit`;
-      
-    quantum = rateNum * 150; // in bytes
-    if (quantum < 3000) {
-      quantum = 3000;
-    } else if (quantum > 60000) {
-      quantum = 60000;
-    }
-  }
+  const {ceilLimit,burstLimit,quantum,rateLimit:rate}=limits(rateLimit);
+  rateLimit=rate;
 
   const latencyNum = Number(increaseLatency);
   if (Number.isNaN(latencyNum) || latencyNum < 0 || latencyNum > 1000) {
@@ -198,7 +167,7 @@ async function createQoSClass(classId, parent, direction, rateLimit, priority, q
   classId = Number(classId).toString(16);
   switch (qdisc) {
     case "fq_codel": {
-      await execFile("sudo", ["tc", "class", "replace", "dev", device, "parent", `${parent}:1`, "classid", `${parent}:0x${classId}`, "htb", "prio", String(priority), "rate", String(rateLimit), "ceil", String(ceilLimit), "burst", String(burstLimit), "cburst", String(burstLimit), "quantum", String(quantum)]).then(() => {
+      await execFile("sudo", ["tc", ...classArgs(device, `${parent}:1`, `${parent}:0x${classId}`, priority, rateLimit, ceilLimit, burstLimit, quantum)]).then(() => {
         return execFile("sudo", ["tc", "qdisc", "replace", "dev", device, "parent", `${parent}:0x${classId}`, qdisc]);
       }).catch((err) => {
         log.error(`Failed to create QoS class ${classId}, direction ${direction}`, err.message);
@@ -206,7 +175,7 @@ async function createQoSClass(classId, parent, direction, rateLimit, priority, q
       break;
     }
     case "netem": {
-      await execFile("sudo", ["tc", "class", "replace", "dev", device, "parent", `${parent}:1`, "classid", `${parent}:0x${classId}`, "htb", "prio", String(priority), "rate", String(rateLimit), "ceil", String(ceilLimit), "burst", String(burstLimit), "cburst", String(burstLimit), "quantum", String(quantum)]).then(() => {
+      await execFile("sudo", ["tc", ...classArgs(device, `${parent}:1`, `${parent}:0x${classId}`, priority, rateLimit, ceilLimit, burstLimit, quantum)]).then(() => {
         return execFile("sudo", ["tc", "qdisc", "replace", "dev", device, "parent", `${parent}:0x${classId}`, qdisc, "delay", `${increaseLatency}ms`, "loss", `${dropPacketRate}%`]);
       }).catch((err) => {
         log.error(`Failed to create QoS class ${classId}, direction ${direction}`, err.message);
@@ -223,7 +192,7 @@ async function createQoSClass(classId, parent, direction, rateLimit, priority, q
           isolation = "triple-isolate";
       }
       // use htb rate limit, do not use cake's built in rate limit, which might not co-work well with htb rate limit
-      await execFile("sudo", ["tc", "class", "replace", "dev", device, "parent", `${parent}:1`, "classid", `${parent}:0x${classId}`, "htb", "prio", String(priority), "rate", String(rateLimit), "ceil", String(ceilLimit), "burst", String(burstLimit), "cburst", String(burstLimit), "quantum", String(quantum)]).then(() => {
+      await execFile("sudo", ["tc", ...classArgs(device, `${parent}:1`, `${parent}:0x${classId}`, priority, rateLimit, ceilLimit, burstLimit, quantum)]).then(() => {
         return execFile("sudo", ["tc", "qdisc", "replace", "dev", device, "parent", `${parent}:0x${classId}`, qdisc, "unlimited", isolation, "no-split-gso", "conservative"]);
       }).catch((err) => {
         log.error(`Failed to create QoS class ${classId}, direction ${direction}`, err.message);

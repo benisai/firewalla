@@ -227,3 +227,12 @@ header .brand{gap:10px}
 #liveRules{margin-bottom:18px}
 #ruleRows small{display:block;color:#546c79;max-width:320px;overflow-wrap:anywhere;white-space:normal}
 #ruleRows button{margin:2px}
+#queuePanel .queueSwitch{display:flex;align-items:center;gap:10px;font-weight:600}
+#queueEnabled{width:18px;height:18px;accent-color:#086455}
+.queueRates,#queueRows fieldset{display:grid;align-items:end;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.queueRates{margin:16px 0 24px;max-width:520px}
+#queueRows fieldset{border:1px solid #dbe4e9;border-radius:10px;padding:14px;margin:0 0 14px;min-width:0;grid-template-columns:minmax(150px,2fr) repeat(3,minmax(105px,1fr)) auto}
+#queueRows label,.queueRates label{min-width:0;font-size:13px;font-weight:600}
+#queuePanel select,#queuePanel input[type=number]{display:block;width:100%;min-width:0;font:inherit;font-weight:400;color:inherit;border:1px solid #cbd9df;background:white;border-radius:7px;box-sizing:border-box;padding:9px;margin-top:6px}
+#queuePanel .bar{margin:14px 0}
+@media(max-width:1050px){#queueRows fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}#queueRows label:first-child{grid-column:1/-1}}

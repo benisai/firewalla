@@ -22,6 +22,7 @@ async function fixture(t) {
   let config = {enabled:false,target:'1.1.1.1',minutes:5};
   const results = [];
   const groupsCore=require(process.cwd()+'/standalone/groups');
+  let qos=require(process.cwd()+'/standalone/qos').empty;
   let groups=groupsCore.empty;
   const customCore=require(process.cwd()+'/standalone/custom-rules');
   let custom=customCore.empty;
@@ -57,7 +58,11 @@ async function fixture(t) {
       if (action==='list') return {entries:lists[list],matched:lists[list].length};
       return {ok:true};
     },
-    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom}),
+    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,qos,qosActive:qos.enabled}),
+    qos:value=>{
+      qos={...value,revision:qos.revision+1};
+      return deviceControl.state();
+    },
     rule:edit=>{
       custom=customCore.change(custom,edit,groups,null,()=>true);
       return deviceControl.state();
@@ -202,6 +207,21 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#menuToggle');
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
+  await visit('Smart Queue');
+  await page.check('#queueEnabled');
+  await page.fill('#queueDown','90');
+  await page.fill('#queueUp','15');
+  await page.click('#addLimit');
+  await page.selectOption('#queueRows [name=scope]',mac);
+  await page.fill('#queueRows [name=upload]','3.5');
+  await page.selectOption('#queueRows [name=priority]','low');
+  await page.click('#queueForm button.primary');
+  await page.waitForSelector('#queueStatus:text-is("Active")');
+  await page.waitForFunction(()=>!document.querySelector('#queueForm').inert);
+  assert.equal(await page.inputValue('#queueRows [name=upload]'),'3.5');
+  await page.uncheck('#queueEnabled');
+  await page.click('#queueForm button.primary');
+  await page.waitForSelector('#queueStatus:text-is("Off")');
   await visit('Groups');
   await page.click('#newGroup');
   await page.fill('#groupName','Kids');
@@ -688,4 +708,18 @@ test('application and category blocks require known devices, groups and catalog 
   assert.equal((await request(url,edit)).status,200);
   assert.equal((await request('/v1/policy/groups',{revision:0,uid:null,value:{name:'Kids',members:[mac],blocked:false,schedule:null}})).status,200);
   assert.equal((await request(url,{...edit,revision:1,value:{...value,scope:'tag:1',type:'category',target:'games'}})).status,200);
+});
+
+test('Smart Queue requires login, current revision and a known scope',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/policy/qos';
+  const rule={scope:mac,priority:'low',upload:2.5,download:null};
+  const value={revision:0,enabled:true,upload:20,download:90,rules:[rule]};
+  assert.equal((await request(path,value)).status,401);
+  await login();
+  assert.equal((await request(path,value,{origin:'https://other.test'})).status,403);
+  assert.equal((await request(path,{...value,rules:[{...rule,scope:'tag:999'}]})).status,400);
+  assert.equal((await request(path,{...value,download:'0'})).status,400);
+  assert.equal((await (await request(path,value)).json()).qosActive,true);
+  assert.equal((await request(path,value)).status,409);
 });

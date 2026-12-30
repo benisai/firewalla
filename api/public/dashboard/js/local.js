@@ -76,6 +76,7 @@ function refreshPage() {
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
   if (page === 'groups') renderGroups();
+  if (page === 'qos') renderQueue();
   if (page === 'rules') renderRules();
   if (page === 'quality') refreshQuality();
   if (page === 'speed') {
@@ -124,6 +125,9 @@ function session(active) {
     clearDoh();
     clearDns();
     clearFamily();
+    queueDirty=false;
+    el('queueForm').reset();
+    for (const id of ['queueRows','queueStatus','queueResult']) el(id).replaceChildren();
     ruleDialog.close();
     ruleEdit=null;
     el('ruleForm').reset();
@@ -700,6 +704,90 @@ function ruleScopes() {
     choices.set(mac,(data.savedNames?.[mac]||'Offline')+' · '+mac);
   return choices;
 }
+let queueDirty=false,queueRevision=0,queueSaving=false;
+function queueRequired() {
+  el('queueDown').required=el('queueUp').required=el('queueEnabled').checked;
+  el('addLimit').disabled=el('queueRows').children.length>=64;
+}
+function queueChanged() {
+  queueDirty=true;
+  el('queueResult').textContent='Unsaved changes';
+  queueRequired();
+}
+function addLimit(rule={}) {
+  const row=el('queueTemplate').content.firstElementChild.cloneNode(true);
+  const select=row.querySelector('select');
+  const choices=ruleScopes();
+  if (rule.scope&&!choices.has(rule.scope))
+    choices.set(rule.scope,rule.scope.startsWith('tag:')?'Deleted group · '+rule.scope:'Offline · '+rule.scope);
+  select.add(new Option('Choose a target',''));
+  for (const [key,label] of choices) select.add(new Option(label,key));
+  for (const field of row.querySelectorAll('input,select'))
+    field.value=rule[field.name]??(field.name==='priority'?'normal':'');
+  row.querySelector('button').onclick=()=>{ row.remove(); queueChanged(); };
+  el('queueRows').append(row);
+}
+function renderQueue() {
+  const s=data.policies?.qos;
+  el('queueForm').inert=!data.blocks||queueSaving;
+  el('queueStatus').textContent=!data.blocks?'Controls unavailable':data.policies?.qosActive?'Active':
+    s?.enabled?'Inactive · check the service journal':'Off';
+  if (queueDirty||queueSaving) return;
+  queueRevision=s?.revision||0;
+  el('queueEnabled').checked=!!s?.enabled;
+  el('queueDown').value=s?.download??'';
+  el('queueUp').value=s?.upload??'';
+  el('queueRows').replaceChildren();
+  for (const rule of s?.rules||[]) addLimit(rule);
+  queueRequired();
+}
+el('queueForm').oninput=queueChanged;
+el('addLimit').onclick=()=>{ addLimit(); queueChanged(); };
+el('queueReset').onclick=()=>{
+  queueDirty=false;
+  el('queueResult').textContent='';
+  renderQueue();
+};
+el('queueForm').onsubmit=async event=>{
+  event.preventDefault();
+  if (queueSaving||!data?.blocks) return;
+  const rate=field=>field.value===''?null:field.valueAsNumber;
+  const rules=Array.from(el('queueRows').children,row=>({
+    scope:row.elements.scope.value,priority:row.elements.priority.value,
+    download:rate(row.elements.download),upload:rate(row.elements.upload)
+  }));
+  const output=el('queueResult');
+  if (new Set(rules.map(r=>r.scope)).size!==rules.length) {
+    output.textContent='Use just one limit per device or group.';
+    return;
+  }
+  const body={revision:queueRevision,enabled:el('queueEnabled').checked,
+    upload:rate(el('queueUp')),download:rate(el('queueDown')),rules};
+  queueSaving=el('queueForm').inert=true;
+  output.textContent='Applying queue settings…';
+  try {
+    const response=await api('/v1/policy/qos',body);
+    if (response.status===401) return session(false);
+    if (response.status===409) {
+      output.textContent='Settings changed elsewhere. Discard edits to load the current settings.';
+      return;
+    }
+    if (!response.ok) {
+      output.textContent=response.status===400?'Check the rates and targets.':'Could not apply queues. Check for existing traffic control and review the device service journal.';
+      return;
+    }
+    const saved=await response.json();
+    if (!data) return;
+    Object.assign(data.policies,saved);
+    queueDirty=false;
+    output.textContent=saved.qosActive?'Smart Queue applied.':'Settings saved. Shaping is off.';
+    await refresh();
+  } catch { output.textContent='Unable to confirm queue settings. Refresh to verify.'; }
+  finally {
+    queueSaving=false;
+    if (data) renderQueue();
+  }
+};
 function renderRules() {
   const table=el('ruleRows');
   table.replaceChildren();

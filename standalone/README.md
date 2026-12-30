@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6Q
+## Project checklist through Phase 6R
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -14,6 +14,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6O. [Device groups, shared internet pauses and weekly windows](../CHG-NOTES/phase-6o-groups.md).
 - [x] 6P. [Custom outbound rules for devices and groups](../CHG-NOTES/phase-6p-rules.md).
 - [x] 6Q. [Local application and category blocks](../CHG-NOTES/phase-6q-apps.md).
+- [x] 6R. [Smart Queue and device and group bandwidth limits](../CHG-NOTES/phase-6r-qos.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -551,3 +552,13 @@ See [Phase 6P](../CHG-NOTES/phase-6p-rules.md).
 - [ ] Compare protected and exempt Ubuntu clients, check for shared-IP side effects and verify reboot recovery.
 
 See [Phase 6Q](../CHG-NOTES/phase-6q-apps.md).
+
+### Phase 6R — Smart Queue, QoS and bandwidth limits
+
+- [x] Reuse Firewalla HTB class creation, priority levels, upload mask, burst and quantum calculations.
+- [x] Add an opt-in Smart Queue page for upload and download rates, group caps and device overrides.
+- [x] Persist settings, update group membership, protect existing queues and handle apply failures.
+- [x] Test plans, authorization, browser editing, rollback, startup failure and simulated 6Q upgrade.
+- [ ] Run the isolated Linux check and verify throughput, priority under load, group sharing and reboot on Ubuntu.
+
+See [Phase 6R](../CHG-NOTES/phase-6r-qos.md).

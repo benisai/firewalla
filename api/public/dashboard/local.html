@@ -19,6 +19,7 @@
     <a href="#/dashboard" aria-label="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Dashboard</a>
     <a href="#/devices" aria-label="Devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16H3V4h14v4M8 16v4m-4 0h8 M15 10h6v11h-6z"/></svg>Devices<span id="pendingCount" hidden></span></a>
     <a href="#/groups" aria-label="Groups"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8m2 2q4 1 4 7"/></svg>Groups</a>
+    <a href="#/qos" aria-label="Smart Queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h12m4 0h2"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Smart Queue</a>
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
     <a href="#/flows" aria-label="Flows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m4 4-4 4 M21 17H4l4 4m-4-4 4-4"/></svg>Flows</a>
     <a href="#/adblock" aria-label="Ad Block"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M6 18 18 6"/></svg>Ad Block</a>
@@ -140,6 +141,32 @@
         <tbody id="devices"></tbody>
       </table></div>
     </section>
+    <section class="panel" data-pages="qos" id="queuePanel">
+      <div class="bar"><h2>Internet bandwidth</h2><strong id="queueStatus"></strong></div>
+      <p>Smart Queue shares bandwidth between active flows using FQ-CoDel. Set each line rate slightly below your sustained internet speed to reduce latency under load.</p>
+      <form id="queueForm">
+        <label class="queueSwitch"><input type="checkbox" id="queueEnabled"> Enable Smart Queue</label>
+        <div class="queueRates">
+          <label>Download (Mbps)<input id="queueDown" type="number" min="0.1" max="10000" step="0.1" placeholder="Line rate"></label>
+          <label>Upload (Mbps)<input id="queueUp" type="number" min="0.1" max="10000" step="0.1" placeholder="Line rate"></label>
+        </div>
+        <div class="bar"><h2>Device and group limits</h2><button type="button" id="addLimit">Add limit</button></div>
+        <p>Leave a rate blank to use the line rate. Priority controls who gets spare bandwidth under congestion.</p>
+        <p>Each group shares one cap. A device rule replaces its group limits. For overlapping groups the first listed group wins.</p>
+        <div id="queueRows"></div>
+        <div class="bar"><button type="submit" class="primary">Save Smart Queue</button><button id="queueReset" type="button">Discard changes</button></div>
+      </form>
+      <p id="queueResult" role="status"></p>
+    </section>
+    <template id="queueTemplate">
+      <fieldset>
+        <label>Device or group<select name="scope" required></select></label>
+        <label>Download (Mbps)<input name="download" type="number" min="0.1" max="10000" step="0.1" placeholder="Line rate"></label>
+        <label>Upload (Mbps)<input name="upload" type="number" min="0.1" max="10000" step="0.1" placeholder="Line rate"></label>
+        <label>Priority<select name="priority"><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></select></label>
+        <button type="button">Remove</button>
+      </fieldset>
+    </template>
     <section class="panel" data-pages="groups">
       <div class="bar"><h2>Device groups</h2><button id="newGroup" class="primary">New group</button></div>
       <p>Share internet pauses, access hours and bedtime. Resuming a group leaves other restrictions in place.</p>

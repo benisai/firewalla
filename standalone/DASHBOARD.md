@@ -89,6 +89,7 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 | POST /v1/host/:mac/approve | Approve a pending MAC with approve set to true |
 | POST /v1/host/:mac/revoke | Move a saved approval to pending quarantine with revoke set to true |
 | POST /v1/host/:mac/quarantine | Set quarantined to true or false. Release also works for saved offline devices. |
+| POST /v1/policy/qos | Save line rates, priority and device or group caps with a revision check |
 | POST /v1/policy/rules | Edit or delete one validated live outbound rule by revision and UID |
 | POST /v1/policy/groups | Create or update a group by revision and UID. A null value deletes the group. |
 | POST /v1/host/:mac/schedule | Replace weekly hours with a schedule object or clear with null |
@@ -325,3 +326,25 @@ addresses are currently blocked by that rule.
 These are IP-based controls. Apps may still work over alternate endpoints, tunnels or
 different DNS answers. Shared CDN addresses can interrupt unrelated sites. Test with one
 client first. A category does not classify every service on the internet.
+
+### Smart Queue
+
+On the confirmed Ubuntu router, run `sudo bash install-firewalla-ubuntu.sh --qos`. Sign back in
+and choose **Smart Queue**. Shaping starts off. Save changes to apply them.
+
+1. Measure sustained internet speeds when the network is quiet. Set download and upload line
+   rates slightly below those speeds. Use Mbps, from 0.1 to 10,000 in steps of 0.1.
+2. Select **Enable Smart Queue**. **Add limit** lets you select a LAN device or group.
+   Blank limits use the line rate. A limit above the line rate is capped by that line rate.
+3. Choose High, Normal or Low priority. Higher priority gets first use of spare bandwidth
+   under contention. A cap still applies. Unlisted clients share the normal default queue.
+4. Select **Save Smart Queue**. To turn off shaping, clear the checkbox and save.
+   Configured limits remain available for later use.
+
+A group shares one upload and one download allowance. A dedicated device rule removes that
+device from group queues in both directions. For overlapping groups, the first listed group
+wins. Remove and re-add a group to move it to the end. Deleted groups have no effect.
+
+Use a client speed test to check the result. The dashboard speed test originates on Ubuntu
+and does not measure a client's queue. Only routed LAN/WAN IPv4 traffic is classified.
+An access point, Wi-Fi or slower Ethernet link may limit throughput first.

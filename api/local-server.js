@@ -9,6 +9,7 @@ const {networkInterfaces} = require('node:os');
 const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
 const {getPreferredName} = require('../util/hostNames');
 const isMac = require('../net2/isMacAddress');
+const qosCore=require('../standalone/qos');
 const customCore = require('../standalone/custom-rules');
 const groupsCore = require('../standalone/groups');
 const scheduleCore = require('../alarm/ScheduleCore');
@@ -27,6 +28,7 @@ const {openHistory,maxPages} = require('../standalone/zeek/history');
 
 const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
+  qos: qos=>sendDevice({qos}),
   rule: rule=>sendDevice({rule}),
   group: group=>sendDevice({group}),
   schedule: (mac,schedule) => sendDevice({mac,schedule}),
@@ -315,6 +317,22 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       catch { res.sendStatus(503); }
     };
   }
+  app.post('/v1/policy/qos',async (req,res)=>{
+    const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
+    if (!blocks || !deviceControl?.qos) return res.sendStatus(503);
+    const state=policies.qos||qosCore.empty;
+    if (Number.isInteger(req.body?.revision) && req.body.revision!==state.revision) return res.sendStatus(409);
+    const known=new Set([...auto.approved,...devices.filter(d=>
+      interfaces.some(i=>i.type==='lan' && i.uuid===d.intf)).map(d=>d.mac)]);
+    try {
+      qosCore.change(state,req.body,policies.groups||groupsCore.empty,known);
+      if (Buffer.byteLength(JSON.stringify({qos:req.body}))>12288) throw Error();
+    } catch { return res.sendStatus(400); }
+    try {
+      const {qos,qosActive}=await deviceControl.qos(req.body);
+      res.json({qos,qosActive});
+    } catch { res.sendStatus(503); }
+  });
   app.post('/v1/policy/rules',async (req,res)=>{
     const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
     if (!blocks || !deviceControl?.rule) return res.sendStatus(503);
