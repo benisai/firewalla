@@ -2,6 +2,7 @@
 Description=Reconcile Firewalla device internet schedules
 After=firewalla-network.service
 Requisite=firewalla-network.service
+ConditionPathExists=|/etc/firewalla/quotas.json
 ConditionPathExists=|/etc/firewalla/device-schedules.json
 ConditionPathExists=|/etc/firewalla/device-groups.json
 ConditionPathExists=|/etc/firewalla/custom-rules.json

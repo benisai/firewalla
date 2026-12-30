@@ -156,3 +156,18 @@ Only enabled rules with members need a set. The policy lock covers set creation,
 iptables validation, publication and cleanup. Country and region IDs persist
 in custom rules and encrypted backups. Kernel sets are rebuilt at startup.
 Restoring a geographic rule requires an installation with Phase 6U support.
+
+### Data quotas
+
+Authenticated `POST /v1/policy/quotas` replaces up to 64 unique target rules.
+Send the current revision and rules only. FireApi derives usage from its local
+flow archive and checks the group revision with the policy helper.
+
+```json
+{"revision":0,"rules":[{"scope":"tag:1","period":"monthly","limitMB":10000}]}
+```
+
+Scopes are device MACs or existing group tags. Periods are `daily`, `weekly`
+and `monthly`. The integer limit is 1 to 1,000,000,000 decimal MB. Exceeded
+quotas use the same pause path as schedules, before custom allow rules. FireApi
+reconciles every 15 seconds. The schedule timer also releases expired pauses.

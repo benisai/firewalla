@@ -1,0 +1,74 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {tmpdir}=require('node:os');
+const quotas=require(process.cwd()+'/standalone/quotas');
+const {update}=require(process.cwd()+'/standalone/policies');
+const {observe}=require(process.cwd()+'/standalone/alerts');
+const {openHistory}=require(process.cwd()+'/standalone/zeek/history');
+const a='02:00:00:00:00:01',b='02:00:00:00:00:02';
+const now=+new Date(2024,1,29,12),day=86400000;
+function temp(t) {
+  const path=fs.mkdtempSync(tmpdir()+'/quota.')+'/';
+  t.after(()=>fs.rmSync(path,{recursive:true,force:true}));
+  return path;
+}
+test('local calendar periods handle leap years, Monday and January rollover',()=>{
+  assert.equal(quotas.cycle('weekly',now).start,+new Date(2024,1,26));
+  assert.equal(quotas.cycle('daily',now).end,+new Date(2024,2,1));
+  assert.equal(quotas.cycle('monthly',now).end,+new Date(2024,2,1));
+  assert.equal(quotas.cycle('monthly',new Date(2025,11,31)).end,+new Date(2026,0,1));
+});
+test('durable usage charges public Internet deltas once across restarts and flow expiry',t=>{
+  const file=temp(t)+'flows.sqlite';
+  const intf={name:'lan0',type:'lan',uuid:'lan',ip_address:'10.0.0.1'};
+  const d={mac:a,intf:'lan',ipv4:'10.0.0.2'};
+  const c={uid:'x',ts:now/1000-5,du:1,sh:d.ipv4,smac:a,dh:'1.1.1.1',sp:[3456],dp:443,pr:'tcp',ob:10,rb:20,ongoing:true};
+  let db=openHistory(file);
+  const ingest=rows=>db.ingest({rows},intf,[d],now);
+  ingest([c,{...c,dh:'10.0.0.3'},{...c,dh:'224.0.0.251'}]);
+  db.close();
+  db=openHistory(file);
+  t.after(()=>db.close());
+  const final={...c,du:3,ob:15,rb:24,ongoing:false};
+  ingest([c,final]);
+  ingest([final,{...c,sh:'8.8.8.8',dh:d.ipv4,dmac:a}]);
+  db.prune(now+8*day);
+  const read=()=>db.usage(now-day,now+day).get(a);
+  assert.equal(read().upload,35);
+  assert.equal(read().download,34);
+  db.prune(now+35*day);
+  assert.equal(read(),undefined);
+});
+test('shared caps, independent device limits, alerts and deduplication',()=>{
+  const groups={items:[{uid:'1',name:'Kids',members:[a,b]}]};
+  const state={revision:0,rules:[{scope:'tag:1',limitMB:1,period:'daily'},{scope:a,limitMB:2,period:'monthly'}],over:{}};
+  const usage=()=>new Map([[a,{upload:100000,download:200000}],[b,{upload:300000,download:400000}]]);
+  const report=quotas.report(state,groups,now,usage);
+  assert.deepEqual(Object.keys(report.over),['tag:1']);
+  assert.equal(report.rows[0].usage,1000000);
+  const snapshot={policies:{groups},observedAt:now,quotaUsage:report.rows};
+  const first=observe({},snapshot,now);
+  assert.equal(first.events[0].type,'ALARM_OVER_DATA_PLAN_USAGE');
+  assert.equal(observe(first.state,snapshot,now).events.length,0);
+  groups.items[0].members=[a];
+  assert.deepEqual(quotas.report(state,groups,now,usage).over,{});
+});
+test('at quota shared group pauses survive reboot and expire independently of manual blocks',t=>{
+  const root=temp(t),runtime=root+'run/';
+  fs.mkdirSync(runtime);
+  const opts={runtime,config:root,now,shape:()=>{},isolate:()=>{},install:p=>{opts.plan=p.input;}};
+  update('init',null,opts);
+  update('device',{mac:a,blocked:true},opts);
+  update('device',{group:{revision:0,uid:null,value:{name:'Kids',members:[a,b],blocked:false,schedule:null}}},opts);
+  const q={revision:0,rules:[{scope:'tag:1',period:'daily',limitMB:1}],over:{'tag:1':quotas.cycle('daily',now).end}};
+  assert.throws(()=>update('device',{quotas:q,groupRevision:0},opts));
+  update('device',{quotas:q,groupRevision:1},opts);
+  assert.ok(opts.plan.includes(b));
+  const active=update('init',null,opts);
+  assert.match(active.scheduled[b],/Kids/);
+  const reset=update('tick',null,{...opts,now:q.over['tag:1']});
+  assert.deepEqual(reset.scheduled,{});
+  assert.ok(opts.plan.includes(a) && !opts.plan.includes(b));
+});

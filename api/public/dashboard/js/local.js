@@ -76,6 +76,7 @@ function refreshPage() {
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
   if (page === 'groups') renderGroups();
+  if (page === 'quotas') renderQuotas();
   if (page === 'qos') renderQueue();
   if (page === 'rules') renderRules();
   if (page === 'quality') refreshQuality();
@@ -127,6 +128,10 @@ function session(active) {
     clearDoh();
     clearDns();
     clearFamily();
+    el('quotaDialog').close();
+    el('quotaForm').reset();
+    for (const id of ['quotaRows','quotaStatus','quotaScope','quotaError','quotaResult']) el(id).replaceChildren();
+    quotaEdit=null;
     queueDirty=false;
     el('queueForm').reset();
     for (const id of ['queueRows','queueStatus','queueResult']) el(id).replaceChildren();
@@ -1779,3 +1784,98 @@ async function refreshAlerts(change) {
 el('unreadOnly').onchange=drawAlerts;
 el('markAll').onclick=()=>{if (alerts.length) refreshAlerts({id:alerts[0].aid,through:true});};
 el('dismissAlert').onclick=()=>{el('alertBanner').hidden=true;};
+
+let quotaEdit=null,quotaSaving=false;
+const quotaState=()=>data.policies?.quotas||{revision:0,rules:[],over:{}};
+function quotaSize(n) {
+  return n>=1e9?+(n/1e9).toFixed(3)+' GB':+(n/1e6).toFixed(2)+' MB';
+}
+function renderQuotas() {
+  const state=quotaState(),labels=ruleScopes();
+  const list=el('quotaRows');
+  list.replaceChildren();
+  el('quotaNew').disabled=!data.blocks || quotaSaving || state.rules.length>=64;
+  el('quotaStatus').textContent=!data.blocks?'Controls unavailable.':data.quotaError?
+    'Could not apply the latest usage. Retrying automatically.':!data.quotaLive?
+    'Waiting for LAN Zeek. Usage may be incomplete.':'Monitoring LAN traffic · Alerts at 80%, 90% and 100%.';
+  if (!state.rules.length) list.textContent='No quotas set.';
+  for (const item of data.quotaUsage||[]) {
+    const {scope,period,end,limit,percentage,usage,download,upload,members}=item;
+    const article=document.createElement('article'),bar=document.createElement('div');
+    bar.className='bar';
+    if (percentage>=0.8) article.className='warning';
+    const name=document.createElement('strong');
+    name.textContent=(labels.get(scope)||scope)+' · '+period;
+    bar.append(name);
+    const current=state.rules.find(r=>r.scope===scope);
+    for (const label of ['Edit','Remove']) {
+      const button=document.createElement('button');
+      button.textContent=label;
+      button.disabled=quotaSaving;
+      button.onclick=()=>{
+        if (label==='Edit') openQuota(current);
+        else if (confirm('Remove this limit? Recorded usage and other restrictions will remain.'))
+          saveQuotas(state.revision,state.rules.filter(r=>r!==current),false);
+      };
+      bar.append(button);
+    }
+    const line=document.createElement('div');
+    const status=!members?'No members':state.over[scope]===end?'Internet paused':percentage>=1?'Pause pending':quotaSize(limit-usage)+' left';
+    line.textContent=quotaSize(usage)+' of '+quotaSize(limit)+' · '+status;
+    const meter=document.createElement('progress');
+    meter.max=limit;
+    meter.value=Math.min(usage,limit);
+    meter.setAttribute('aria-label',name.textContent);
+    const detail=document.createElement('small');
+    detail.textContent='Download '+quotaSize(download)+' · Upload '+quotaSize(upload)+' · Resets '+new Date(end).toLocaleString();
+    article.append(bar,line,meter,detail);
+    list.append(article);
+  }
+}
+function openQuota(existing) {
+  const state=quotaState(),choices=ruleScopes();
+  quotaEdit={...state,scope:existing?.scope};
+  el('quotaTitle').textContent=existing?'Edit quota':'Add quota';
+  const select=el('quotaScope');
+  select.replaceChildren(new Option('Choose a target',''));
+  if (existing&&!choices.has(existing.scope)) choices.set(existing.scope,existing.scope);
+  for (const [scope,label] of choices)
+    if (existing?.scope===scope || !state.rules.some(r=>r.scope===scope)) select.add(new Option(label,scope));
+  select.disabled=!!existing;
+  select.value=existing?.scope||'';
+  el('quotaPeriod').value=existing?.period||'monthly';
+  const mb=existing?.limitMB||10000;
+  el('quotaUnit').value=mb%1000?'MB':'GB';
+  el('quotaLimit').value=mb%1000?mb:mb/1000;
+  el('quotaUnit').onchange();
+  el('quotaError').textContent='';
+  el('quotaDialog').showModal();
+}
+el('quotaUnit').onchange=()=>{el('quotaLimit').max=el('quotaUnit').value==='GB'?1000000:1000000000;};
+el('quotaNew').onclick=()=>openQuota();
+el('quotaCancel').onclick=()=>el('quotaDialog').close();
+el('quotaForm').onsubmit=e=>{
+  e.preventDefault();
+  const rules=quotaEdit.rules.filter(r=>r.scope!==quotaEdit.scope);
+  rules.push({scope:el('quotaScope').value,period:el('quotaPeriod').value,
+    limitMB:el('quotaLimit').valueAsNumber*(el('quotaUnit').value==='GB'?1000:1)});
+  saveQuotas(quotaEdit.revision,rules,true);
+};
+async function saveQuotas(revision,rules,modal) {
+  if (quotaSaving) return;
+  quotaSaving=el('quotaForm').inert=true;
+  const output=el(modal?'quotaError':'quotaResult');
+  try {
+    const res=await api('/v1/policy/quotas',{revision,rules});
+    if (res.status===401) return session(false);
+    if (res.status===409) throw Error('Quotas changed. Refresh and reopen this form.');
+    if (!res.ok) throw Error('Could not apply quota. Check the target and limit.');
+    el('quotaDialog').close();
+    el('quotaResult').textContent='Quotas saved.';
+    await refresh();
+  } catch (err) { output.textContent=err.message; }
+  finally {
+    quotaSaving=el('quotaForm').inert=false;
+    if (page==='quotas' && data) renderQuotas();
+  }
+}

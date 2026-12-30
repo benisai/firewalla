@@ -20,6 +20,7 @@
     <a href="#/alerts" aria-label="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20q2 3 4 0"/></svg>Alerts<span id="alertCount" hidden></span></a>
     <a href="#/devices" aria-label="Devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16H3V4h14v4M8 16v4m-4 0h8 M15 10h6v11h-6z"/></svg>Devices<span id="pendingCount" hidden></span></a>
     <a href="#/groups" aria-label="Groups"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8m2 2q4 1 4 7"/></svg>Groups</a>
+    <a href="#/quotas" aria-label="Quotas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a9 9 0 1 0 11 11H10zM14 2v8h8a9 9 0 0 0-8-8Z"/></svg>Quotas</a>
     <a href="#/qos" aria-label="Smart Queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h12m4 0h2"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Smart Queue</a>
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
     <a href="#/flows" aria-label="Flows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m4 4-4 4 M21 17H4l4 4m-4-4 4-4"/></svg>Flows</a>
@@ -149,6 +150,28 @@
         <thead><tr><th>Name</th><th>IP address</th><th>MAC address</th><th>Activity</th><th>Last seen</th><th>Actions</th></tr></thead>
         <tbody id="devices"></tbody>
       </table></div>
+    </section>
+    <section class="panel" data-pages="quotas" id="quotaPanel">
+      <div class="bar"><h2>Data quotas</h2><button id="quotaNew" class="primary">Add quota</button></div>
+      <p>Each limit counts uploads and downloads to public IPv4 addresses. A group shares one allowance across its current members. Reaching any limit pauses internet access until reset.</p>
+      <p>Usage includes traffic recorded since the start of the period or installation, whichever came later. Zeek reports in batches, so usage can exceed the limit.</p>
+      <p id="quotaStatus" role="status"></p>
+      <div id="quotaRows"></div>
+      <p id="quotaResult" role="status"></p>
+      <dialog id="quotaDialog">
+        <form id="quotaForm">
+          <h2 id="quotaTitle">Add quota</h2>
+          <label>Device or group<select id="quotaScope" required></select></label>
+          <label>Reset period<select id="quotaPeriod"><option value="daily">Daily</option><option value="weekly">Weekly · Monday</option><option value="monthly">Monthly · first day</option></select></label>
+          <div class="quotaAmount">
+            <label>Data limit<input id="quotaLimit" type="number" min="1" step="1" max="1000000" required></label>
+            <label>Unit<select id="quotaUnit"><option>GB</option><option>MB</option></select></label>
+          </div>
+          <p>1 GB = 1,000 MB. Resets at midnight on the router. Saving a limit below recorded usage immediately pauses access.</p>
+          <p id="quotaError" role="alert"></p>
+          <div class="bar"><button type="submit" class="primary">Save quota</button><button type="button" id="quotaCancel">Cancel</button></div>
+        </form>
+      </dialog>
     </section>
     <section class="panel" data-pages="qos" id="queuePanel">
       <div class="bar"><h2>Internet bandwidth</h2><strong id="queueStatus"></strong></div>

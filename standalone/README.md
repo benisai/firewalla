@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6U
+## Project checklist through Phase 6V
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -18,6 +18,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6S. [Local alerts and dashboard notifications](../CHG-NOTES/phase-6s-alerts.md).
 - [x] 6T. [Encrypted configuration backup and restore](../CHG-NOTES/phase-6t-backup.md).
 - [x] 6U. [Regional and country blocking](../CHG-NOTES/phase-6u-regions.md).
+- [x] 6V. [Device and group data quotas](../CHG-NOTES/phase-6v-quotas.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -599,3 +600,15 @@ See [backup and recovery instructions](../CHG-NOTES/phase-6t-backup.md).
 - [ ] Verify real packet counters, group membership changes and reboot persistence on Ubuntu.
 
 See [Phase 6U](../CHG-NOTES/phase-6u-regions.md).
+
+### Phase 6V — Data usage limits and quotas
+
+- [x] Store daily Zeek upload and download deltas by LAN MAC independently of flow retention.
+- [x] Support daily, Monday-based weekly and calendar-month quotas in router local time.
+- [x] Share one allowance across current group members and apply overlapping device limits.
+- [x] Show progress, reset time and local threshold alerts. Reconcile without an open browser.
+- [x] Preserve other blocks at rollover and include quota settings in configuration backups.
+- [x] Verify the packaged dashboard, policy tests and simulated 6U upgrade.
+- [ ] Verify live LAN capture, pause, group totals and reset on Ubuntu.
+
+See [Phase 6V](../CHG-NOTES/phase-6v-quotas.md).

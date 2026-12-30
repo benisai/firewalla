@@ -27,6 +27,22 @@ function observe(previous, snapshot, now) {
     health('zeek','Zeek monitoring',snapshot.zeek?.state==='running');
 
   const policy = snapshot.policies;
+  if (snapshot.quotaUsage) {
+    const levels={};
+    for (const row of snapshot.quotaUsage) {
+      const {scope,end,level,usage,limit,percentage}=row;
+      if (percentage<0.8) continue;
+      const key=scope+':'+end+':'+limit;
+      levels[key]=level;
+      if (state.quotaLevels?.[key]===level) continue;
+      const label=policy?.groups?.items.find(g=>'tag:'+g.uid===scope)?.name || scope;
+      emit('ALARM_OVER_DATA_PLAN_USAGE',label+' · '+row.period+' data quota '+
+        (level==='over'?'reached':level*10+'% used'),label,{'p.alarm.level':level,
+        'p.percentage':(percentage*100).toFixed(2)+'%','p.totalUsage':usage,'p.planUsage':limit,
+        'p.quota.scope':scope,'p.quota.endts':end/1000});
+    }
+    state.quotaLevels=levels;
+  }
   const devices = new Map((snapshot.devices || []).map(d=>[d.mac,d]));
   const known = new Set(state.known || []);
   const isolated = policy ? [...new Set([...(policy.auto?.pending || []),...(policy.quarantined || [])])] : state.isolated || [];

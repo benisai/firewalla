@@ -9,6 +9,7 @@ const {networkInterfaces} = require('node:os');
 const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
 const {getPreferredName} = require('../util/hostNames');
 const isMac = require('../net2/isMacAddress');
+const quotaCore=require('../standalone/quotas');
 const qosCore=require('../standalone/qos');
 const customCore = require('../standalone/custom-rules');
 const groupsCore = require('../standalone/groups');
@@ -28,6 +29,7 @@ const {openHistory,maxPages} = require('../standalone/zeek/history');
 
 const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
+  quotas:(quotas,groupRevision)=>sendDevice({quotas,groupRevision}),
   qos: qos=>sendDevice({qos}),
   rule: rule=>sendDevice({rule}),
   group: group=>sendDevice({group}),
@@ -212,6 +214,9 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
           res.locals.snapshot.blocks = state.blocked || [];
           res.locals.snapshot.quarantined = state.quarantined || [];
           res.locals.snapshot.policies = state;
+          res.locals.snapshot.quotaUsage=quotaReport(state).rows;
+          res.locals.snapshot.quotaError=!!app.locals.quotaError;
+          res.locals.snapshot.quotaLive=now()-lastLan<45000;
           res.locals.snapshot.catalog={...customCore.apps.catalog,...customCore.geo.catalog};
           res.locals.snapshot.appMatches=customCore.apps.describe(state.custom,state.addresses||{});
           res.locals.snapshot.auto = state.auto || {enabled:false,pending:[],approved:[]};
@@ -236,7 +241,27 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
   });
   app.use('/dashboard',dashboard);
   // Poll even when nobody is signed in. The runtime snapshot disappears on restart.
-  let lastBatch = 0;
+  let lastBatch = 0,lastLan=-Infinity;
+  function quotaReport(state) {
+    return quotaCore.report(state.quotas||quotaCore.empty,state.groups||groupsCore.empty,now(),history.usage);
+  }
+  // Reconcile independently of the dashboard. Only threshold transitions require
+  // a privileged write. Both quota and group revisions protect concurrent edits.
+  let updating=false;
+  app.locals.syncQuotas=async ()=>{
+    if (!deviceControl?.quotas || updating) return;
+    updating=true;
+    try {
+      const state=deviceControl.state();
+      const q=state.quotas||quotaCore.empty;
+      const report=quotaReport(state);
+      if (JSON.stringify(report.over)!==JSON.stringify(q.over))
+        await deviceControl.quotas({...q,over:report.over},state.groups?.revision||0);
+      app.locals.quotaError=false;
+    } catch { app.locals.quotaError=true; }
+    finally { updating=false; }
+  };
+  app.locals.quotaReport=quotaReport;
   async function archive({zeek,interfaces,devices,observedAt}) {
     const intf = interfaces.find(i=>i.name === zeek?.interface);
     if (!intf || zeek?.state !== 'running' || zeek.flowError ||
@@ -253,6 +278,7 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       history.ingest(batch,{...intf,addresses},devices,now());
       lastBatch = batch.checkedAt;
     }
+    if (intf.type==='lan') lastLan=batch.checkedAt;
     return {intf,checkedAt:batch.checkedAt,addresses:[...addresses],records:batch.rows.length};
   }
   app.locals.collectFlows = async () => {
@@ -328,6 +354,23 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       catch { res.sendStatus(503); }
     };
   }
+  app.post('/v1/policy/quotas',async (req,res)=>{
+    const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
+    if (!blocks || !deviceControl?.quotas) return res.sendStatus(503);
+    const state=policies.quotas||quotaCore.empty,groups=policies.groups||groupsCore.empty;
+    if (!req.body || Object.keys(req.body).length!==2 || !Array.isArray(req.body.rules) ||
+        !Number.isSafeInteger(req.body.revision)) return res.sendStatus(400);
+    if (req.body.revision!==state.revision) return res.sendStatus(409);
+    const known=new Set([...auto.approved,...devices.filter(d=>
+      interfaces.some(i=>i.type==='lan' && i.uuid===d.intf)).map(d=>d.mac)]);
+    const input={...req.body,over:{}};
+    try {
+      quotaCore.change(state,input,groups,known);
+      input.over=quotaCore.report(input,groups,now(),history.usage).over;
+    } catch { return res.sendStatus(400); }
+    try { res.json((await deviceControl.quotas(input,groups.revision)).quotas); }
+    catch { res.sendStatus(503); }
+  });
   app.post('/v1/policy/qos',async (req,res)=>{
     const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
     if (!blocks || !deviceControl?.qos) return res.sendStatus(503);
@@ -433,7 +476,8 @@ async function start() {
   await once(server,'listening');
   let syncing = false;
   const collect = async () => {
-    app.locals.collectFlows().catch(err=>console.error('Flow archive:',err.message));
+    app.locals.collectFlows().catch(err=>console.error('Flow archive:',err.message))
+      .then(()=>app.locals.syncQuotas());
     if (!control || syncing) return;
     syncing = true;
     try {
@@ -450,6 +494,7 @@ async function start() {
       let snapshot;
       try { snapshot=JSON.parse(await call('get',runtime.config.snapshot)); }
       catch (err) { console.error('Alert snapshot:',err.message); }
+      if (snapshot?.policies) snapshot.quotaUsage=app.locals.quotaReport(snapshot.policies).rows;
       alerts.collect(snapshot);
     } catch (err) { console.error('Alert collection:',err.message); }
     finally { reading=false; }

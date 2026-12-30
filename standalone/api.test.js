@@ -22,6 +22,8 @@ async function fixture(t) {
   let config = {enabled:false,target:'1.1.1.1',minutes:5};
   const results = [];
   const groupsCore=require(process.cwd()+'/standalone/groups');
+  const quotaCore=require(process.cwd()+'/standalone/quotas');
+  let quotas=quotaCore.empty;
   let qos=require(process.cwd()+'/standalone/qos').empty;
   let groups=groupsCore.empty;
   const customCore=require(process.cwd()+'/standalone/custom-rules');
@@ -58,7 +60,11 @@ async function fixture(t) {
       if (action==='list') return {entries:lists[list],matched:lists[list].length};
       return {ok:true};
     },
-    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,qos,qosActive:qos.enabled}),
+    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,quotas,qos,qosActive:qos.enabled}),
+    quotas:value=>{
+      quotas=quotaCore.change(quotas,value,groups);
+      return deviceControl.state();
+    },
     qos:value=>{
       qos={...value,revision:qos.revision+1};
       return deviceControl.state();
@@ -127,7 +133,7 @@ async function fixture(t) {
     assert.match(value,/HttpOnly; SameSite=Strict/);
     cookie = value.split(';')[0];
   }
-  return {url, key, login, request, batch, snapshot, collect:app.locals.collectFlows, advance:ms=>{now+=ms;}};
+  return {url, key, login, request, batch, snapshot, syncQuotas:app.locals.syncQuotas,collect:app.locals.collectFlows, advance:ms=>{now+=ms;}};
 }
 
 test('public assets are local, data requires login, cross-origin writes denied', async t => {
@@ -218,6 +224,19 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.check('#unreadOnly');
   await page.click('#markAll');
   await page.waitForSelector('#alertStatus:text("All caught up")');
+  await visit('Quotas');
+  await page.click('#quotaNew');
+  await page.selectOption('#quotaScope',mac);
+  await page.selectOption('#quotaPeriod','daily');
+  await page.fill('#quotaLimit','2');
+  await page.click('#quotaForm button.primary');
+  await page.waitForSelector('#quotaRows article:has-text("2 GB")');
+  await page.click('#quotaRows button:text-is("Edit")');
+  assert.equal(await page.inputValue('#quotaPeriod'),'daily');
+  await page.click('#quotaCancel');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#quotaRows button:text-is("Remove")');
+  await page.waitForSelector('#quotaRows:text("No quotas set")');
   await visit('Smart Queue');
   await page.check('#queueEnabled');
   await page.fill('#queueDown','90');
@@ -760,4 +779,25 @@ test('alert inbox requires login and supports acknowledgement without FireMain',
   assert.equal((await request('/v1/alerts',{id:0,through:true})).status,400);
   assert.equal((await request('/v1/alerts',{id:alarm.aid,through:false})).status,204);
   assert.equal((await (await request('/v1/alerts')).json())[0].read,true);
+});
+
+test('quotas reject fabricated totals and unknown scopes, reconcile without browser',async t=>{
+  const {request,login,batch,collect,syncQuotas}=await fixture(t);
+  const url='/v1/policy/quotas',rule={scope:mac,period:'monthly',limitMB:1};
+  const body={revision:0,rules:[rule]};
+  assert.equal((await request(url,body)).status,401);
+  await login();
+  for (const bad of [{scope:'tag:2'},{limitMB:0},{period:'hourly'},{scope:'02:00:00:00:00:99'}])
+    assert.equal((await request(url,{...body,rules:[{...rule,...bad}]})).status,400);
+  assert.equal((await request(url,{...body,over:{}})).status,400);
+  assert.equal((await request(url,body)).status,200);
+  assert.equal((await request(url,body)).status,409);
+  Object.assign(batch.rows[0],{dh:'8.8.8.8',rb:1000000});
+  await collect();
+  await syncQuotas();
+  await syncQuotas();
+  const data=await (await request('/dashboard/json/stats.json')).json();
+  assert.equal(data.quotaUsage[0].usage,1000048);
+  assert.equal(data.policies.quotas.over[mac],data.quotaUsage[0].end);
+  assert.equal(data.policies.quotas.revision,2);
 });

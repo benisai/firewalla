@@ -7,6 +7,7 @@ const {execFileSync}=require('node:child_process');
 const policies=require('./policies');
 const groups=require('./groups');
 const rules=require('./custom-rules');
+const quotas=require('./quotas');
 const qos=require('./qos');
 const quarantine=require('./quarantine');
 const hosts=require('./hosts');
@@ -20,7 +21,7 @@ const root='/etc/firewalla/';
 const limit=64*1024*1024;
 const magic=Buffer.from('FWBACK01');
 const files={
-  manual:['policies.json',[]],blocked:['device-blocks.json',[]],
+  quotas:['quotas.json',quotas.empty],manual:['policies.json',[]],blocked:['device-blocks.json',[]],
   isolated:['device-quarantine.json',[]],auto:['new-devices.json',quarantine.defaults],
   groups:['device-groups.json',groups.empty],schedules:['device-schedules.json',{}],
   rules:['custom-rules.json',{custom:rules.empty}],queue:['qos.json',qos.empty]
@@ -70,7 +71,9 @@ function validate(data) {
     data.created<=8640000000000000,'Unsupported backup version or date');
   const plan=require('../firerouter/core/ubuntu').render(data.network);
   const p=data.policy;
+  if (!Object.hasOwn(p,'quotas')) p.quotas=quotas.empty;
   exact(p,Object.keys(files));
+  quotas.check(p.quotas);
   quarantine.validate(p.isolated);
   quarantine.validate(p.blocked);
   exact(p.auto,['enabled','approved','pending']);
@@ -81,6 +84,7 @@ function validate(data) {
     tags=groups.change(tags,{revision:tags.revision,uid:null,value});
   });
   const {scheduled}=groups.evaluate(p.groups,p.schedules,Date.now(),policies.validMac);
+  quotas.enforce(p.quotas,p.groups,Date.now(),scheduled,{});
   checkItems(p.rules,128,()=>{});
   rules.expand(p.rules,p.groups,{},policies.validMac);
   const addresses=rules.refresh(p.rules,{},null,Date.now(),p.groups);
@@ -135,6 +139,7 @@ async function capture(call) {
   const network=json('network.json');
   const policy={};
   for (const [key,[file,fallback]] of Object.entries(files)) policy[key]=json(file,fallback);
+  policy.quotas={...policy.quotas,over:{}}; // counters and active periods belong to the destination
   policy.rules=policy.rules.custom; // omit learned DNS and Zeek addresses
   const quality={};
   for (const name of ['default',...Object.keys(network.interface.phy)]) {
@@ -295,6 +300,8 @@ async function main(action,path) {
   const password=fs.readFileSync(0,'utf8');
   const next=action==='--backup'?null:load(path,password);
   if (next) console.log(summary(next));
+  if (action==='--restore' && next.policy.quotas.rules.length)
+    requireValid(fs.existsSync('/opt/firewalla/standalone/quotas.js'),'Install --quotas before restoring data limits');
   if (action==='--restore' && next.policy.rules.items.some(rules.geo.managed))
     requireValid(fs.existsSync('/opt/firewalla/standalone/geo.js'),'Install --regions before restoring geographic rules');
   if (action==='--verify-backup') return;

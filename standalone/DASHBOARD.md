@@ -369,3 +369,15 @@ Save to block outbound IPv4 traffic across all ports. Use **Disable** to pause i
 
 The editor uses the bundled 2020 GeoIP data. IP reassignment, proxies, VPNs and
 shared hosting can make the mapped location differ from the service location.
+
+### Quotas
+
+Open **Quotas → Add quota** and choose a device or group. Enter a whole number
+of MB or GB (1 GB = 1,000 MB). Daily, Monday weekly and first-of-month periods
+reset at router midnight. The displayed reset instant uses your browser's time zone.
+The page shows upload and download totals, remaining allowance and metering status.
+
+Current group members share a cap. A device subject to multiple quotas needs
+remaining allowance on all of them. Raising or removing a quota preserves recorded
+traffic and other restrictions. The router counts traffic even before you create
+a rule, starting when Phase 6V begins recording. See the [coverage limits](../CHG-NOTES/phase-6v-quotas.md).

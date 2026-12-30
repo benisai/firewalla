@@ -1,6 +1,14 @@
 'use strict';
 
 const {DatabaseSync} = require('node:sqlite');
+const {isIPv4,BlockList}=require('node:net');
+const nonInternet=new BlockList();
+for (const range of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16',
+  '172.16.0.0/12','192.0.0.0/24','192.0.2.0/24','192.168.0.0/16','198.18.0.0/15','198.51.100.0/24',
+  '203.0.113.0/24','224.0.0.0/3']) {
+  const [address,prefix]=range.split('/');
+  nonInternet.addSubnet(address,Number(prefix));
+}
 const linkRates = require('../../sensor/linkRates');
 const {project} = require('./flows');
 
@@ -18,6 +26,9 @@ const earliest = now => ticks.getIntervalTick(now/1000,day)-6*day;
 function openHistory(file, limit = capacity) {
   const db = new DatabaseSync(file);
   db.exec(`
+    CREATE TABLE IF NOT EXISTS quota_days(
+      start INTEGER, target TEXT, upload INTEGER, download INTEGER, PRIMARY KEY(start,target)
+    );
     CREATE TABLE IF NOT EXISTS bandwidth(
       name TEXT NOT NULL, at INTEGER NOT NULL, rx REAL, tx REAL, PRIMARY KEY(name,at)
     );
@@ -44,6 +55,14 @@ function openHistory(file, limit = capacity) {
   const increment = db.prepare(`INSERT INTO traffic_hours VALUES(?,?,?,?,?)
     ON CONFLICT(target,start) DO UPDATE SET upload=upload+excluded.upload,
       download=download+excluded.download, connections=connections+excluded.connections`);
+  const charge=db.prepare(`INSERT INTO quota_days VALUES(?,?,?,?)
+    ON CONFLICT(start,target) DO UPDATE SET upload=upload+excluded.upload,download=download+excluded.download`);
+  const trimUsage=db.prepare('DELETE FROM quota_days WHERE start<?');
+  const totals=db.prepare(`SELECT target,SUM(upload) AS upload,SUM(download) AS download
+    FROM quota_days WHERE start>=? AND start<? GROUP BY target`);
+  function usage(start,end) {
+    return new Map(totals.all(start,end).map(row=>[row.target,row]));
+  }
   const trimTotals = db.prepare('DELETE FROM traffic_hours WHERE start<?');
   const hours = db.prepare('SELECT start,upload,download,connections FROM traffic_hours WHERE target=? AND start>=? ORDER BY start DESC');
   function summary(target,now) {
@@ -87,6 +106,7 @@ function openHistory(file, limit = capacity) {
     ORDER BY activity DESC,identity DESC LIMIT ? OFFSET ?`);
   let previous = new Map();
   function prune(now) {
+    trimUsage.run(now-33*day*1000);
     trimTotals.run(earliest(now));
     trimRates.run(now-day*1000);
     expired.run(now/1000-day);
@@ -130,6 +150,11 @@ function openHistory(file, limit = capacity) {
             if (save.run(target,id,activity,body).changes && (!old || delta.orig_bytes || delta.resp_bytes)) {
               const bytes = {upload:0,download:0};
               addTraffic(bytes,inbound ? 'out' : 'in',delta.orig_bytes,delta.resp_bytes);
+              // Attribute only newly observed public IPv4 bytes to the router's local day.
+              const remote=inbound?c.sh:c.dh;
+              if (device && isIPv4(remote) && !nonInternet.check(remote) && !clients.has(remote) &&
+                  !intf.addresses?.has(remote) && remote!==intf.ip_address)
+                charge.run(new Date(activity*1000).setHours(0,0,0,0),target,bytes.upload,bytes.download);
               increment.run(target,ticks.getIntervalTick(activity,hour),bytes.upload,bytes.download,old ? 0 : 1);
             }
           }
@@ -158,7 +183,7 @@ function openHistory(file, limit = capacity) {
   function targets(now) {
     return listTargets.all(earliest(now)).map(row=>row.target);
   }
-  return {ingest,prune,page,targets,recordLinks,bandwidth,close:()=>db.close()};
+  return {ingest,prune,usage,page,targets,recordLinks,bandwidth,close:()=>db.close()};
 }
 
 module.exports = {openHistory,capacity,maxPages:Math.ceil(capacity/pageSize)};

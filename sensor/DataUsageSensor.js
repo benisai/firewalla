@@ -329,11 +329,9 @@ class DataUsageSensor extends Sensor {
             monthlyEndTs, download, upload
         } = await hostManager.monthlyDataStats(wanUUID ? `wan:${wanUUID}` : null, date);
         log.debug(`download: ${totalDownload}, upload: ${totalUpload}, plan total: ${total}`);
-        let percentage = ((totalDownload + totalUpload) / total)
+        let {percentage,level} = require('./dataPlanCore').dataPlan(totalDownload,totalUpload,total);
         if (percentage >= this.dataPlanMinPercentage) {
             //gen over data plan alarm
-            let level = Math.floor(percentage * 10);
-            level = level >= 10 ? 'over' : level;
             const dedupKey = `data:plan:${wanUUID ? `${wanUUID}:` : ""}${level}:${total}:${monthlyEndTs}`;
             if (await this.isDedup(dedupKey, dataPlanCooldown)) return;
             percentage = percentage * 100;
