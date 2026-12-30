@@ -37,11 +37,10 @@ class VLANInterfacePlugin extends InterfaceBasePlugin {
 
   async createInterface() {
     const intf = this.networkConfig.intf;
-    // vid is interpolated into the command below, 802.1Q only defines 1-4094
-    const vid = Number(this.networkConfig.vid);
-    if (!Number.isInteger(vid) || vid < 1 || vid > 4094)
-      this.fatal(`Invalid vlan id for ${this.name} ${this.networkConfig.vid}`);
-    await execFile("sudo", ["ip", "link", "add", "link", intf, "name", this.name, "type", "vlan", "id", String(vid), "protocol", "802.1Q"]).catch((err) => {
+    let args;
+    try { args = require('./vlan').add(intf, this.name, this.networkConfig.vid); }
+    catch (err) { return this.fatal(err.message); }
+    await execFile("sudo", ["ip", ...args]).catch((err) => {
       this.log.debug(`Failed to create vlan interface ${this.name}`, err.message);
     });
     const intfPlugin = pl.getPluginInstance("interface", this.networkConfig.intf);

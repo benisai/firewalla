@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 7D
+## Project checklist through Phase 8A
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -27,6 +27,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 7B. [Firewall and legacy dependency checks](../CHG-NOTES/phase-7b-security.md).
 - [x] 7C. [Local service watchdog and bounded recovery](../CHG-NOTES/phase-7c-watchdog.md).
 - [x] 7D. [Flow retention, Redis cleanup and storage management](../CHG-NOTES/phase-7d-storage.md).
+- [ ] 7E–7G. On hold.
+- [x] 8A. [Tagged LAN interfaces](../CHG-NOTES/phase-8a-vlans.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -743,3 +745,18 @@ interactive installations include the same controls.
 - [x] Test SQLite migration, age and row limits, page 5,000 and manual compaction.
 - [x] Simulate a 7C upgrade and file rollback after API restart failure.
 - [ ] Verify limits after reboot, hourly cleanup and disk usage under sustained traffic on Ubuntu.
+
+### Phase 8A — VLAN management
+
+On a confirmed router with device controls and Phase 6Z or later, use
+`sudo bash install-firewalla-ubuntu.sh --vlans`. The installer tests a
+temporary tagged interface in a private Linux network namespace before
+upgrading. The API restarts. Sign in again and open [VLANs](DASHBOARD.md#vlans).
+Fresh interactive installs include the same check and start with no VLANs.
+
+- [x] Share FireRouter's VLAN creation arguments and ID validation.
+- [x] Manage unnumbered tagged interfaces on the confirmed LAN only.
+- [x] Verify ownership and reject stale changes. Roll back link operations on errors.
+- [x] Save settings, restore on router startup and verify saved links during `--audit`.
+- [ ] Verify tagged traffic, link counters, carrier status and reboot on the physical router.
+- [ ] 8B and 8C. Additional LAN subnets, DHCP, DNS, routing and isolation policies.

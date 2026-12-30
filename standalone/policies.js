@@ -387,6 +387,11 @@ function main(action, arg) {
       '--no-addons',__filename,action,'locked'],{stdio:'inherit'});
     return;
   }
+  if (action==='cleanup' || action==='init') {
+    // A missing VLAN or controller must never prevent primary LAN recovery.
+    try { require('./vlans').lifecycle(action); }
+    catch (err) { console.error('VLAN '+action+':',err.message); }
+  }
   if (action === 'cleanup') {
     customCore.geo.manager().prune(new Set());
     try { qosCore.manager().remove(); }
@@ -412,7 +417,9 @@ function main(action, arg) {
     setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
-  const state = Object.hasOwn(message||{},'diagnose') ? require('./diagnostics').read(message.diagnose) :
+  const state = Object.hasOwn(message||{},'vlan') && Object.keys(message).length===1 ?
+    require('./vlans').handle(message.vlan) :
+    Object.hasOwn(message||{},'diagnose') ? require('./diagnostics').read(message.diagnose) :
     message === 'status' ? JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8')) :
     message === 'sync' || message?.enabled !== undefined || message?.approve !== undefined || message?.revoke !== undefined ?
       automatic(message) : update(action,message);

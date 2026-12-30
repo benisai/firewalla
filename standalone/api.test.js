@@ -40,7 +40,15 @@ async function fixture(t) {
       top:[{domain:'ads.test',n:5}],recent:[{mac,domain:'ads.test',ts:now/1000}]}};
   let doh='off';
   const family={native:true,updated:{},family:{default:false,devices:{}},safeSearch:{default:false,devices:{}}};
+  let vlans={parent:'lan0',revision:0,items:[]};
   const deviceControl = {
+    vlan:request=>{
+      if (request!=='list') {
+        try { vlans=require(process.cwd()+'/standalone/vlans').change(vlans,request); }
+        catch { return {error:'invalid'}; }
+      }
+      return {...vlans,items:vlans.items.map(v=>({...v,interface:'fwv'+v.vid,status:v.enabled?'enabled':'disabled',carrier:true}))};
+    },
     adblock:({action,list,domain,mac,value,name,url,id})=>{
       if (action==='familyStatus') return family;
       if (action==='family'||action==='safeSearch') {
@@ -236,6 +244,19 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
   await page.waitForSelector('#alertBanner');
+  await visit('VLANs');
+  await page.waitForSelector('#vlanSave:enabled');
+  await page.fill('#vlanId','20');
+  await page.fill('#vlanName','Guest');
+  await page.click('#vlanSave');
+  await page.waitForSelector('#vlanRows td:text("fwv20")');
+  await page.click('#vlanRows button:text("Edit")');
+  await page.uncheck('#vlanEnabled');
+  await page.click('#vlanSave');
+  await page.waitForSelector('#vlanRows td:text("disabled")');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#vlanRows button:text("Delete")');
+  await page.waitForSelector('#vlanStatus:text("No VLANs")');
   await visit('Storage');
   await page.waitForSelector('#storageSave:enabled');
   await page.selectOption('#storageDays','3');
@@ -898,4 +919,16 @@ test('storage settings require a session, fixed limits and explicit actions',asy
     assert.equal((await request(path,body)).status,400);
   assert.equal((await request(path,{action:'retention',days:7,rows:250000})).status,204);
   assert.equal((await (await request(path)).json()).days,7);
+});
+
+test('VLAN routes authenticate and reject an unconfirmed parent and stale edits',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/vlans',body={parent:'lan0',revision:0,original:null,item:{vid:30,name:'Lab',enabled:true}};
+  assert.equal((await request(path)).status,401);
+  assert.equal((await request(path,body)).status,401);
+  await login();
+  assert.equal((await request(path,{...body,parent:'wan0'})).status,409);
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
+  assert.equal((await (await request(path)).json()).items[0].vid,30);
 });

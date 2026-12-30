@@ -92,6 +92,14 @@ case "${1:-}" in
     prepared
     NODE_PATH="$app/firerouter/node_modules" FIREWALLA_STANDALONE=1 \
       unshare --net bin/node --no-addons standalone/check-runtime.js full
+    if [[ -f /etc/firewalla/vlans.json ]]; then
+      NODE_PATH="$app/firerouter/node_modules" bin/node --no-addons -e '
+        const {items}=require("./standalone/vlans").handle("list");
+        if (items.some(v=>v.status!==(v.enabled?"enabled":"disabled")))
+          throw Error("Saved VLAN settings differ from live interfaces");
+        console.log(items.length+" VLAN profiles verified.");
+      '
+    fi
     live installed ;;
   *) exit 2 ;;
 esac

@@ -93,6 +93,7 @@ function route() {
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = link.hash.slice(2);
+  if (page==='vlans') refreshVlans();
   if (page==='storage') refreshStorage();
   if (page==='alerts') { el('alertBanner').hidden=true; drawAlerts(); }
   for (const a of navLinks) {
@@ -122,6 +123,9 @@ function session(active) {
     deviceScroll = 0;
     document.title = 'Firewalla · Local firewall';
     clearAlerts();
+    resetVlan();
+    vlanState=null;
+    el('vlanRows').replaceChildren();
     el('pendingCount').hidden = true;
     el('pendingCount').textContent = '';
     el('linkSummary').replaceChildren();
@@ -2153,4 +2157,67 @@ el('storageForm').onsubmit=event=>{
 el('compactStorage').onclick=()=>{
   if (confirm('Compact the flow database now? Dashboard updates and flow collection may pause while SQLite rewrites the file.'))
     refreshStorage({action:'compact'});
+};
+
+let vlanState=null,vlanOriginal=null,vlanBusy=false;
+function resetVlan() {
+  vlanOriginal=null;
+  el('vlanForm').reset();
+  el('vlanCancel').hidden=true;
+  el('vlanSave').textContent='Add VLAN';
+}
+function vlanEdit(v) {
+  if (vlanBusy) return;
+  vlanOriginal=v.vid;
+  el('vlanName').value=v.name;
+  el('vlanId').value=v.vid;
+  el('vlanEnabled').checked=v.enabled;
+  el('vlanSave').textContent='Save VLAN';
+  el('vlanCancel').hidden=false;
+  el('vlanName').focus();
+}
+async function refreshVlans(change) {
+  if (vlanBusy) return;
+  vlanBusy=true;
+  const status=el('vlanStatus');
+  el('vlanSave').disabled=true;
+  status.textContent=change?'Applying…':'Checking interfaces…';
+  try {
+    const reply=await api('/v1/vlans',change);
+    if (reply.status===401) return session(false);
+    if (reply.status===409) {
+      status.textContent='Check the VLAN ID and name for duplicates, or refresh if settings changed.';
+      return;
+    }
+    if (!reply.ok) throw Error();
+    const state=await reply.json();
+    if (el('dashboard').hidden) return;
+    vlanState=state;
+    resetVlan();
+    el('vlanParent').textContent=state.parent;
+    el('vlanRows').replaceChildren();
+    for (const v of state.items.sort((a,b)=>a.vid-b.vid)) {
+      const label=v.status==='enabled'?(v.carrier?'Up':'No carrier'):v.status;
+      const actions=row('vlanRows',[v.name,v.vid,v.interface,label,bytes(v.rx),bytes(v.tx)]).insertCell();
+      const edit=document.createElement('button'),remove=document.createElement('button');
+      edit.textContent='Edit';
+      edit.onclick=()=>vlanEdit(v);
+      remove.textContent='Delete';
+      remove.onclick=()=>{
+        if (confirm('Delete VLAN '+v.vid+' ('+v.name+')?'))
+          refreshVlans({parent:state.parent,revision:state.revision,original:v.vid,item:null});
+      };
+      actions.append(edit,remove);
+    }
+    status.textContent=state.items.length?state.items.length+' of 32 VLANs configured.':'No VLANs configured.';
+  } catch { status.textContent='VLAN request failed. Check the parent interface and refresh before retrying.'; }
+  finally { vlanBusy=false; el('vlanSave').disabled=!vlanState; }
+}
+el('vlanCancel').onclick=resetVlan;
+el('vlanRefresh').onclick=()=>refreshVlans();
+el('vlanForm').onsubmit=event=>{
+  event.preventDefault();
+  if (!vlanState) return;
+  const item={name:el('vlanName').value.trim(),vid:Number(el('vlanId').value),enabled:el('vlanEnabled').checked};
+  refreshVlans({revision:vlanState.revision,parent:vlanState.parent,original:vlanOriginal,item});
 };

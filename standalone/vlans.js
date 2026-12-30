@@ -1,0 +1,155 @@
+'use strict';
+
+// Serialized by the policy socket's flock. No networkd changes or IP services.
+const fs=require('node:fs');
+const {execFileSync}=require('node:child_process');
+const {add}=require('../firerouter/plugins/interface/vlan');
+const file='/etc/firewalla/vlans.json';
+const read=path=>JSON.parse(fs.readFileSync(path,'utf8'));
+const ip=(...args)=>execFileSync('/usr/sbin/ip',args,{encoding:'utf8',timeout:3000});
+const name=id=>'fwv'+id;
+const alias=(parent,id)=>'firewalla:'+parent+':'+id;
+const exact=(v,keys)=>v && typeof v==='object' && Object.keys(v).length===keys.length && keys.every(k=>Object.hasOwn(v,k));
+function check(state,parent) {
+  if (!exact(state,['revision','parent','items']) || !Number.isSafeInteger(state.revision) ||
+      state.revision<0 || state.parent!==parent || !/^[A-Za-z][A-Za-z0-9_-]{0,14}$/.test(parent) ||
+      !Array.isArray(state.items) || state.items.length>32) throw Error('Invalid VLAN profile');
+  const ids=new Set(),labels=new Set();
+  for (const v of state.items) {
+    if (!exact(v,['vid','name','enabled']) || !Number.isInteger(v.vid) || typeof v.enabled!=='boolean' ||
+      typeof v.name!=='string' || !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}$/.test(v.name) ||
+      v.name.trim()!==v.name || ids.has(v.vid) || labels.has(v.name.toLowerCase())) throw Error('Invalid or duplicate VLAN');
+    add(parent,name(v.vid),v.vid);
+    ids.add(v.vid);
+    labels.add(v.name.toLowerCase());
+  }
+  return state;
+}
+function change(state,request) {
+  if (!exact(request,['revision','parent','original','item']) || request.parent!==state.parent ||
+      request.revision!==state.revision) throw Error('Refresh VLANs');
+  const {original,item}=request;
+  if (original===null ? item===null : !state.items.some(v=>v.vid===original)) throw Error('Unknown VLAN');
+  const items=state.items.filter(v=>v.vid!==original);
+  if (item!==null) items.push(item);
+  return check({parent:state.parent,revision:state.revision+1,items},state.parent);
+}
+
+function manager(parent,run=ip) {
+  const list=()=>JSON.parse(run('-j','-s','-d','link','show'));
+  function inspect(links,id) {
+    const lower=links.find(i=>i.ifname===parent);
+    const matches=links.filter(i=>i.ifname===name(id) || (lower &&
+      (i.link===parent || i.link_index===lower.ifindex) && i.linkinfo?.info_kind==='vlan' && i.linkinfo.info_data?.id===id));
+    if (!matches.length) return {status:'missing'};
+    const i=matches[0];
+    if (matches.length!==1 || !lower || i.ifname!==name(id) || i.ifalias!==alias(parent,id) ||
+        (i.link!==parent && i.link_index!==lower.ifindex) || i.master ||
+        i.linkinfo?.info_kind!=='vlan' || i.linkinfo.info_data?.id!==id ||
+        i.linkinfo.info_data.protocol?.toLowerCase()!=='802.1q') return {status:'conflict'};
+    const stats=i.stats64||i.stats;
+    return {status:i.flags.includes('UP')?'enabled':'down',carrier:i.flags.includes('LOWER_UP'),
+      rx:stats?.rx?.bytes,tx:stats?.tx?.bytes};
+  }
+  function view(state) {
+    const links=list();
+    return {...state,items:state.items.map(v=>{
+      const live=inspect(links,v.vid);
+      if (!v.enabled && live.status==='missing') live.status='disabled';
+      return {...v,...live,interface:name(v.vid)};
+    })};
+  }
+  function apply(before,after,persist) {
+    check(before,parent);
+    check(after,parent);
+    const undo=[];
+    const get=id=>inspect(list(),id).status;
+    function remove(id) {
+      if (!['down','enabled'].includes(get(id))) throw Error('VLAN ownership changed');
+      run('link','delete','dev',name(id));
+    }
+    function create(id) {
+      run(...add(parent,name(id),id,alias(parent,id)));
+      try {
+        // An unnumbered link must not advertise the main LAN's addresses.
+        run('link','set','dev',name(id),'arp','off','addrgenmode','none');
+        run('link','set','dev',name(id),'up');
+        if (get(id)!=='enabled') throw Error('VLAN activation failed');
+      } catch(err) { remove(id); throw err; }
+    }
+    try {
+      const links=list();
+      const wanted=new Set(after.items.filter(v=>v.enabled).map(v=>v.vid));
+      for (const id of wanted) {
+        const status=inspect(links,id).status;
+        if (status==='conflict') throw Error('VLAN already in use');
+        if (status==='missing') {
+          create(id);
+          undo.push(()=>remove(id));
+        } else if (status==='down') {
+          run('link','set','dev',name(id),'up');
+          undo.push(()=>run('link','set','dev',name(id),'down'));
+        }
+      }
+      for (const {vid,enabled} of before.items) {
+        if (!enabled || wanted.has(vid)) continue;
+        const old=inspect(links,vid).status;
+        if (!['enabled','down'].includes(old)) continue;
+        remove(vid);
+        undo.push(()=>{
+          create(vid);
+          if (old==='down') run('link','set','dev',name(vid),'down');
+        });
+      }
+      const result=view(after);
+      if (result.items.some(v=>v.enabled && v.status!=='enabled')) throw Error('VLAN verification failed');
+      persist(after);
+      return result;
+    } catch(err) {
+      for (const fn of undo.reverse()) try { fn(); } catch { console.error('VLAN rollback incomplete'); }
+      throw err;
+    }
+  }
+  return {view,apply};
+}
+
+function handle(request) {
+  const {lan}=require('./lan-web').profile();
+  const current=check(fs.existsSync(file)?read(file):{revision:0,parent:lan,items:[]},lan);
+  const driver=manager(lan);
+  if (request==='list') return driver.view(current);
+  if (fs.existsSync('/etc/firewalla/safeguard-checkpoint')) throw Error('Network trial pending');
+  let next;
+  try { next=change(current,request); } catch { return {error:'invalid'}; }
+  return driver.apply(current,next,data=>{
+    fs.writeFileSync(file+'.new',JSON.stringify(data)+'\n',{mode:0o600,flush:true});
+    fs.renameSync(file+'.new',file);
+  });
+}
+function lifecycle(action) {
+  if (!fs.existsSync(file)) return;
+  const saved=read(file);
+  const state=check(saved,saved.parent);
+  const empty={...state,items:[]};
+  const driver=manager(state.parent);
+  if (action==='cleanup') return driver.apply(state,empty,()=>{});
+  const pending=read('/run/firewalla-network/pending.json');
+  if (state.parent!==pending.lan || pending.id!==fs.readFileSync('/etc/firewalla/confirmed','utf8').trim())
+    throw Error('VLAN parent differs from confirmed LAN');
+  driver.apply(empty,state,()=>{});
+}
+module.exports={check,change,manager,handle,lifecycle};
+if (require.main===module) {
+  if (process.argv[2]!=='selftest' || fs.readlinkSync('/proc/self/ns/net')===fs.readlinkSync('/proc/1/ns/net'))
+    throw Error('Isolated network namespace required');
+  ip('link','add','testlan','type','dummy');
+  ip('link','set','testlan','up');
+  const test=manager('testlan');
+  const empty={revision:0,parent:'testlan',items:[]};
+  const one={...empty,items:[{vid:20,name:'Test',enabled:true}]};
+  test.apply(empty,one,()=>{});
+  if (JSON.parse(ip('-j','address','show','dev',name(20)))[0].addr_info?.length)
+    throw Error('Unexpected address on VLAN');
+  test.apply(one,empty,()=>{});
+  if (test.view(one).items[0].status!=='missing') throw Error('Test VLAN removal failed');
+}

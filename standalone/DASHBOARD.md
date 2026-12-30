@@ -158,6 +158,23 @@ By default, details expire after 24 hours or when the shared 500,000-row cap is 
 Hourly totals cover the current hour and 23 prior hours. Daily totals cover today
 and six prior UTC days. Missing intervals can also mean capture was offline.
 
+## VLANs
+
+Use **VLANs** to create a tagged interface on the confirmed LAN. Leave the
+existing LAN untagged. Enter a unique name (up to 32 characters) and an ID
+from 1 to 4094. For example, Guest with ID 30 creates `fwv30`. Clear
+**Enabled** to save the definition without creating a live interface.
+
+Use **Refresh** to read carrier status and counters since link creation.
+**Edit** can rename, retag, enable or disable a VLAN. **Delete** removes its
+definition and managed link. Retagging or disabling interrupts that tagged
+interface. A conflict indicates another link is using the name or tag.
+
+A matching tagged port is needed on the connected switch or AP. An up link
+does not prove the peer is configured. This phase provides Ethernet tagging
+only. Keep management and client traffic on the existing LAN until routed
+networks and isolation policies are configured in later phases.
+
 ## Storage
 
 Open **Storage** for a snapshot of the filesystem containing the flow database,
