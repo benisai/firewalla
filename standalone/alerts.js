@@ -55,6 +55,7 @@ function observe(previous, snapshot, now) {
     const name=String(d?.name || d?.bname || mac).slice(0,64);
     emit(type,title,name,{'p.device.mac':mac,'p.device.name':name,'p.device.ip':d?.ipv4Addr || d?.ipv4,...fields});
   }
+  if (snapshot.scans) require('./intrusion').observe(state,snapshot,now,notify);
   if (policy && snapshot.threatBatch)
     state.threats=intel.detect(policy.protect||intel.empty,snapshot.threatBatch,snapshot.devices||[],now,state.threats,notify);
   if (policy) {

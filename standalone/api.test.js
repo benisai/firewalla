@@ -24,6 +24,7 @@ async function fixture(t) {
   const groupsCore=require(process.cwd()+'/standalone/groups');
   const quotaCore=require(process.cwd()+'/standalone/quotas');
   const intel=require(process.cwd()+'/standalone/protect');
+  let intrusion={revision:0,mode:'monitor'},containment=[];
   let protect=intel.empty;
   let quotas=quotaCore.empty;
   let qos=require(process.cwd()+'/standalone/qos').empty;
@@ -62,7 +63,17 @@ async function fixture(t) {
       if (action==='list') return {entries:lists[list],matched:lists[list].length};
       return {ok:true};
     },
-    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,protect,quotas,qos,qosActive:qos.enabled}),
+    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,intrusion,containment,protect,quotas,qos,qosActive:qos.enabled}),
+    intrusion:value=>{
+      intrusion={...value,revision:value.revision+1};
+      containment=[];
+      return deviceControl.state();
+    },
+    contain:(revision,targets)=>{
+      assert.equal(revision,intrusion.revision);
+      containment=require(process.cwd()+'/standalone/intrusion').add(containment,targets,now);
+      return deviceControl.state();
+    },
     protect:value=>{
       protect=intel.change(protect,value);
       return deviceControl.state();
@@ -139,7 +150,7 @@ async function fixture(t) {
     assert.match(value,/HttpOnly; SameSite=Strict/);
     cookie = value.split(';')[0];
   }
-  return {url, key, login, request, batch, snapshot, syncQuotas:app.locals.syncQuotas,collect:app.locals.collectFlows, advance:ms=>{now+=ms;}};
+  return {url, key, login, request, batch, snapshot, inspect:app.locals.inspect, syncQuotas:app.locals.syncQuotas,collect:app.locals.collectFlows, advance:ms=>{now+=ms;}};
 }
 
 test('public assets are local, data requires login, cross-origin writes denied', async t => {
@@ -230,6 +241,10 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.check('#unreadOnly');
   await page.click('#markAll');
   await page.waitForSelector('#alertStatus:text("All caught up")');
+  await visit('Intrusion Detection');
+  await page.selectOption('#idsMode','prevent');
+  await page.click('#idsSave');
+  await page.waitForSelector('#idsStatus:text("Prevention")');
   await visit('Active Protect');
   await page.fill('#protectTargets','Example.test');
   await page.click('#protectSave');
@@ -817,4 +832,21 @@ test('quotas reject fabricated totals and unknown scopes, reconcile without brow
   assert.equal(data.quotaUsage[0].usage,1000048);
   assert.equal(data.policies.quotas.over[mac],data.quotaUsage[0].end);
   assert.equal(data.policies.quotas.revision,2);
+});
+
+test('intrusion endpoint checks revisions and only prevents in opt-in mode',async t=>{
+  const {login,request,snapshot,inspect}=await fixture(t);
+  const url='/v1/policy/intrusion',edit={revision:0,mode:'prevent'};
+  assert.equal((await request(url,edit)).status,401);
+  await login();
+  assert.equal((await request(url,{...edit,mode:'invalid'})).status,400);
+  snapshot.threatBatch={interface:'lan0',checkedAt:snapshot.observedAt,attempts:Array.from({length:15},(_,i)=>
+    ({mac,sh:'10.0.0.8',dh:'8.8.8.8',dp:i+1,ts:Math.floor(snapshot.observedAt/1000)}))};
+  await inspect(snapshot);
+  assert.equal(snapshot.scans.length,1);
+  assert.equal(snapshot.containment,undefined);
+  assert.equal((await request(url,edit)).status,200);
+  assert.equal((await request(url,edit)).status,409);
+  await inspect(snapshot);
+  assert.equal(snapshot.containment.length,1);
 });

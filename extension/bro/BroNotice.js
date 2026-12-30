@@ -169,7 +169,7 @@ class BroNotice {
     if (sysManager.isLocalIP(target)) {
       dstName = await hostTool.getName(target);
     }
-    alarm['p.message'] = `${srcName ? srcName : scanner} was scanning ports of ${dstName ? dstName + `(${target})`: target}.`;
+    alarm['p.message'] = require('../../net2/zeekRecords').scanMessage(scanner,target,srcName,dstName);
     return true;
   }
 

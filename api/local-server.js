@@ -10,6 +10,7 @@ const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
 const {identify}=require('../standalone/identity');
 const {getPreferredName} = require('../util/hostNames');
 const isMac = require('../net2/isMacAddress');
+const ids=require('../standalone/intrusion');
 const intel=require('../standalone/protect');
 const quotaCore=require('../standalone/quotas');
 const qosCore=require('../standalone/qos');
@@ -31,6 +32,8 @@ const {openHistory,maxPages} = require('../standalone/zeek/history');
 
 const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
+  intrusion:intrusion=>sendDevice({intrusion}),
+  contain:(revision,contain)=>sendDevice({revision,contain}),
   protect:protect=>sendDevice({protect}),
   quotas:(quotas,groupRevision)=>sendDevice({quotas,groupRevision}),
   qos: qos=>sendDevice({qos}),
@@ -220,6 +223,9 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
           res.locals.snapshot.policies = state;
           res.locals.snapshot.quotaUsage=quotaReport(state).rows;
           res.locals.snapshot.quotaError=!!app.locals.quotaError;
+          res.locals.snapshot.ipsError=!!app.locals.ipsError;
+          res.locals.snapshot.idsLive=Array.isArray(app.locals.threatBatch?.attempts) && now()-lastLan<45000 &&
+            data.zeek?.state==='running' && !data.zeek.flowError && data.zeek.interface===app.locals.threatBatch.interface;
           res.locals.snapshot.quotaLive=now()-lastLan<45000;
           res.locals.snapshot.catalog={...customCore.apps.catalog,...customCore.geo.catalog};
           res.locals.snapshot.appMatches=customCore.apps.describe(state.custom,state.addresses||{});
@@ -288,6 +294,27 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     }
     return {intf,checkedAt:batch.checkedAt,addresses:[...addresses],records:batch.rows.length};
   }
+  let inspecting=false;
+  app.locals.inspect=async snapshot=>{
+    if (!deviceControl?.contain || inspecting) return;
+    inspecting=true;
+    try {
+      const state=deviceControl.state();
+      const config=state.intrusion||ids.empty;
+      app.locals.ipsError=false;
+      if (config.mode==='off') return;
+      snapshot.scans=ids.detect(snapshot,now());
+      if (config.mode!=='prevent') return;
+      snapshot.containment=ids.active(state.containment||[],now());
+      const missing=snapshot.scans.filter(r=>!snapshot.containment.some(c=>ids.key(c)===ids.key(r)));
+      if (!missing.length) return;
+      const applied=await deviceControl.contain(config.revision,missing.map(({mac,host,port})=>({mac,host,port})));
+      snapshot.containment=applied.containment;
+      if (missing.some(r=>!snapshot.containment.some(c=>ids.key(c)===ids.key(r)))) throw Error('Containment capacity reached');
+    } catch {
+      snapshot.ipsError=app.locals.ipsError=true;
+    } finally { inspecting=false; }
+  };
   app.locals.collectFlows = async () => {
     history.prune(now());
     const raw = await store.snapshot();
@@ -361,6 +388,14 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       catch { res.sendStatus(503); }
     };
   }
+  app.post('/v1/policy/intrusion',async (req,res)=>{
+    const {blocks,policies}=res.locals.snapshot;
+    if (!blocks || !deviceControl?.intrusion) return res.sendStatus(503);
+    try { ids.check(req.body); } catch { return res.sendStatus(400); }
+    if (req.body.revision!==(policies.intrusion||ids.empty).revision) return res.sendStatus(409);
+    try { res.json((await deviceControl.intrusion(req.body)).intrusion); }
+    catch { res.sendStatus(503); }
+  });
   app.post('/v1/policy/protect',async (req,res)=>{
     const {blocks,policies}=res.locals.snapshot;
     if (!blocks || !deviceControl?.protect) return res.sendStatus(503);
@@ -504,7 +539,7 @@ async function start() {
   };
   let reading=false;
   async function pollAlerts() {
-    if (!alerts || reading) return;
+    if (reading) return;
     reading=true;
     try {
       let snapshot;
@@ -514,7 +549,8 @@ async function start() {
       if (snapshot?.zeek?.state==='running' && !snapshot.zeek.flowError &&
           snapshot.interfaces?.some(i=>i.type==='lan' && i.name===snapshot.zeek.interface && i.name===app.locals.threatBatch?.interface))
         snapshot.threatBatch=app.locals.threatBatch;
-      alerts.collect(snapshot);
+      if (snapshot?.threatBatch) await app.locals.inspect(snapshot);
+      alerts?.collect(snapshot);
     } catch (err) { console.error('Alert collection:',err.message); }
     finally { reading=false; }
   }

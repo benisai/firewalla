@@ -5,7 +5,7 @@ const path = require('node:path');
 const {isIP} = require('node:net');
 const flowEndpoints = require('../../net2/flowEndpoints');
 const isMac = require('../../net2/isMacAddress');
-const {dnsKey,limitDnsAnswers,fillUDPBytes,validateCounters} = require('../../net2/zeekRecords');
+const {failedHandshake,dnsKey,limitDnsAnswers,fillUDPBytes,validateCounters} = require('../../net2/zeekRecords');
 const snapshot = '/run/firewalla-zeek/flows.json';
 const limit = 4096;
 const streams = ['dhcp','dns','http','ssl','conn_long','conn'];
@@ -63,6 +63,7 @@ function tail(file, accept) {
 
 function reader(dir, iface, since = Date.now()/1000, now = Date.now) {
   const fingerprints=require('./fingerprints').collector();
+  const attempts = new Map();
   const negatives = new Map();
   const names = new Map(), connections = new Map(), answers = new Map();
   // Scope DNS hints to one client. A shared CDN address is not evidence of
@@ -121,6 +122,12 @@ function reader(dir, iface, since = Date.now()/1000, now = Date.now) {
     if (!isIP(sh) || !isIP(dh) || sh === dh || !['tcp','udp','icmp','icmp6'].includes(r.proto) ||
         ![sp,dp].every(p=>validCount(p) && p<=65535) || !validCount(ob) || !validCount(rb) ||
         !Number.isFinite(du) || du < 0 || r.ts+du > now()/1000+60) return;
+    // Keep failed handshakes separate from traffic accounting and quota usage.
+    const source=mac(r.orig_l2_addr);
+    if (type==='conn' && source && r.proto==='tcp' && dp && !ob && !rb &&
+        isIP(sh)===4 && isIP(dh)===4 && ['REJ','S0','RSTOS0'].includes(r.conn_state) &&
+        failedHandshake({...r,orig_bytes:ob,resp_bytes:rb}))
+      remember(attempts,r.uid,{ts:r.ts,mac:source,sh,dh,dp});
     // No appliance speed ceiling: a gigabit Ubuntu NIC can exceed the board default.
     if ((!ob && !rb) || !validateCounters({...r,orig_bytes:ob,resp_bytes:rb},{missedBytesRatio:0.98})) return;
     const ongoing = type === 'conn_long';
@@ -155,7 +162,8 @@ function reader(dir, iface, since = Date.now()/1000, now = Date.now) {
       }
       rows.sort((a,b)=>(b.ts+b.du)-(a.ts+a.du));
       for (const [key,event] of negatives) if (event.ts<checkedAt/1000-60) negatives.delete(key);
-      return {interface:iface,checkedAt,rows,fingerprints:fingerprints.samples(connections,checkedAt/1000),negatives:[...negatives.values()]};
+      for (const [uid,r] of attempts) if (r.ts<checkedAt/1000-120) attempts.delete(uid);
+      return {interface:iface,checkedAt,rows,attempts:[...attempts.values()],fingerprints:fingerprints.samples(connections,checkedAt/1000),negatives:[...negatives.values()]};
     }
   };
 }

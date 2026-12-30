@@ -76,6 +76,7 @@ function refreshPage() {
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
   if (page === 'groups') renderGroups();
+  if (page === 'intrusion') renderIntrusion();
   if (page === 'protect') renderProtect();
   if (page === 'quotas') renderQuotas();
   if (page === 'qos') renderQueue();
@@ -134,6 +135,9 @@ function session(active) {
     el('quotaDialog').close();
     el('quotaForm').reset();
     for (const id of ['quotaRows','quotaStatus','quotaScope','quotaError','quotaResult']) el(id).replaceChildren();
+    idsRevision=null;
+    el('idsForm').reset();
+    for (const id of ['idsStatus','idsResult','idsRules']) el(id).replaceChildren();
     protectEdit=null;
     el('protectForm').reset();
     el('protectStatus').textContent=el('protectResult').textContent='';
@@ -1960,4 +1964,49 @@ el('protectForm').onsubmit=async event=>{
     result.textContent='Protection saved.';
   } catch (err) { result.textContent=err.message; }
   finally { el('protectForm').inert=false; }
+};
+
+let idsRevision=null;
+function renderIntrusion() {
+  const p=data.policies?.intrusion||{revision:0,mode:'monitor'};
+  if (idsRevision===null) el('idsMode').value=p.mode;
+  el('idsSave').disabled=!data.blocks;
+  el('idsStatus').textContent=!data.blocks?'Device controls unavailable.':
+    [{monitor:'Monitoring',prevent:'Prevention',off:'Off'}[p.mode],
+      data.idsLive?'LAN capture live':'Waiting for LAN capture',
+      p.mode==='prevent' && data.ipsError?'Could not install all rules. Check the device service journal.':''].filter(Boolean).join(' · ');
+  const list=el('idsRules');
+  list.replaceChildren();
+  for (const rule of data.policies?.containment||[]) {
+    if (rule.until<=data.observedAt) continue;
+    const device=data.devices.find(d=>d.mac===rule.mac);
+    const row=document.createElement('p');
+    row.textContent=(device?.name||rule.mac)+' → '+(rule.host||'TCP port '+rule.port)+' · Until '+new Date(rule.until).toLocaleTimeString();
+    list.append(row);
+  }
+  if (!list.childElementCount) list.textContent='No temporary rules.';
+}
+el('idsMode').onchange=()=>{
+  idsRevision??=data.policies?.intrusion?.revision||0;
+  el('idsResult').textContent='';
+};
+el('idsForm').onsubmit=async event=>{
+  event.preventDefault();
+  const output=el('idsResult');
+  const revision=idsRevision??(data.policies?.intrusion?.revision||0);
+  el('idsForm').inert=true;
+  try {
+    const res=await api('/v1/policy/intrusion',{revision,mode:el('idsMode').value});
+    if (res.status===401) return session(false);
+    if (res.status===409) {
+      idsRevision=null;
+      await refresh();
+      throw Error('Settings changed. Review the current mode and try again.');
+    }
+    if (!res.ok) throw Error('Could not apply intrusion settings. Check the device service journal.');
+    idsRevision=null;
+    await refresh();
+    output.textContent='Mode saved.';
+  } catch (err) { output.textContent=err.message; }
+  finally { el('idsForm').inert=false; }
 };

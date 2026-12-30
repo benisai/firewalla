@@ -120,4 +120,15 @@ function dnsKey(ip) {
   return require('util').format("rdns:ip:%s", ip);
 }
 
-module.exports = {dnsKey,limitDnsAnswers,validateCounters,fillUDPBytes,subtractPrevious};
+function failedHandshake(obj) {
+  return (obj.conn_state == "REJ" ||
+          obj.conn_state == "RSTOS0" || obj.conn_state == "RSTRH" ||
+          obj.conn_state == "SH" || obj.conn_state == "SHR" ||
+          obj.conn_state == "S0") && (obj.orig_bytes == 0 || obj.resp_bytes == 0);
+}
+
+function scanMessage(scanner,target,srcName,dstName) {
+  return `${srcName ? srcName : scanner} was scanning ports of ${dstName ? dstName + `(${target})`: target}.`;
+}
+
+module.exports = {failedHandshake,scanMessage,dnsKey,limitDnsAnswers,validateCounters,fillUDPBytes,subtractPrevious};

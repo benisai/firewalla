@@ -7,6 +7,7 @@ const {execFileSync}=require('node:child_process');
 const policies=require('./policies');
 const groups=require('./groups');
 const rules=require('./custom-rules');
+const ids=require('./intrusion');
 const intel=require('./protect');
 const quotas=require('./quotas');
 const qos=require('./qos');
@@ -22,7 +23,7 @@ const root='/etc/firewalla/';
 const limit=64*1024*1024;
 const magic=Buffer.from('FWBACK01');
 const files={
-  protect:['protect.json',{protect:intel.empty}],quotas:['quotas.json',quotas.empty],manual:['policies.json',[]],blocked:['device-blocks.json',[]],
+  intrusion:['intrusion.json',ids.empty],protect:['protect.json',{protect:intel.empty}],quotas:['quotas.json',quotas.empty],manual:['policies.json',[]],blocked:['device-blocks.json',[]],
   isolated:['device-quarantine.json',[]],auto:['new-devices.json',quarantine.defaults],
   groups:['device-groups.json',groups.empty],schedules:['device-schedules.json',{}],
   rules:['custom-rules.json',{custom:rules.empty}],queue:['qos.json',qos.empty]
@@ -74,6 +75,8 @@ function validate(data) {
   const p=data.policy;
   if (!Object.hasOwn(p,'quotas')) p.quotas=quotas.empty;
   if (!Object.hasOwn(p,'protect')) p.protect=intel.empty;
+  if (!Object.hasOwn(p,'intrusion')) p.intrusion=ids.empty;
+  ids.check(p.intrusion);
   exact(p,Object.keys(files));
   intel.check(p.protect);
   quotas.check(p.quotas);
@@ -304,6 +307,8 @@ async function main(action,path) {
   const password=fs.readFileSync(0,'utf8');
   const next=action==='--backup'?null:load(path,password);
   if (next) console.log(summary(next));
+  if (action==='--restore' && next.policy.intrusion.revision)
+    requireValid(fs.existsSync('/opt/firewalla/standalone/intrusion.js'),'Install --intrusion before restoring IDS settings');
   if (action==='--restore' && next.policy.protect.revision)
     requireValid(fs.existsSync('/opt/firewalla/standalone/protect.js'),'Install --protect before restoring threat intelligence');
   if (action==='--restore' && next.policy.quotas.rules.length)

@@ -403,3 +403,15 @@ For example, the initial request can be
 Use lowercase unique entries, at most 512 total including 32 domains and
 10,000 serialized characters. Modes are `off`, `monitor` and `block`.
 Turning protection off keeps the list. See [limitations](../CHG-NOTES/phase-6x-protect.md).
+
+### Intrusion Detection
+
+Upgrade a configured router with `sudo bash install-firewalla-ubuntu.sh --intrusion`.
+Sign back in and check for **LAN capture live** under **Intrusion Detection**.
+Review **Alerts** in Monitor mode before selecting Prevent. Both Monitor and Off
+clear temporary rules. The Active Protect threat list operates independently.
+
+Authenticated `POST /v1/policy/intrusion` accepts a mode and the current revision,
+for example `{"revision":0,"mode":"monitor"}`. Modes are `monitor`, `prevent` and
+`off`. Stale edits return HTTP 409. The dashboard reads `policies.intrusion` and
+`policies.containment` from the snapshot. See [coverage](../CHG-NOTES/phase-6y-intrusion.md).

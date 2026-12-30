@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 const {isIPv4} = require('node:net');
 const {Address4} = require('ip-address');
+const ids=require('./intrusion');
 const intel=require('./protect');
 const quotaCore=require('./quotas');
 const qosCore=require('./qos');
@@ -154,7 +155,10 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const grouping=action==='device' && Object.hasOwn(request||{},'group');
   const scheduleFile=config+'device-schedules.json';
   const scheduling=action==='device' && Object.hasOwn(request||{},'schedule');
-  const file = protecting ? threatFile : metering ? quotaFile : shaping ? qosFile : editing ? ruleFile : grouping ? groupFile : scheduling ? scheduleFile : changingIsolation ? isolated : blocks;
+  const idsFile=config+'intrusion.json';
+  const configuring=action==='device' && Object.hasOwn(request||{},'intrusion');
+  const containing=action==='device' && Object.hasOwn(request||{},'contain');
+  const file = configuring ? idsFile : protecting ? threatFile : metering ? quotaFile : shaping ? qosFile : editing ? ruleFile : grouping ? groupFile : scheduling ? scheduleFile : changingIsolation ? isolated : blocks;
   const status = runtime + 'policies.json';
   const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
   const auto = fs.existsSync(config+'new-devices.json') ? read(config+'new-devices.json') : quarantine.defaults;
@@ -178,15 +182,20 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const disk=fs.existsSync(ruleFile)?read(ruleFile):{custom:customCore.empty,addresses:{}};
   let custom=disk.custom;
   const cache=current?.addresses||disk.addresses;
-  const oldLines=intel.lines(protect,previousMaps).concat(customCore.expand(custom,priorGroups,cache,validMac));
+  const priorIds=fs.existsSync(idsFile)?ids.check(read(idsFile)):ids.empty;
+  let intrusion=priorIds;
+  const priorHolds=current?.containment||[];
+  let containment=changingIsolation?priorHolds:ids.active(priorHolds,now);
+  const oldLines=ids.lines(priorHolds).concat(intel.lines(protect,previousMaps),customCore.expand(custom,priorGroups,cache,validMac));
   const previous=combined(base,saved,current?.scheduled,oldLines);
-  const prior=protecting?savedIntel:metering?priorQuotas:shaping?oldQos:editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
+  const prior=configuring?priorIds:protecting?savedIntel:metering?priorQuotas:shaping?oldQos:editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
   let blocked = saved;
   if (current) {
     if (current.digest !== digest && !(current.digest === undefined && current.rules === 0 &&
         !fs.existsSync(manual) && !saved.length)) throw Error('Reload manual policies first');
     if (JSON.stringify(current.blocked || []) !== JSON.stringify(saved)) throw Error('Block state mismatch');
     if (JSON.stringify(current.quarantined || []) !== JSON.stringify(priorIsolation)) throw Error('Quarantine state mismatch');
+    if (JSON.stringify(current.intrusion||ids.empty)!==JSON.stringify(priorIds)) throw Error('Intrusion state mismatch');
     if (JSON.stringify(current.protect||intel.empty)!==JSON.stringify(protect)) throw Error('Active Protect state mismatch');
     if (JSON.stringify(current.quotas||quotaCore.empty)!==JSON.stringify(priorQuotas)) throw Error('Quota state mismatch');
     if (JSON.stringify(current.qos||qosCore.empty)!==JSON.stringify(oldQos)) throw Error('Queue state mismatch');
@@ -194,7 +203,22 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     if (JSON.stringify(current.groups||groupsCore.empty)!==JSON.stringify(priorGroups)) throw Error('Group state mismatch');
     if (JSON.stringify(current.schedules||{})!==JSON.stringify(original)) throw Error('Schedule state mismatch');
   }
-  if (protecting) {
+  if (configuring) {
+    if (Object.keys(request).length!==1 || ids.check(request.intrusion).revision!==priorIds.revision)
+      throw Error('Refresh intrusion settings');
+    intrusion=ids.check({revision:priorIds.revision+1,mode:request.intrusion.mode});
+    if (intrusion.mode!=='prevent') containment=[];
+    else if (install===apply) {
+      // Refuse to enable prevention if the running kernel lacks timed matches.
+      const probe=ids.lines([{mac:'02:00:00:00:00:01',port:22,until:now+600000}]);
+      execFileSync('/usr/sbin/iptables-restore',['--wait','5','--noflush','--test'],
+        {input:combined([],[],{},probe).input,timeout:10000});
+    }
+  } else if (containing) {
+    if (Object.keys(request).length!==2 || request.revision!==intrusion.revision || intrusion.mode!=='prevent')
+      throw Error('Prevention disabled or changed');
+    containment=ids.add(containment,request.contain,now);
+  } else if (protecting) {
     if (Object.keys(request).length!==1) throw Error('Invalid Active Protect request');
     protect=intel.change(protect,request.protect);
   } else if (metering) {
@@ -235,7 +259,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   if (action==='init') for (const entry of Object.values(addresses)) entry.stale=true;
   const threatMaps=intel.resolve(protect,previousMaps,protecting?lookup:query,now);
   if (action==='init') for (const record of Object.values(threatMaps)) record.stale=true;
-  const lines=intel.lines(protect,threatMaps).concat(customCore.expand(custom,groups,addresses,validMac));
+  const lines=ids.lines(containment).concat(intel.lines(protect,threatMaps),customCore.expand(custom,groups,addresses,validMac));
   const same=action==='tick' && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
     JSON.stringify(oldLines)===JSON.stringify(lines);
   if (same && JSON.stringify(previousMaps)===JSON.stringify(threatMaps) && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
@@ -243,12 +267,12 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const plan=combined(base,blocked,scheduled,lines);
   const rebuild=shaping || action==='init' || action==='reload' || (grouping && qos.enabled &&
     JSON.stringify(qosCore.classes(qos,groups))!==JSON.stringify(qosCore.classes(oldQos,priorGroups)));
-  const next = {protect,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
-  const changed = action === 'device';
-  const content=protecting?{protect,threatMaps}:metering?quotas:shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
+  const next = {intrusion,containment,protect,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
+  const changed = action === 'device' && !containing;
+  const content=configuring?intrusion:protecting?{protect,threatMaps}:metering?quotas:shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
   if (changed) fs.writeFileSync(file+'.new',JSON.stringify(content),{mode:0o600});
   // Restore quarantine before replacing FireRouter's initial forwarding guard.
-  if ((!changed && action!=='tick') || changingIsolation) isolate(quarantined,action,auto);
+  if ((!changed && !containing && action!=='tick') || changingIsolation) isolate(quarantined,action,auto);
   const replaceFirewall=!changingIsolation && !same;
   const wanted=customCore.geo.required(custom,groups);
   const priorSets=customCore.geo.required(disk.custom,priorGroups);
@@ -277,7 +301,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     if (changed) fs.renameSync(file + '.new', file);
     fs.renameSync(status + '.new', status);
   } catch (err) {
-    if (action==='tick' && !same) install(previous);
+    if ((action==='tick' && !same) || containing) install(previous);
     if (changed) {
       if (rebuild) {
         try { shape(oldQos,priorGroups,action); }

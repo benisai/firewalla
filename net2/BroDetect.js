@@ -78,7 +78,7 @@ const APP_MAP_SIZE = 1000;
 const SIG_MAP_SIZE = 1000;
 const PROXY_CONN_SIZE = 100;
 const DNS_CACHE_SIZE = 100;
-const {limitDnsAnswers,validateCounters,fillUDPBytes,subtractPrevious} = require('./zeekRecords');
+const {failedHandshake,limitDnsAnswers,validateCounters,fillUDPBytes,subtractPrevious} = require('./zeekRecords');
 // max age (seconds) of a bpid block marker, checked against its own write time (bpidts) rather
 // than the conn hash's TTL, which slides forward on every read and would otherwise let a stale
 // marker suppress a flow indefinitely
@@ -918,10 +918,7 @@ class BroDetect {
       if (obj.proto == "tcp") {
         // beware that OTH may occur in long lasting connections intermittently
         // states count as normal: S1, S2, S3, SF, RSTO, RSTR, OTH
-        if ((obj.conn_state == "REJ" ||
-          obj.conn_state == "RSTOS0" || obj.conn_state == "RSTRH" ||
-          obj.conn_state == "SH" || obj.conn_state == "SHR" ||
-          obj.conn_state == "S0") && (obj.orig_bytes == 0 || obj.resp_bytes == 0)) {
+        if (failedHandshake(obj)) {
           log.debug("Conn:Drop:State:P1", obj.conn_state, data);
           // return directly for the traffic flagged as 's'
           return;

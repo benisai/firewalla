@@ -20,6 +20,7 @@
     <a href="#/alerts" aria-label="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20q2 3 4 0"/></svg>Alerts<span id="alertCount" hidden></span></a>
     <a href="#/devices" aria-label="Devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16H3V4h14v4M8 16v4m-4 0h8 M15 10h6v11h-6z"/></svg>Devices<span id="pendingCount" hidden></span></a>
     <a href="#/groups" aria-label="Groups"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8m2 2q4 1 4 7"/></svg>Groups</a>
+    <a href="#/intrusion" aria-label="Intrusion Detection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5m0 10v5M2 12h5m10 0h5M12 4a8 8 0 1 0 .1 0M12 10a2 2 0 1 0 .1 0"/></svg>Intrusion Detection</a>
     <a href="#/protect" aria-label="Active Protect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6ZM8 12l3 3 5-6"/></svg>Active Protect</a>
     <a href="#/quotas" aria-label="Quotas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a9 9 0 1 0 11 11H10zM14 2v8h8a9 9 0 0 0-8-8Z"/></svg>Quotas</a>
     <a href="#/qos" aria-label="Smart Queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h12m4 0h2"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Smart Queue</a>
@@ -159,6 +160,23 @@
         <thead><tr><th>Name</th><th>IP address</th><th>MAC address</th><th>Activity</th><th>Last seen</th><th>Actions</th></tr></thead>
         <tbody id="devices"></tbody>
       </table></div>
+    </section>
+    <section class="panel" data-pages="intrusion">
+      <div class="bar"><h2>Outbound scan detection</h2><a href="#/alerts">View alerts</a></div>
+      <p id="idsStatus"></p>
+      <p>Zeek watches failed TCP connections from LAN devices to public IPv4 addresses over two minutes.</p>
+      <ul>
+        <li>15 different ports on one host</li>
+        <li>25 different hosts on the same port (22, 23, 445, 3389 or 5900)</li>
+      </ul>
+      <p>Monitoring reports possible scans. Prevention also stops new forwarded TCP connections from that device to the host or port for 10 minutes. Legitimate retries can trigger alerts. Switching to Monitor or Off clears temporary rules.</p>
+      <form id="idsForm" class="bar">
+        <label>Mode <select id="idsMode"><option value="monitor">Monitor</option><option value="prevent">Prevent</option><option value="off">Off</option></select></label>
+        <button class="primary" id="idsSave">Save mode</button>
+      </form>
+      <p role="status" id="idsResult"></p>
+      <h3>Temporary rules</h3>
+      <div id="idsRules"></div>
     </section>
     <section class="panel" data-pages="protect">
       <div class="bar"><h2>Active Protect</h2><a href="#/alerts">View alerts</a></div>

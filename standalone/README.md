@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6X
+## Project checklist through Phase 6Y
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -21,6 +21,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6V. [Device and group data quotas](../CHG-NOTES/phase-6v-quotas.md).
 - [x] 6W. [Local device identification and fingerprinting](../CHG-NOTES/phase-6w-identity.md).
 - [x] 6X. [Active Protect and local threat intelligence](../CHG-NOTES/phase-6x-protect.md).
+- [x] 6Y. [Local intrusion detection and prevention](../CHG-NOTES/phase-6y-intrusion.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -635,3 +636,14 @@ See [Phase 6W](../CHG-NOTES/phase-6w-identity.md).
 - [ ] Verify live matches, rule counters, DNS refresh, disable and reboot on Ubuntu.
 
 See [Phase 6X](../CHG-NOTES/phase-6x-protect.md).
+
+### Phase 6Y — Intrusion detection and prevention
+
+- [x] Separate failed TCP handshakes from traffic history and quota accounting.
+- [x] Detect outbound port and address scans using LAN Zeek evidence and current device assignments.
+- [x] Show local alerts and temporary rules. Require explicit opt-in for prevention.
+- [x] Install on fresh systems and via `--intrusion`. Include mode in backups.
+- [x] Test packaged code, dashboard controls, expiry and simulated upgrade from 6X.
+- [ ] Verify LAN capture, kernel time match, rule counters and expiry on the Ubuntu router.
+
+See [Phase 6Y](../CHG-NOTES/phase-6y-intrusion.md).
