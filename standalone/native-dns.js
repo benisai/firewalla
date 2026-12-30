@@ -23,7 +23,7 @@ function config(gateway) {
 function commands(text) {
   const sets={block:['*.'+probe],allow:[]};
   for (const line of text.split('\n')) {
-    if (!line || line.startsWith('#')) continue;
+    if (!line || line.startsWith('#') || /^server=[\d.]+(?:#\d+)?$/.test(line)) continue;
     const m=/^server=\/([^/]+)\/(#?)$/.exec(line);
     if (!m || !valid(m[1])) throw Error('Invalid DNS rule');
     sets[m[2]?'allow':'block'].push('*.'+m[1]);

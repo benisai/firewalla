@@ -5,7 +5,7 @@ self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
-adModules=(standalone/{subscriptions.js,dns-history.js,native-build.sh,native-dns.js,firewalla-dns-native.service,adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/{adblockCore,dnsAuditCore}.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
+adModules=(extension/dnscrypt/{config.js,defaultServers.json,dnscrypt.template.toml,LICENSE} standalone/{install-doh.sh,doh.js,doh.conf,firewalla-doh@.service,subscriptions.js,dns-history.js,native-build.sh,native-dns.js,firewalla-dns-native.service,adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/{adblockCore,dnsAuditCore}.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
 flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{flows,history}.js)
 hostModules=(net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
@@ -110,6 +110,9 @@ case ${1:-} in
     install -m 755 "$work/installer" "$out"
     echo "$out"
     exit 0 ;;
+  --doh)
+    [[ $# == 1 ]] || die 'Usage: --doh'
+    bash "$self" --adblock-ui ;;
   --native-dns|--stock-dns)
     [[ $# == 1 ]] || die 'Expected one DNS option'
     if [[ $1 == --native-dns ]]; then bash "$self" --adblock-ui; fi ;;
@@ -136,7 +139,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--native-dns|--stock-dns|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -160,6 +163,11 @@ flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
 dnsPolicy=firewalla-dns-policy.service
 dnsPlain=firewalla-dns-plain.service
+if [[ ${1:-} == --doh ]]; then
+  [[ -f $app/.firewalla-managed && ! -L $app && ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
+  bash "$app/standalone/install-doh.sh"
+  exit 0
+fi
 if [[ ${1:-} == --native-dns || ${1:-} == --stock-dns ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed && ! -e /etc/firewalla/safeguard-checkpoint ]] ||
     die 'Finish managed router setup first'
@@ -265,6 +273,7 @@ if [[ ${1:-} == --adblock || ${1:-} == --dns-policy ]]; then
   for f in "${adModules[@]}"; do
     mode=0644
     if [[ $f == *.sh ]]; then mode=0755; fi
+    if [[ $f == extension/dnscrypt/* ]]; then install -d -m 0755 "$app/extension/dnscrypt"; fi
     install -D -m "$mode" "$work/app/$f" "$work/new/$f"
     mv -f "$work/new/$f" "$app/$f"
   done
@@ -781,7 +790,10 @@ for attempt in {1..30}; do
     check_dns_policy "$app"
     install_adblock
     echo 'Ad block installed. Use sudo /opt/firewalla/standalone/adblock.sh enable or local.'
-    if (( interactive )); then launch_trial; fi
+    if (( interactive )); then
+      bash "$app/standalone/install-doh.sh" || echo 'DoH unavailable. Retry --doh after setup.' >&2
+      launch_trial
+    fi
     exit 0
   fi
   sleep 2

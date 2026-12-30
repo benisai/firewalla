@@ -140,7 +140,8 @@ async function apply(command,dir=root,io={download,attached:()=>resolverPID()>0,
       }
       if (!refresh || normalError) normal=read('normal.txt');
     }
-    next = compile(mode,normal,mode==='off' ? '' : read('block.txt'),mode==='off' ? '' : read('allow.txt'),items);
+    next = compile(mode,normal,mode==='off' ? '' : read('block.txt'),mode==='off' ? '' : read('allow.txt'),items)+require('./doh').upstreams(old);
+    if (Buffer.byteLength(next)>max) throw Error('Compiled rules exceed size limit');
     if (next!==old) {
       await publish(file('servers'),async tmp=>{
         await fs.promises.writeFile(tmp,next,{mode:0o644});

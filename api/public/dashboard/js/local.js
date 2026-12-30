@@ -70,7 +70,7 @@ el('wanWeb').onclick = () => {
 function refreshPage() {
   if (page === 'dns') refreshDns();
   if (page === 'adblock') refreshAds();
-  if (page === 'network') wanWeb();
+  if (page === 'network') { wanWeb(); refreshDoh(); }
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
@@ -118,6 +118,7 @@ function session(active) {
     generation++;
     flowPage = 0;
     clearAds();
+    clearDoh();
     clearDns();
     clearQuality();
     trafficSeq++;
@@ -1129,3 +1130,46 @@ el('dnsDays').onchange=e=>{
 el('dnsClear').onclick=()=>{
   if (confirm('Delete all saved DNS logs?')) { dnsOffset=0; refreshDns({action:'dnsClear'}); }
 };
+
+let dohTimer,dohPending=false,dohDirty=false,dohSeq=0;
+function clearDoh() {
+  clearTimeout(dohTimer);
+  dohSeq++;
+  dohPending=dohDirty=false;
+  el('dohProvider').value='off';
+  el('dohProvider').disabled=el('dohApply').disabled=true;
+  el('dohState').textContent=el('dohNote').textContent='';
+}
+function dohLabel() {
+  el('dohApply').textContent=el('dohProvider').value==='off'?'Use router DNS':'Test and apply';
+}
+el('dohProvider').onchange=()=>{dohDirty=true;dohLabel();};
+el('dohForm').onsubmit=e=>{e.preventDefault();refreshDoh(el('dohProvider').value);};
+async function refreshDoh(value) {
+  if (page!=='network' || dohPending) return;
+  const seq=++dohSeq;
+  clearTimeout(dohTimer);
+  const provider=el('dohProvider'),button=el('dohApply'),state=el('dohState'),note=el('dohNote');
+  try {
+    if (value) {
+      dohPending=provider.disabled=button.disabled=true;
+      dohDirty=false;
+      state.textContent=value==='off'?'Restoring DNS…':'Testing provider…';
+      await adRequest({action:'doh',value});
+      if (seq!==dohSeq) return;
+    }
+    const s=await adRequest({action:'dohStatus'});
+    if (seq!==dohSeq) return;
+    provider.disabled=button.disabled=!s.ready || s.busy;
+    if (!dohDirty && !s.busy) provider.value=s.provider;
+    dohLabel();
+    const name=Array.from(provider.options).find(o=>o.value===s.provider)?.textContent;
+    state.textContent=!s.installed?'Not installed':!s.ready?'Reboot required':s.busy?'Applying DNS settings…':
+      s.provider==='off'?'Off':name+(s.running?' · Proxy running':' · Proxy offline');
+    note.textContent=!s.installed?'Run the Ubuntu installer with --doh.':!s.ready?'Reboot once to attach the DNS controls.':
+      s.lastError || 'The router’s own lookups and clients using other resolvers are outside this setting.';
+    if (s.busy) dohTimer=setTimeout(()=>refreshDoh(),1200);
+  } catch (e) {
+    if (seq===dohSeq) {state.textContent='Unavailable';note.textContent=e.message;}
+  } finally { if (seq===dohSeq) dohPending=false; }
+}

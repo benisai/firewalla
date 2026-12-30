@@ -1,0 +1,23 @@
+[Unit]
+Description=Firewalla DNS over HTTPS via %i
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+DynamicUser=yes
+RuntimeDirectory=firewalla-doh-%i
+WorkingDirectory=/run/firewalla-doh-%i
+ExecStart=/opt/firewalla/bin/dnscrypt-proxy -config /etc/firewalla/doh/%i.toml
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=localhost 1.0.0.1 8.8.8.8 9.9.9.9
+MemoryMax=192M

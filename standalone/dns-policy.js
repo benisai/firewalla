@@ -38,11 +38,11 @@ function edit(old,[action,arg,value,...extra]) {
 
 // Keep the DHCP resolver as the filtered path. Only the DNS-only listener
 // receives exceptions. Its configuration cannot contain leases or filters.
-function resolver({gateway,dnsmasq}) {
+function resolver({gateway,dnsmasq},managed=false) {
   const upstream = dnsmasq.split('\n').filter(line=>line.startsWith('server='));
   if (!upstream.length) throw Error('Missing upstream DNS');
   return ['port='+port,'listen-address='+gateway,'bind-interfaces','no-hosts','no-resolv',
-    'domain-needed','bogus-priv','strict-order','cache-size=1000','pid-file=',...upstream,''].join('\n');
+    'domain-needed','bogus-priv','strict-order','cache-size=1000','pid-file=',...(managed?['servers-file=/etc/firewalla/adblock/upstream']:upstream),''].join('\n');
 }
 
 function rules({lan,network,gateway,nativeCapable},settings,native=false) {
@@ -193,7 +193,8 @@ async function main(args) {
       const existing = run('iptables',['-w','5','-t',table,'-S']).split('\n');
       if (chains.some(c=>existing.includes('-N '+c))) throw Error('Reserved DNS chain already exists');
     }
-    fs.writeFileSync(runtime+'/plain.conf',resolver(plan),{mode:0o644});
+    const managed=fs.existsSync('/etc/firewalla/adblock/upstream');
+    fs.writeFileSync(runtime+'/plain.conf',resolver(plan,managed),{mode:0o644});
     run('dnsmasq',['--test','--conf-file='+runtime+'/plain.conf']);
     plan.nativeCapable=true;
     install(plan,old,null);

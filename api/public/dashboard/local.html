@@ -251,6 +251,20 @@
       </table></div>
     </section>
     <section class="panel" data-pages="network">
+      <div class="bar"><h2>DNS over HTTPS</h2><span id="dohState" role="status"></span></div>
+      <p>Encrypt upstream lookups from the LAN resolver, including devices exempt from ad blocking. If the provider goes offline, uncached lookups fail until it recovers or you switch providers.</p>
+      <form id="dohForm" class="dnsTools">
+        <select id="dohProvider" aria-label="DNS over HTTPS provider" disabled>
+          <option value="off">Off · Router DNS</option>
+          <option value="cloudflare">Cloudflare</option>
+          <option value="google">Google</option>
+          <option value="quad9">Quad9</option>
+        </select>
+        <button type="submit" id="dohApply" class="primary" disabled>Test and apply</button>
+      </form>
+      <p id="dohNote"></p>
+    </section>
+    <section class="panel" data-pages="network">
       <div class="bar"><h2>WAN dashboard access</h2>
         <button type="button" id="wanWeb" role="switch" aria-label="WAN dashboard access" aria-checked="false" disabled>Checking…</button>
       </div>

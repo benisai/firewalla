@@ -27,8 +27,11 @@ async function fixture(t) {
   const ads={mode:'local',active:true,live:true,default:true,protect:true,encrypted:false,
     subscriptions:[],blocked:1,capturing:true,devices:{},stats:{day:5,week:7,devices:[{mac,n:5}],
       top:[{domain:'ads.test',n:5}],recent:[{mac,domain:'ads.test',ts:now/1000}]}};
+  let doh='off';
   const deviceControl = {
     adblock:({action,list,domain,mac,value,name,url,id})=>{
+      if (action==='doh') doh=value;
+      if (action==='dohStatus') return {ready:true,installed:true,provider:doh,running:doh!=='off'};
       if (action==='subscribe') {
         ads.subscriptions.push({id:'feed',name,url,updated:now,count:1,enabled:true});
         lists.feed=['sub.test'];
@@ -209,6 +212,13 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.equal(await page.locator('#speedDown').textContent(),'312.5');
   assert.match(await page.locator('#speedRows').textContent(),/312.5/);
   await visit('Network');
+  await page.waitForSelector('#dohProvider:enabled');
+  await page.selectOption('#dohProvider','cloudflare');
+  await page.click('#dohApply');
+  await page.waitForSelector('#dohState:text("Proxy running")');
+  await page.selectOption('#dohProvider','off');
+  await page.click('#dohApply');
+  await page.waitForSelector('#dohState:text("Off")');
   await page.waitForSelector('#interfaces tr');
   await page.selectOption('#trafficNic','ens18');
   await page.selectOption('#trafficRange','5');
@@ -524,6 +534,7 @@ test('ad block controls require authentication, a supported command and a valid 
   assert.equal((await request(path)).status,401);
   assert.equal((await request(path,{action:'disable'})).status,401);
   assert.equal((await request(path,{action:'dnsLogs'})).status,401);
+  assert.equal((await request(path,{action:'doh',value:'google'})).status,401);
   assert.equal((await request(path,{action:'subscribe',url:'https://feed.example',name:'List'})).status,401);
   await login();
   assert.equal((await request(path,{action:'up'})).status,400);

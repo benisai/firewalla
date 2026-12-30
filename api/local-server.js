@@ -104,7 +104,7 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
   async function ads(req,res) {
     const message = req.method==='GET' ? {action:'status'} : req.body;
     if (!message || !['status','dnsLogs','dnsRetention','dnsClear','decide','list','add','remove','default','protect','encrypted','device',
-      'subscribe','pause','resume','refresh','unsubscribe','subscriptions',
+      'dohStatus','doh','subscribe','pause','resume','refresh','unsubscribe','subscriptions',
       'enable','disable','local','update','apply','reset'].includes(message.action) ||
       JSON.stringify(message).length>1024 || (message.action==='device' && !validMac(message.mac)))
       return res.sendStatus(400);

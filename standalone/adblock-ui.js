@@ -19,6 +19,7 @@ const read=file=>fs.readFileSync(file,'utf8');
 function command(m) {
   if (!m || typeof m.action!=='string') throw Error('Invalid command');
   const {action,value,mac,list,domain} = m;
+  if (action==='doh') return ['doh',require('./doh').validate(value)];
   if (['subscribe','pause','resume','refresh','unsubscribe'].includes(action)) return feeds.command(m);
   if (['enable','subscriptions','local','update','disable','apply','reset'].includes(action)) return [action];
   if (['default','protect','encrypted','device'].includes(action)) {
@@ -100,6 +101,7 @@ function start() {
     } catch (err) { if (err.code!=='ENOENT') console.error('DNS statistics:',err.message); }
   }
   function handle(m) {
+    if (m?.action==='dohStatus') return {...require('./doh').status(),busy,lastError};
     if (m?.action==='status') {
       const {policy,active,live}=settings();
       const {mode,blocked}=current();
@@ -122,6 +124,7 @@ function start() {
         lastError='Change failed. Check the ad block service journal.';
         if (stderr.includes('Parent domain allowed')) lastError='Remove the parent allow rule in Ad Block first.';
         if (stderr.includes('Normal update failed')) lastError='Normal failed to update. Previous Normal rules retained.';
+        if (args[0]==='doh') lastError='DoH change failed. Check the provider and DNS services.';
         if (args[0]==='subscribe') lastError=stderr.includes('Duplicate or too many')?
           'This URL already exists or all eight slots are in use.':'Could not add list. Check the public HTTPS URL, format and size.';
         console.error('Ad block command failed:',args[0],err.code);

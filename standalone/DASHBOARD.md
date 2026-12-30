@@ -222,3 +222,20 @@ domain-only exports instead of browser filter syntax. The router accepts
 up to eight feeds of 8 MiB each and 250,000 combined subscription entries.
 Use port 443, a hostname with a public IPv4 address and an uncompressed file.
 Redirects, credentials, query strings and fragments are rejected.
+
+## DNS over HTTPS
+
+Under **Network → DNS over HTTPS**, select Cloudflare, Google or Quad9 and
+choose **Test and apply**. The router checks a lookup through the candidate
+proxy over local UDP and TCP before switching. The setting survives restarts.
+**Proxy running** reports service state. Use Test and apply again to repeat
+the connectivity test.
+
+Encryption covers upstream queries from the LAN DNS listeners, including
+devices exempt from ad blocking. Client-to-router DNS remains conventional
+DNS. Ubuntu's own system resolver, client VPNs and clients bypassing the LAN
+resolver are outside this setting. The selected provider receives queries.
+
+If the provider becomes unavailable, uncached queries can fail. Choose a
+different provider or select **Off → Use router DNS** to restore your original
+upstream. Off leaves filtering, device policies and DNS Logs unchanged.

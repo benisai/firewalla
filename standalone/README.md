@@ -457,3 +457,18 @@ Use `--native-dns` instead to build or reinstall the Firewalla resolver as well.
 - [ ] Verify daily timer execution, failed feed recovery and client DNS on the Ubuntu router.
 
 See the [Phase 6J change note](../CHG-NOTES/phase-6j-subscriptions.md).
+
+## Phase 6K — DNS over HTTPS
+
+On a confirmed managed router run `sudo bash install-firewalla-ubuntu.sh --doh`.
+After a successful first installation reboot once, then select **Network → DNS over HTTPS**.
+Interactive setup also stages DoH when the verified proxy is available. Encryption starts off.
+
+- [x] Share Firewalla's stamp validation, provider catalog, TOML template and renderer.
+- [x] Pin the repository's architecture-specific DNSCrypt proxy and check each provider configuration during installation.
+- [x] Route filtered and exempt LAN lookups through the selected proxy with no plaintext fallback.
+- [x] Preserve DHCP, native ad blocking, subscriptions, DNS Logs and the configured upstream for Off.
+- [x] Test dashboard controls, boot selection, failed changes, DNS outage and the 6J upgrade path.
+- [ ] Verify the Linux proxy, LAN client traffic and reboot on the Ubuntu mini PC.
+
+See the [Phase 6K change note](../CHG-NOTES/phase-6k-doh.md).
