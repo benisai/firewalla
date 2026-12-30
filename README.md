@@ -4,11 +4,15 @@ A self-hosted Ubuntu firewall using Firewalla and FireRouter components without 
 Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md),
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
+For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
+It includes all features through 6Z. Running without flags selects observation only.
+Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
+
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-6z) tracks live
-hardware checks separately. **Current phase — 6Z. Next proposed phase — 7A.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-7a) tracks live
+hardware checks separately. **Current phase — 7A. Next proposed phase — 7B.**
 
 ### Phase 1 — Repository audit
 
@@ -81,7 +85,7 @@ hardware checks separately. **Current phase — 6Z. Next proposed phase — 7A.*
 
 ### Phase 7 — System reliability and security
 
-- [ ] 7A — Complete installer and dependency audit
+- [x] 7A — [Clean installer and dependency audit through 6Z](CHG-NOTES/phase-7a-installer.md)
 - [ ] 7B — Firewall security audit
 - [ ] 7C — Service watchdog and automatic recovery
 - [ ] 7D — Database retention and storage management

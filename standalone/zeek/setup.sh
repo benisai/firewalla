@@ -51,7 +51,7 @@ activate_zeek() {
   if systemctl restart "$unit"; then
     for _ in {1..45}; do
       systemctl is-active --quiet "$unit" || break
-      if grep -qs '"state":"running"' /run/firewalla-zeek/status.json; then
+      if grep -qs '"state":"running"' /run/firewalla-zeek/status.json && ! grep -qs flowError /run/firewalla-zeek/status.json; then
         systemctl enable "$unit"
         echo "Zeek heartbeat received on $1. Logs: /var/log/firewalla-zeek/"
         return 0

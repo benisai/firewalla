@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6Z
+## Project checklist through Phase 7A
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -23,6 +23,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6X. [Active Protect and local threat intelligence](../CHG-NOTES/phase-6x-protect.md).
 - [x] 6Y. [Local intrusion detection and prevention](../CHG-NOTES/phase-6y-intrusion.md).
 - [x] 6Z. [Policy management and rule diagnostics](../CHG-NOTES/phase-6z-policies.md).
+- [x] 7A. [Clean installer, dependency and service audit](../CHG-NOTES/phase-7a-installer.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -34,6 +35,11 @@ Use a dedicated Ubuntu Server amd64 host with systemd-networkd, one working DHCP
 Ethernet uplink behind an existing router and a spare unaddressed Ethernet port
 connected to an isolated switch or bridged AP with DHCP off. Keep the console
 available. The wizard refuses an active or configured Firewalla router.
+
+Use Ubuntu Server amd64 with Python 3, iproute2, OpenSSL, systemd-resolved,
+Ubuntu Universe and internet access for package and source downloads. The
+installer checks the full profile before starting the countdown. The optional
+phase-specific commands below are for upgrades to older routers.
 
 Download the [single installer](../install-firewalla-ubuntu.sh) and run
 
@@ -50,13 +56,27 @@ sudo bash install-firewalla-ubuntu.sh --interactive "${SSH_CONNECTION:-}"
    outside the pool and a subnet separate from existing routes.
 3. Review and approve once. Save the administrator key when displayed. The installer
    starts observation, monitoring, speed tests and Zeek, then activates protected
-   routing and device controls. All are included. No additional installer flags
+   routing and device controls. It also builds the pinned Firewalla DNS service
+   and verifies the DoH profiles before network activation. No additional installer flags
    or manual service confirmations are needed.
 4. When the 300-second countdown starts, test a **new** SSH login, DHCP, DNS,
    client internet and the [LAN dashboard](DASHBOARD.md#lan-access) on the gateway. With no second
    confirmation, a running, healthy trial automatically becomes permanent.
    Disconnecting SSH, closing the terminal or losing client connectivity alone
    does **not** cancel the trial. Reboot or power cycle before time runs out to revert.
+
+After the countdown, run the following check. Repeat after a reboot once systemd
+and Zeek have settled. It verifies the full router profile, including native DNS.
+An intentionally stock-only DNS configuration will fail this profile check.
+
+```sh
+sudo bash install-firewalla-ubuntu.sh --audit
+```
+
+The check does not install packages, change firewall rules or restart services.
+The LAN dashboard uses HTTP on port 80. WAN access, remote filter lists, DoH,
+family policies, bandwidth limits and automatic blocking remain opt-in.
+See the [audit and dependency inventory](../CHG-NOTES/phase-7a-installer.md).
 
 The durable marker is `/etc/firewalla/safeguard-checkpoint`. It is written just
 before network activation. The timer runs independently under systemd only
@@ -447,8 +467,8 @@ See the [Phase 6G change note](../CHG-NOTES/phase-6g-adblock-dashboard.md).
 
 ## Phase 6H — Native DNS block statistics
 
-After confirmed setup, run `sudo bash install-firewalla-ubuntu.sh --native-dns`.
-Use `--stock-dns` to return to Ubuntu DNS. The interactive setup keeps Ubuntu DNS by default.
+Interactive setup builds and activates native DNS. Older routers can upgrade with
+`sudo bash install-firewalla-ubuntu.sh --native-dns`. Use `--stock-dns` to return to Ubuntu DNS after disabling family protection.
 
 - [x] Verify the Firewalla source archive and build a separate DNS-only executable.
 - [x] Sync active block and allow rules to private Redis and test native UDP and TCP ACL records before redirecting filtered clients.
@@ -461,7 +481,7 @@ See the [Phase 6H change note](../CHG-NOTES/phase-6h-native-dns.md).
 
 ## Phase 6I — DNS Logs
 
-Use `sudo bash install-firewalla-ubuntu.sh --native-dns` after confirmed setup.
+Older routers can add logging with `sudo bash install-firewalla-ubuntu.sh --native-dns`.
 This builds the pinned Firewalla fork, installs dashboard controls and starts native logging.
 
 - [x] Share Firewalla's DNS ACL parser, label mapping and Redis key generation with the standalone resolver.
@@ -488,9 +508,9 @@ See the [Phase 6J change note](../CHG-NOTES/phase-6j-subscriptions.md).
 
 ## Phase 6K — DNS over HTTPS
 
-On a confirmed managed router run `sudo bash install-firewalla-ubuntu.sh --doh`.
-After a successful first installation reboot once, then select **Network → DNS over HTTPS**.
-Interactive setup also stages DoH when the verified proxy is available. Encryption starts off.
+Interactive setup installs DoH support with encryption initially off.
+On an older managed router run `sudo bash install-firewalla-ubuntu.sh --doh`.
+Reboot once after that upgrade, then select **Network → DNS over HTTPS**.
 
 - [x] Share Firewalla's stamp validation, provider catalog, TOML template and renderer.
 - [x] Pin the repository's architecture-specific DNSCrypt proxy and check each provider configuration during installation.
@@ -659,3 +679,16 @@ See [Phase 6Y](../CHG-NOTES/phase-6y-intrusion.md).
 - [ ] Compare the results with installed Ubuntu forwarding rules using a test device.
 
 See [Phase 6Z](../CHG-NOTES/phase-6z-policies.md).
+
+
+### Phase 7A — Clean install and dependency audit
+
+- [x] Check packaged entry points, dashboard assets, shared modules and Zeek hooks.
+- [x] Verify pinned Linux binaries, DNS source, Zeek key and Gold dependency revision.
+- [x] Exercise the isolated runtime and ensure no Firewalla cloud bootstrap is loaded.
+- [x] Install and activate native DNS, stage DoH and require Smart Queue kernel checks.
+- [x] Check LAN capture, native DNS audit data, firewall hooks, NAT, timers and dashboard authentication before and after the 300-second window.
+- [x] Test interruption, failed preparation and final health-check rollback with simulated host services.
+- [ ] Phase 7G. Run the clean install, power-loss recovery, client and reboot tests on Ubuntu.
+
+See [Phase 7A](../CHG-NOTES/phase-7a-installer.md).

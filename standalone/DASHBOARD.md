@@ -1,5 +1,10 @@
 # Local dashboard
 
+Fresh interactive installs include the controls through 6Z, native DNS statistics,
+DNS Logs and DoH support. Individual installer flags in this guide describe
+upgrades to earlier installations. Run `sudo bash install-firewalla-ubuntu.sh --audit`
+to check the installed router profile.
+
 ## LAN access
 
 The interactive router installer includes LAN HTTP access. To add it to an
@@ -182,7 +187,7 @@ Clear statistics deletes saved matches and leaves settings unchanged.
 
 ## DNS Logs
 
-After installing `--native-dns`, sign back in and open **DNS Logs**.
+With native DNS running, sign in and open **DNS Logs**.
 Search a domain, IP or MAC, or select a device and decision. New records are
 imported about every 15 seconds. Allowed means the native ACL passed the
 query. It does not guarantee the domain resolved or a website was visited.
@@ -246,7 +251,7 @@ upstream. Off leaves filtering, device policies and DNS Logs unchanged.
 
 ### Family
 
-On a confirmed Ubuntu router run `sudo bash install-firewalla-ubuntu.sh --family` and sign back in.
+On older Ubuntu routers run `sudo bash install-firewalla-ubuntu.sh --family` and sign back in.
 Both network defaults start off. In **Family → Device overrides**, find a device and choose On, Off or Inherit
 separately for the adult filter and SafeSearch. Inherit follows the network default. Turning off a default
 leaves explicit On overrides in effect. A new private MAC inherits the defaults.

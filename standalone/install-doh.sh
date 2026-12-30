@@ -41,4 +41,5 @@ mv -f proxy "$app/bin/dnscrypt-proxy"
 install -m 0644 "$app/standalone/$svc" "$units/$svc"
 install -D -m 0644 "$app/standalone/doh.conf" "$units/$drop"
 systemctl daemon-reload
-echo 'DoH controls installed. On an existing router reboot once before selecting a provider in Network.'
+if [[ ${1:-} == clean ]]; then echo 'DoH profiles verified. Provider selection is optional.'
+else echo 'DoH controls installed. On an existing router reboot once before selecting a provider in Network.'; fi

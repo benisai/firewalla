@@ -75,7 +75,14 @@ sync() { :; }
 sha256sum() { echo digest; }
 unshare() { touch hardening.json; }
 test_node() { echo "$*" >> actions; [[ "$scenario" != dns_failure ]]; }
-bash() { echo "$*" >> actions; [[ "$scenario" != failure ]]; }
+bash() {
+  echo "$*" >> actions
+  if [[ "$2" == trial ]]; then
+    [[ "$scenario" != dns_failure && ( "$scenario" != final_failure || ! -e stage/testing ) ]]
+  else
+    [[ "$scenario" != failure ]]
+  fi
+}
 sleep() {
   [[ "$1" == 300 && -f "$checkpoint" && -f "$stage/testing" ]] || exit 98
   echo "sleep $1" >> actions
@@ -95,8 +102,8 @@ test('timer starts after controls and checks, then enables boot and removes chec
   const {run,has,actions} = sandbox(t,'success');
   const result = run('trial');
   assert.equal(result.status,0,result.stderr);
-  assert.match(actions(),/--device-controls[\s\S]*is-active[\s\S]*sleep 300[\s\S]*enable firewalla-hardening/);
-  assert.match(actions(),/dns-policy.js probe[\s\S]*sleep 300[\s\S]*dns-policy.js probe/);
+  assert.match(actions(),/--qos[\s\S]*--lan-web[\s\S]*sleep 300[\s\S]*enable firewalla-hardening/);
+  assert.match(actions(),/firewalla-dns-native[\s\S]*audit.sh trial[\s\S]*sleep 300[\s\S]*audit.sh trial/);
   assert.ok(!has('safeguard-checkpoint') && has('stage/kept'));
   assert.equal(run('recover').status,0);
   assert.ok(has('network.json'));
@@ -123,7 +130,15 @@ test('activation failure rolls back before countdown',t=>{
 test('resolver failure rolls back before the safeguard countdown',t=>{
   const {run,has,actions} = sandbox(t,'dns_failure');
   assert.equal(run('trial').status,1);
-  assert.match(actions(),/dns-policy.js probe[\s\S]*stop firewalla-network/);
+  assert.match(actions(),/audit.sh trial[\s\S]*stop firewalla-network/);
   assert.doesNotMatch(actions(),/sleep 300/);
   assert.ok(!has('network.json'));
+});
+
+test('failed final audit rolls back instead of saving the router',t=>{
+  const {run,has,actions}=sandbox(t,'final_failure');
+  assert.equal(run('trial').status,1);
+  assert.match(actions(),/sleep 300[\s\S]*audit.sh trial[\s\S]*stop firewalla-network/);
+  assert.doesNotMatch(actions(),/enable firewalla-hardening/);
+  assert.ok(!has('stage/kept') && !has('network.json'));
 });

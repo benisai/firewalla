@@ -110,6 +110,8 @@ def main(out, ssh):
     print(f"WAN {wan} DHCP • LAN {lan} {addr} • DHCP {pool['from']}–{pool['to']} (24h)")
     print(f'DNS {addr.ip} • SSH from {client} on WAN port {port}')
     print('Includes LAN HTTP dashboard (unencrypted, trusted LAN only), monitoring, speed tests, Zeek on LAN, firewall, device controls and boot startup.')
+    print('Includes native DNS, DoH profiles, family and ad filtering, schedules, quotas, Smart Queue, alerts and policy diagnostics.')
+    print('External DNS providers and filter subscriptions stay off unless selected. Installation needs internet access.')
     print('Use an isolated LAN with no DHCP server. Reboot during the final 300 seconds to undo networking.')
     if input('Install and automatically keep settings after 300 seconds? [y/N] ').strip().lower() not in ('y','yes'):
         sys.exit('Cancelled before installation.')

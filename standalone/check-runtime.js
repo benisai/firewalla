@@ -2,6 +2,29 @@
 
 // Installer smoke test, run inside an isolated network namespace on Ubuntu.
 const assert = require('node:assert/strict');
+function fullProfile() {
+  const fs=require('node:fs');
+  const root=__dirname+'/..';
+  const rev=fs.readFileSync(root+'/scripts/NODE_MODULES_REVISION.gold','utf8').trim();
+  const modules=fs.realpathSync(root+'/.standalone/'+rev+'/node_modules');
+  assert.equal(fs.realpathSync(root+'/firerouter/node_modules'),modules);
+  assert.equal(process.versions.node.split('.')[0],'24');
+  for (const name of ['redis','express','ip','ip-address','lodash','uuid','validator','useragent']) {
+    assert.ok(require.resolve(name).startsWith(modules+'/'),name+' must resolve from the pinned bundle');
+  }
+  require('redis');
+  for (const name of ['adblock-ui','native-dns','dns-policy','adblock-stats','dns-history','subscriptions',
+    'family','bypass','doh','lan-web','hardening','backup','policies','groups','custom-rules','apps','geo',
+    'qos','alerts','quotas','identity','protect','intrusion','diagnostics','zeek/capture','zeek/probe'])
+    require('./'+name);
+  require('./zeek/fingerprints').agentHint('Mozilla/5.0');
+  const result=require('./diagnostics').trace({mac:'02:00:00:00:00:01',ip:'192.0.2.1',protocol:'tcp',port:443},{},[]);
+  assert.equal(result.decision,'pass');
+  // These service profiles run without NODE_PATH or the main worker environment.
+  require('node:child_process').execFileSync(process.execPath,['--no-addons','-e',
+    'for (const n of ["adblock-ui","adblock","lan-web","doh","zeek/capture","zeek/probe"]) require("./standalone/"+n)'],
+    {cwd:root,env:{PATH:process.env.PATH},timeout:10000});
+}
 async function check() {
   assert.equal(process.env.FIREWALLA_STANDALONE,'1');
   const fw = require('../net2/Firewalla');
@@ -46,6 +69,7 @@ async function check() {
   require('./monitor');
   require('./speed');
   require('../api/app-local');
+  if (process.argv[2]==='full') fullProfile();
   assert.deepEqual(Object.keys(require.cache).filter(path=>
     /\/(encipher\/|lib\/Bone\.js|sys\/kickstart\.js|net2\/(FWCloudWrapper|EncipherTool|config)\.js)/i.test(path)),[]);
 }

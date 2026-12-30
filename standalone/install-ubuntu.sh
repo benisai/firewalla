@@ -31,6 +31,15 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
+  # Also check assets used only by the clean path, not just incremental updates.
+  for f in standalone/{audit.sh,admin.js,start.sh,firewalla@.service,firewalla-network.service,firewalla-api.conf,monitor.conf,speed.conf,speed.js,main.js,sensors.js,policies.js,policies.example.json} \
+    api/{app-local.js,local-server.js,routes/dashboard.js,public/dashboard/local.html,public/dashboard/js/local.js,public/dashboard/css/{bootstrap.min,local}.css} \
+    alarm/PolicyCore.js sensor/{leaseHost,speedResults}.js net2/{Constants,Iptables,isMacAddress,networkInfo}.js util/hostNames.js \
+    firerouter/{core/ubuntu-network.js,plugins/dhcp/render.js,plugins/nat/masquerade.js,etc/dnsmasq.dns.conf.template,network/ubuntu.example.json} \
+    standalone/zeek/hooks/{dns-mac-logging.zeek,vlan-logging.zeek,{bro-heartbeat,bro-long-connection,well-known-server-ports}/{__load__,main}.zeek}; do
+    [[ -s "$dest/$f" ]] || die "Missing clean installation asset $f"
+  done
+  [[ -x $dest/standalone/adblock.sh ]] || die 'Ad Block helper must be executable'
   for f in "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json standalone/{backup,runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
     standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service alarm/AlarmCore.js standalone/alerts.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js standalone/firewalla-schedule.timer standalone/firewalla-schedule.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
@@ -42,6 +51,8 @@ sources() {
   pin=$(cat "$dest/scripts/NODE_MODULES_REVISION.gold")
   [[ $pin =~ ^[0-9a-f]{40}$ && ! -e "$dest/.standalone/$pin" && -f $dest/standalone/dependencies.sh ]] ||
     die 'Invalid dependency staging directory'
+  [[ $(readlink "$dest/firerouter/node_modules") == "../.standalone/$pin/node_modules" ]] ||
+    die 'Incorrect FireRouter dependency link'
   for f in api/bin/www net2/main.js firerouter/service/bin/main.js standalone/monitor.js standalone/speed.js; do
     grep -q 'process.env.FIREWALLA_STANDALONE' "$dest/$f" || die "Missing standalone support in $f"
   done
@@ -141,6 +152,7 @@ case ${1:-} in
   --dns-policy) [[ $# == 1 ]] || die 'Usage: --dns-policy' ;;
   --adblock)
     [[ $# == 1 || ( $# == 2 && $2 == local ) ]] || die 'Usage: --adblock [local]' ;;
+  --audit) [[ $# == 1 ]] || die "Usage: --audit" ;;
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
@@ -166,7 +178,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -190,6 +202,12 @@ flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
 dnsPolicy=firewalla-dns-policy.service
 dnsPlain=firewalla-dns-plain.service
+if [[ ${1:-} == --audit ]]; then
+  work=$(mktemp -d /run/firewalla.XXXXXXXX)
+  sources "$work/app"
+  bash "$work/app/standalone/audit.sh" installed
+  exit 0
+fi
 if [[ ${1:-} == --backup || ${1:-} == --verify-backup || ${1:-} == --restore ]]; then
   [[ -f $app/.firewalla-managed && ! -L $app && ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
   set +x
@@ -757,8 +775,18 @@ if (( interactive )); then
       [[ ! -L $units/$file ]] && cmp -s "$units/$file" "$work/app/standalone/$file" || die "Unexpected existing $file"
     fi
   done
+  for cmd in python3 ip ss; do command -v "$cmd" >/dev/null || die "Missing wizard prerequisite $cmd (python3 and iproute2 required)"; done
+  systemctl is-active --quiet systemd-resolved || die 'The default LAN DNS upstream requires systemd-resolved'
   systemctl is-active --quiet systemd-networkd || die 'Use Ubuntu Server with systemd-networkd'
   [[ $(cat /proc/sys/net/ipv4/ip_forward) == 0 ]] || die 'Use a dedicated host with forwarding off'
+  [[ -z $(ss -H -ltn 'sport = :80') ]] || die 'TCP port 80 already in use'
+  for port in 1053 1054 1055 1056 1057 1058 1059 1060; do
+    [[ -z $(ss -H -lntu "sport = :$port") ]] || die "Port $port already in use. Existing listener left untouched."
+  done
+  native=firewalla-dns-native.service
+  if [[ -e $units/$native || -L $units/$native ]]; then
+    [[ ! -L $units/$native ]] && cmp -s "$units/$native" "$work/app/standalone/$native" || die 'Unexpected native DNS unit'
+  fi
   python3 -IB "$work/app/standalone/wizard.py" "$work" "${2:-${SSH_CONNECTION:-}}"
   zeek_interface=$(cat "$work/lan")
 fi
@@ -773,9 +801,24 @@ if ! dpkg-query -W -f='${Status}' iperf3 2>/dev/null | grep -qx 'install ok inst
   echo 'iperf3 iperf3/start_daemon boolean false' | debconf-set-selections
 fi
 apt-get install -y --no-install-recommends ca-certificates curl git openssl xz-utils \
-  redis-server redis-tools iputils-ping bind9-dnsutils iperf3 iproute2 iptables nftables ipset nmap-common dnsmasq-base netplan.io procps
+  python3 util-linux kmod passwd diffutils tar gzip redis-server redis-tools iputils-ping bind9-dnsutils iperf3 iproute2 iptables nftables ipset nmap-common dnsmasq-base netplan.io procps
 if (( !interactive )); then sources "$work/app"; fi
 new=$work/app
+if (( interactive )); then
+  bash "$new/standalone/audit.sh" tools
+  # Minimal Ubuntu kernels sometimes split packet filters and queue modules out.
+  extras=linux-modules-extra-$(uname -r)
+  for module in sch_htb sch_fq_codel cls_fw cls_flower xt_time xt_set ip_set_hash_net; do
+    if ! modprobe --dry-run "$module" 2>/dev/null; then
+      if apt-cache show "$extras" >/dev/null 2>&1; then
+        apt-get install -y --no-remove --no-install-recommends "$extras"
+      fi
+      break
+    fi
+  done
+  # Exercise the same time match used by intrusion prevention before changing ports.
+  unshare --net iptables -A FORWARD -m time --datestop 2037-01-01T00:00:00 -j DROP
+fi
 source "$new/standalone/zeek/setup.sh"
 if [[ -n $zeek_interface ]]; then
   zeek_interface=$(choose_interface "$zeek_interface")
@@ -796,7 +839,7 @@ chmod 755 "$new" "$new/.standalone" "$bundle"
 (
   cd "$new"
   export NODE_PATH="$bundle/node_modules" FIREWALLA_STANDALONE=1
-  unshare --net bin/node --no-addons standalone/check-runtime.js
+  unshare --net bin/node --no-addons standalone/check-runtime.js full
   unshare --net bin/node --no-addons standalone/geo.js selftest
   bin/node --no-addons -e 'require("./standalone/hardening"); require("./standalone/main"); require("./api/app-local"); require("./firerouter/core/standalone")'
   bin/node --no-addons firerouter/core/ubuntu.js firerouter/network/ubuntu.example.json >/dev/null
@@ -899,9 +942,15 @@ for attempt in {1..30}; do
     fi
     check_dns_policy "$app"
     install_adblock
-    echo 'Ad block installed. Use sudo /opt/firewalla/standalone/adblock.sh enable or local.'
+    echo 'Ad block installed. Filtering is opt-in.'
     if (( interactive )); then
-      bash "$app/standalone/install-doh.sh" || echo 'DoH unavailable. Retry --doh after setup.' >&2
+      # Finish downloads and native compilation with the original uplink intact.
+      bash "$app/standalone/install-doh.sh" clean
+      bash "$app/standalone/native-build.sh"
+      install -m 0644 "$app/standalone/$native" "$units/$native"
+      systemctl daemon-reload
+      systemctl enable "$native"
+      bash "$app/standalone/audit.sh" prepared
       launch_trial
     fi
     exit 0
