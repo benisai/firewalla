@@ -15,6 +15,7 @@
 'use strict';
 
 const labelReasonMap = {
+  "family_bypass": "bypass",
   "family_protect": "family",
   "adblock": "adblock",
   "adblock_strict_block": "adblock",

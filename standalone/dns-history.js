@@ -34,8 +34,8 @@ function open(file) {
             !isIPv4(r.sh) || !lan.check(r.sh) || r.sh===plan.gateway ||
             typeof r.mac!=='string' || (!isMac(r.mac) && r.mac!==r.sh) ||
             !isLocalDomainSuffixValid(r.dn) || r.dn==='firewalla-acl-probe.invalid' ||
-            !(r.ac==='allow' || (r.ac==='block' && ['adblock','family'].includes(r.reason)))) continue;
-        add.run(r.id,r.ts,r.mac,r.sh,r.dn,r.reason==='family'?'family':r.ac);
+            !(r.ac==='allow' || (r.ac==='block' && ['adblock','family','bypass'].includes(r.reason)))) continue;
+        add.run(r.id,r.ts,r.mac,r.sh,r.dn,r.ac==='block' && r.reason!=='adblock'?r.reason:r.ac);
       }
       const excess=count.get().n-100000;
       if (excess>0) cap.run(excess);
@@ -63,7 +63,7 @@ function open(file) {
         !Number.isInteger(page) || page<0 || page>=4000) throw Error('Invalid query');
     const args=[],where=[];
     if (device) { where.push('mac=?'); args.push(device); }
-    if (filter==='block') where.push("action IN ('block','family')");
+    if (filter==='block') where.push("action IN ('block','family','bypass')");
     else if (filter) { where.push('action=?'); args.push(filter); }
     if (search.trim()) {
       where.push('(instr(domain,?) OR instr(ip,?) OR instr(mac,?))');
@@ -71,7 +71,7 @@ function open(file) {
     }
     const sql=where.length?' WHERE '+where.join(' AND '):'';
     const rows=db.prepare('SELECT ts,mac,ip,domain,action FROM dns'+sql+' ORDER BY ts DESC,rowid DESC LIMIT 26 OFFSET ?').all(...args,page*25);
-    for (const r of rows) if (r.action==='family') { r.action='block'; r.reason='family'; }
+    for (const r of rows) if (['family','bypass'].includes(r.action)) { r.reason=r.action; r.action='block'; }
     return {days:prefs().days,more:rows.length>25,rows:rows.slice(0,25),
       devices:db.prepare('SELECT DISTINCT mac FROM dns ORDER BY mac LIMIT 512').all().map(d=>d.mac)};
   }

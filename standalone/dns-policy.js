@@ -9,6 +9,7 @@ const path = '/etc/firewalla/adblock/devices.json';
 const runtime = '/run/firewalla-dns-policy';
 const port = 1053;
 const family=require('./family');
+const bypass=require('./bypass');
 const {setDevice}=require('../sensor/familyCore');
 const familyChain='FW_DNS_FAMILY';
 const redirect = getDNSRedirectChain('local');
@@ -65,7 +66,7 @@ function resolver({gateway,dnsmasq},managed=false) {
     'domain-needed','bogus-priv','strict-order','cache-size=1000','pid-file=',...(managed?['servers-file=/etc/firewalla/adblock/upstream']:upstream),''].join('\n');
 }
 
-function rules({lan,network,gateway,nativeCapable,familyCapable},settings,native=false) {
+function rules({lan,network,gateway,nativeCapable,familyCapable,bypassCapable},settings,native=false) {
   const {devices,protect,encrypted} = check(settings);
   const filter = [], nat = [];
   const overrides=new Set([...Object.keys(devices),...family.types.flatMap(t=>Object.keys(settings[t]?.devices||{}))]);
@@ -102,11 +103,12 @@ function rules({lan,network,gateway,nativeCapable,familyCapable},settings,native
         .jmp(filtered || mask ? 'DROP' : 'RETURN').essential());
     }
   }
+  if (bypassCapable) filter.push(...bypass.rules(rows));
   filter.push('-A '+plain+' -j DROP');
   // Goto returns past FIREWALLA_IN only for authorized redirected queries.
   const scope = '-i '+lan+' -s '+network;
   return {
-    filter:{chains:familyCapable?[plain,forward,familyChain]:[plain,forward],hooks:[
+    filter:{chains:familyCapable?[plain,forward,familyChain,...(bypassCapable?[bypass.chain]:[])]:[plain,forward],hooks:[
       ...protocols.map(p=>'FIREWALLA_IN '+scope+' -d '+gateway+' -p '+p+' --dport '+port+' -g '+plain),
       ...(nativeCapable ? protocols.map(p=>'FIREWALLA_IN '+scope+' -d '+gateway+' -p '+p+
         ' --dport 1054 -m conntrack --ctstate DNAT --ctproto '+p+' --ctorigdstport 53 -j RETURN') : []),
@@ -170,7 +172,7 @@ function selftest() {
   const plan = require('../firerouter/core/ubuntu').render(require('../firerouter/network/ubuntu.example.json'));
   const next=edit({...defaults,encrypted:true},['family','02:00:00:00:00:01','on']);
   restore('*filter\n:FIREWALLA_IN - [0:0]\n:FIREWALLA_FWD - [0:0]\nCOMMIT\n',false);
-  plan.nativeCapable=plan.familyCapable=true;
+  plan.nativeCapable=plan.bypassCapable=plan.familyCapable=true;
   install(plan,next,null);
   install(plan,next,next,restore,true);
   install(plan,defaults,next);
@@ -232,7 +234,7 @@ async function main(args) {
   run('iptables',['-w','5','-C','FORWARD','-j','FIREWALLA_FWD']);
   if (action==='up') {
     if (fs.existsSync(owner)) throw Error('DNS rules already installed');
-    plan.familyCapable=true;
+    plan.bypassCapable=plan.familyCapable=true;
     for (const [table,{chains}] of Object.entries(rules(plan,old))) {
       const existing = run('iptables',['-w','5','-t',table,'-S']).split('\n');
       if (chains.some(c=>existing.includes('-N '+c))) throw Error('Reserved DNS chain already exists');
@@ -240,9 +242,9 @@ async function main(args) {
     const managed=fs.existsSync('/etc/firewalla/adblock/upstream');
     fs.writeFileSync(runtime+'/plain.conf',resolver(plan,managed),{mode:0o644});
     run('dnsmasq',['--test','--conf-file='+runtime+'/plain.conf']);
-    plan.nativeCapable=plan.familyCapable=true;
+    plan.nativeCapable=plan.bypassCapable=plan.familyCapable=true;
     install(plan,old,null);
-    try { fs.writeFileSync(owner,JSON.stringify({lan,network,gateway,nativeCapable:true,familyCapable:true}),{mode:0o600,flag:'wx'}); }
+    try { fs.writeFileSync(owner,JSON.stringify({lan,network,gateway,nativeCapable:true,familyCapable:true,bypassCapable:true}),{mode:0o600,flag:'wx'}); }
     catch (err) { install(plan,null,old); throw err; }
     return;
   }
@@ -251,6 +253,7 @@ async function main(args) {
   if (active.lan!==lan || active.network!==network || active.gateway!==gateway)
     throw Error('Restart DNS policy after changing the router configuration');
   plan.familyCapable=active.familyCapable;
+  plan.bypassCapable=active.bypassCapable;
   if (family.types.includes(action)) {
     const proposed=edit(old,args);
     if (family.types.some(t=>family.needed(proposed[t])) && args[2]!=='off') {

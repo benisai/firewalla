@@ -1099,8 +1099,8 @@ async function refreshDns(change) {
       adLabel(tr.cells[0],r.mac===r.ip?r.ip:r.ip+' · '+r.mac);
       adLabel(tr.cells[0],new Date(r.ts*1000).toLocaleString());
       tr.cells[2].dataset.action=r.action;
-      if (r.reason==='family') {
-        adLabel(tr.cells[2],'Adult filter');
+      if (r.reason==='family'||r.reason==='bypass') {
+        adLabel(tr.cells[2],r.reason==='family'?'Adult filter':'Bypass protection');
         tr.insertCell().textContent='Family policy';
         continue;
       }
@@ -1188,7 +1188,7 @@ function clearFamily() {
   familySeq++; familySaving=false; familyState=null;
   el('familyPanel').inert=false;
   el('familyFind').value='';
-  for (const id of ['familyRows','familyStatus','adultAge','safeAge']) el(id).replaceChildren();
+  for (const id of ['familyRows','familyStatus','adultAge','safeAge','bypassAge']) el(id).replaceChildren();
   for (const key of Object.values(familyFields)) {
     el(key+'Default').checked=false;
     el(key+'Default').disabled=true;
@@ -1237,6 +1237,9 @@ async function refreshFamily(change) {
     const s=await adRequest({action:'familyStatus'});
     if (seq!==familySeq) return;
     familyState=s;
+    el('bypassAge').textContent=s.updated.bypass?
+      'HaGeZi bypass list updated '+new Date(s.updated.bypass).toLocaleString():
+      'Built-in rules only. The extended list downloads when protection is enabled.';
     el('familyStatus').textContent=s.busy?'Preparing filters…':s.lastError || (s.native?'Native DNS active':'Native DNS unavailable. Run the installer with --native-dns.');
     for (const [type,key] of Object.entries(familyFields)) {
       const input=el(key+'Default');

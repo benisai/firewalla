@@ -250,3 +250,11 @@ leaves explicit On overrides in effect. A new private MAC inherits the defaults.
 The first activation downloads the adult list or resolves SafeSearch targets. Wait for the saved state.
 Test with fresh DNS queries from the selected client. DNS Logs labels adult blocks separately.
 Ad Block allow rules do not exempt a site from family protection. See [limits and recovery](../CHG-NOTES/phase-6l-family.md).
+
+### Family bypass protection
+
+After upgrading with `--family`, either active Family setting also applies bypass protection.
+**Family** shows the extended list's last download. **DNS Logs** identifies blocked bypass domains.
+IP and protocol drops appear only in firewall counters. A device needing a work VPN can be exempted
+by setting both Family overrides to Off. This also removes its adult and SafeSearch restrictions.
+See [coverage and verification](../CHG-NOTES/phase-6m-bypass.md).

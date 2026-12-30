@@ -482,3 +482,13 @@ See the [Phase 6K change note](../CHG-NOTES/phase-6k-doh.md).
 - [ ] On Ubuntu, compare protected and exempt clients, verify refresh and persistence after reboot.
 
 See the [Phase 6L change note](../CHG-NOTES/phase-6l-family.md).
+
+### Phase 6M — Family bypass protection
+
+- [x] Apply DoH endpoint and common VPN restrictions to devices with either family feature enabled.
+- [x] Reuse Firewalla DNSCrypt stamps, firewall rules, native Redis matching and DNS audit records.
+- [x] Add a validated bypass feed, local fallback, dashboard status and separate DNS log labels.
+- [x] Verify native DNS responses, simulated 6L upgrade, MAC exemptions and packaged tests.
+- [ ] Verify live Ubuntu forwarding counters, exempt clients, upstream DoH and reboot persistence.
+
+See the [Phase 6M change note](../CHG-NOTES/phase-6m-bypass.md).

@@ -186,6 +186,7 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.ok(!await page.isVisible('#navigation'));
   await visit('Family');
   await page.waitForSelector('#familyRows select');
+  assert.match(await page.textContent('#bypassAge'),/Built-in rules/);
   assert.equal(await page.locator('#familyRows b').count(),0);
   await page.check('#adultDefault');
   await page.waitForSelector('#familyRows option:text("Inherit · On")',{state:'attached'});

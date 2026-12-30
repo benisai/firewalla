@@ -148,7 +148,10 @@
         <div><label><input id="safeDefault" type="checkbox" disabled> Enforce SafeSearch</label>
           <p>Google, Bing, DuckDuckGo and Brave Search, plus strict YouTube Restricted Mode.</p><small id="safeAge"></small></div>
       </div>
-      <p>Protected devices use router DNS. Routed DNS on port 53 is redirected and port 853 is blocked. VPNs, browser DoH and cached answers can bypass filtering. If native DNS stops, protected devices lose DNS until it recovers or you turn protection off.</p>
+      <h3>Bypass protection</h3>
+      <p>Either family setting automatically redirects DNS and blocks port 853, known encrypted DNS and proxy domains, selected resolver IPs and common VPN protocols. This can interrupt work VPNs and Private Relay. Custom tunnels and cached answers may still work.</p>
+      <small id="bypassAge"></small>
+      <p>If native DNS stops, protected devices lose DNS until it recovers or you turn protection off.</p>
       <div class="bar"><h2>Device overrides</h2><input type="search" id="familyFind" placeholder="Search name or MAC" aria-label="Find family device"></div>
       <div class="adScroll"><table class="table table-striped"><thead><tr><th>Device</th><th>Adult filter</th><th>SafeSearch</th></tr></thead>
         <tbody id="familyRows"></tbody></table></div>

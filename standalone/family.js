@@ -7,8 +7,9 @@ const {setTimeout:delay}=require('node:timers/promises');
 const {publish,RELOAD_INTERVAL}=require('../sensor/adblockCore');
 const {getMappingKey,generateCnameEntry}=require('../sensor/familyCore');
 const safe=fs.existsSync(__dirname+'/../sensor/safe-search.json') ? require('../sensor/safe-search.json') : require('../net2/config.json').sensors.SafeSearchPlugin;
+const bypass=require('./bypass');
 const root='/etc/firewalla/adblock/';
-const files={family:root+'family-domains.txt',safeSearch:root+'safe-search.json'};
+const files={bypass:root+'bypass-domains.txt',family:root+'family-domains.txt',safeSearch:root+'safe-search.json'};
 const feed='https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/nsfw-onlydomains.txt';
 const probe='family-check.invalid';
 const types=['family','safeSearch'];
@@ -45,6 +46,8 @@ function config(gateway,mask,filtered,addresses) {
     'no-hosts','no-resolv','pid-file=','log-facility=-'];
   if (filtered) lines.push('mac-address-tag=%FF:FF:FF:FF:FF:FF$adblock',
     'redis-match=/fw:block/$adblock','redis-match-high=/fw:allow/#$adblock');
+  lines.push('mac-address-tag=%FF:FF:FF:FF:FF:FF$family_bypass',
+    'redis-match-uhigh=/fw:bypass/$family_bypass');
   if (mask&1) lines.push('mac-address-tag=%FF:FF:FF:FF:FF:FF$family_protect',
     'redis-match-uhigh=/fw:family/$family_protect');
   if (mask&2) lines.push(...redirects(addresses));
@@ -52,7 +55,7 @@ function config(gateway,mask,filtered,addresses) {
 }
 const stat=type=>fs.statSync(files[type],{throwIfNoEntry:false});
 function status() {
-  return Object.fromEntries(types.map(type=>[type,stat(type)?.mtimeMs||null]));
+  return Object.fromEntries(Object.keys(files).map(type=>[type,stat(type)?.mtimeMs||null]));
 }
 const dig=(ip,p,name,rr='A')=>execFileSync('/usr/bin/dig',['-r','@'+ip,'-p',String(p),
   '+tries=1','+time=2','+noall','+answer','+comments',name+'.',rr],{encoding:'utf8',timeout:4000});
@@ -69,7 +72,11 @@ async function refresh(type,gateway,force=false) {
   const prior=stat(type);
   if (!force && prior && Date.now()-prior.mtimeMs<(type==='family'?RELOAD_INTERVAL:4*3600000)) return;
   let text;
-  if (type==='family') {
+  if (type==='bypass') {
+    text=execFileSync('/usr/bin/curl',['-qfsS','--proto','=https','--max-time','12','--max-filesize','4194304',bypass.feed],
+      {encoding:'utf8',timeout:15000,maxBuffer:4194304});
+    bypass.domains(text);
+  } else if (type==='family') {
     text=execFileSync('/usr/bin/curl',['-qfsS','--proto','=https','--max-time','45','--max-filesize','25165824',feed],
       {encoding:'utf8',timeout:50000,maxBuffer:25165824});
     require('./adblock').domains(text,true);
@@ -85,6 +92,7 @@ async function verify(mask,gateway) {
     try {
       for (const filtered of [false,true]) {
         const p=port(mask,filtered);
+        if (!dig(gateway,p,bypass.probe).includes('status: NXDOMAIN,')) throw Error();
         if ((mask&1) && !dig(gateway,p,probe).includes('status: NXDOMAIN,')) throw Error();
         if ((mask&2) && !dig(gateway,p,'www.google.com').includes('forcesafesearch.google.com.')) throw Error();
       }
@@ -94,6 +102,10 @@ async function verify(mask,gateway) {
   throw Error('Family listeners unavailable');
 }
 async function ensure(settings,gateway,force=false) {
+  if (!types.some(type=>needed(settings[type]))) return;
+  // A CDN outage must not prevent the local baseline or existing policies.
+  try { await refresh('bypass',gateway,force); }
+  catch { console.error('Bypass feed unavailable, retaining local rules'); }
   const errors=[];
   for (const type of types) {
     if (!needed(settings[type])) continue;

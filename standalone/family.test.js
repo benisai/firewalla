@@ -51,6 +51,7 @@ test('original SafeSearch maps, family Redis priority and ad exemptions cover al
   const ports=new Set();
   for (const mask of [1,2,3]) for (const filtered of [true,false]) {
     const conf=family.config(plan.gateway,mask,filtered,ips);
+    assert.ok(conf.includes('redis-match-uhigh=/fw:bypass/$family_bypass'));
     ports.add(conf.split('\n')[0]);
     assert.equal(conf.includes('redis-match-uhigh=/fw:family/$family_protect'),!!(mask&1));
     assert.equal(conf.includes('fw:block'),filtered);
@@ -71,6 +72,50 @@ test('adult decisions appear in DNS Logs without increasing ad counters',()=>{
   db.collect({gateway:plan.gateway,checkedAt:hit.ts*1000,events:[{...hit,id:'123'}]},plan,hit.ts);
   const row=db.handle({action:'dnsLogs',filter:'block'},hit.ts).rows[0];
   assert.equal(row.reason,'family');
+  assert.equal(row.action,'block');
+  db.close();
+});
+
+test('bypass rules follow both Family controls without a global HTTPS block',()=>{
+  const capable={...plan,bypassCapable:true};
+  const lines=s=>rules(capable,s).filter.lines;
+  const jumps=s=>lines(s).filter(l=>l.includes(' -g FW_FAMILY_BYPASS'));
+  assert.deepEqual(jumps(defaults),[]);
+  for (const type of family.types) {
+    const device=add(defaults,type,mac,'on');
+    assert.deepEqual(jumps(device),['-A FW_DNS_FORWARD -m mac --mac-source '+mac+' -g FW_FAMILY_BYPASS']);
+    const exempt=add(add(defaults,type,'default','on'),type,mac,'off');
+    const list=lines(exempt);
+    const skip=list.indexOf('-A FW_DNS_FORWARD -m mac --mac-source '+mac+' -j RETURN');
+    assert.ok(skip>=0 && skip<list.indexOf('-A FW_DNS_FORWARD -g FW_FAMILY_BYPASS'));
+    for (const ip of ['1.0.0.1','8.8.8.8','9.9.9.9']) for (const proto of ['tcp','udp'])
+      assert.ok(list.some(l=>l.includes('-d '+ip+'/32 -p '+proto+' ')&&l.endsWith('443,8443 -j DROP')));
+    assert.ok(list.filter(l=>l.includes('443')).every(l=>l.includes(' -d ')));
+    assert.ok(list.some(l=>l.endsWith('500,1194,1701,2408,4500,51820 -j DROP')));
+    assert.ok(list.some(l=>l.endsWith('1194,1723 -j DROP')));
+    for (const p of [47,50,51]) assert.ok(list.includes('-A FW_FAMILY_BYPASS -p '+p+' -j DROP'));
+    assert.ok(!rules(plan,device).filter.chains.includes('FW_FAMILY_BYPASS'));
+  }
+});
+test('bypass feed handles discovery, rejects malformed updates and keeps an offline baseline',()=>{
+  const bypass=require(base+'bypass');
+  const text='# Number of entries: 10001\nresolver.arpa\n'+Array.from({length:10000},(_,i)=>i+'.example.org').join('\n');
+  const names=bypass.domains(text);
+  assert.ok(names.has('resolver.arpa') && names.has('9999.example.org'));
+  assert.ok(bypass.domains().has('dns.google'));
+  assert.throws(()=>bypass.domains(text.replace('resolver.arpa','bad.arpa')));
+  assert.throws(()=>bypass.domains(text.replace('10001','10002')));
+  assert.throws(()=>bypass.domains(text+'\nserver=1.2.3.4'));
+});
+test('bypass decisions are family DNS blocks and never ad hits',()=>{
+  const line='[ACL][Blocked]ts=1798589578 mac='+mac+' sh=10.10.0.4 sh6= dn=dns.google lbl=family_bypass pid=0';
+  const hit=decision(line);
+  assert.equal(hit.reason,'bypass');
+  assert.equal(parse(line),undefined);
+  const db=open(':memory:');
+  db.collect({gateway:plan.gateway,checkedAt:hit.ts*1000,events:[{...hit,id:'456'}]},plan,hit.ts);
+  const row=db.handle({action:'dnsLogs',filter:'block'},hit.ts).rows[0];
+  assert.equal(row.reason,'bypass');
   assert.equal(row.action,'block');
   db.close();
 });

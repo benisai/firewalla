@@ -23,15 +23,20 @@ function validate(name) {
   return name;
 }
 
+function endpoint(server) {
+  // The bundled stamps carry IPv4 endpoints. No bootstrap lookup or remote catalog.
+  const stamp=Buffer.from(server.stamp.replace(/^sdns:\/*/,''),'base64url');
+  const ip=stamp.subarray(10,10+stamp[9]).toString();
+  if (stamp[0]!==2 || !isIPv4(ip)) throw Error('Expected a static DoH endpoint');
+  return ip;
+}
+
 function render(name) {
   if (validate(name)==='off') throw Error('Missing provider');
   const core=new DNSCryptConfig(console);
   const selected=core.filterUsableServers(servers).filter(s=>s.name===name);
   if (selected.length!==1) throw Error('Missing DNS stamp');
-  // The bundled stamps carry IPv4 endpoints. No bootstrap lookup or remote catalog.
-  const stamp=Buffer.from(selected[0].stamp.replace(/^sdns:\/*/,''),'base64url');
-  const ip=stamp.subarray(10,10+stamp[9]).toString();
-  if (stamp[0]!==2 || !isIPv4(ip)) throw Error('Expected a static DoH endpoint');
+  endpoint(selected[0]);
   const template=read(__dirname+'/../extension/dnscrypt/dnscrypt.template.toml');
   return core.renderConfig(template,{localPort:ports[name]},selected,[name])
     .replace(/^listen_addresses = .*$/m,"listen_addresses = ['127.0.0.1:"+ports[name]+"']")
@@ -146,7 +151,7 @@ async function change(name) {
     signal,stop:provider=>ctl('stop',unit(provider))
   });
 }
-module.exports={render,validate,upstreams,replace,selected,defaults,target,status,switchProvider,prepare};
+module.exports={endpoint,render,validate,upstreams,replace,selected,defaults,target,status,switchProvider,prepare};
 if (require.main===module) {
   const [action,name]=process.argv.slice(2);
   if (action==='render') process.stdout.write(render(name));

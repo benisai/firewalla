@@ -40,13 +40,14 @@ function batch(sets) {
 
 const audit=require('../sensor/dnsAuditCore');
 const family=require('./family');
+const bypass=require('./bypass');
 
 function decision(line) {
   const m=/^(?:dnsmasq\[\d+\]: )?\[ACL\]\[(Blocked|Allowed)\](ts=\d+ mac=[\da-fA-F:]{17} sh=[\d.]+ sh6= dn=[\w.-]+(?: lbl=\w+)? pid=-?\d+)$/.exec(line);
   if (!m) return;
   const r=audit.fields({ac:m[1]==='Blocked'?'block':'allow',type:'dns',ct:1},m[2].split(' '));
   if (!isIPv4(r.sh) || !valid(r.dn) || !Number.isSafeInteger(r.ts) ||
-      (r.ac==='block' && !['adblock','family'].includes(r.reason))) return;
+      (r.ac==='block' && !['adblock','family','bypass'].includes(r.reason))) return;
   if (!/^[0-9A-F][02468ACE](?::[0-9A-F]{2}){5}$/.test(r.mac) || r.mac==='00:00:00:00:00:00') r.mac=r.sh;
   return r;
 }
@@ -116,16 +117,28 @@ async function start() {
       const r=decision(line);
       if (!r) return;
       if (r.dn===probe) { if (name==='native' && r.ac==='block' && r.sh===gateway) verified=true; return; }
-      if (r.sh===gateway || r.dn===family.probe || pending.length>=16384) return;
+      if (r.sh===gateway || r.dn===family.probe || r.dn===bypass.probe || pending.length>=16384) return;
       pending.push({...r,_ts:Date.now()/1000,id:id+'-'+(++seq)});
     });
     return child;
   }
   const dns=listen('native',config(gateway));
   const children=new Map();
-  let familyStamp,safeStamp,addresses;
+  let bypassStamp,familyStamp,safeStamp,addresses;
   async function syncFamily(changed) {
     const stamps=family.status();
+    const bypassChanged=stamps.bypass!==bypassStamp;
+    if (bypassChanged) {
+      let names;
+      try { names=bypass.domains(stamps.bypass?fs.readFileSync(family.files.bypass,'utf8'):undefined); }
+      catch {
+        console.error('Invalid bypass cache, retaining local rules');
+        if (bypassStamp===undefined) names=bypass.domains();
+      }
+      if (names) execFileSync('/usr/bin/redis-cli',['-s',socket,'--pipe'],{
+        input:batch({bypass:Array.from(names,n=>'*.'+n)}),timeout:10000});
+      bypassStamp=stamps.bypass;
+    }
     const adultChanged=stamps.family && stamps.family!==familyStamp;
     if (adultChanged) {
       const names=require('./adblock').domains(fs.readFileSync(family.files.family,'utf8'),true);
@@ -146,7 +159,7 @@ async function start() {
         const body=family.config(gateway,mask,filtered,addresses);
         const old=children.get(key);
         if (old?.body===body) {
-          if (changed || adultChanged) old.child.kill('SIGHUP');
+          if (changed || adultChanged || bypassChanged) old.child.kill('SIGHUP');
           continue;
         }
         if (old) {
