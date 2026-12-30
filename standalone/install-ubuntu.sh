@@ -31,7 +31,7 @@ sources() {
     mv "$staged" "$dest"
   fi
   local pin
-  for f in "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/{runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
+  for f in "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/{backup,runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
     standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service alarm/AlarmCore.js standalone/alerts.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js standalone/firewalla-schedule.timer standalone/firewalla-schedule.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
@@ -110,6 +110,12 @@ case ${1:-} in
     install -m 755 "$work/installer" "$out"
     echo "$out"
     exit 0 ;;
+  --backup)
+    [[ $# -le 2 ]] || die 'Usage: --backup [new-file.fwb]'
+    # Keep scripts/fire-backup's timestamped naming convention.
+    set -- --backup "${2:-firebackup$(date '+%Y_%m_%d__%H_%M_%S').fwb}" ;;
+  --restore|--verify-backup)
+    [[ $# == 2 && -n $2 ]] || die 'Specify one .fwb backup' ;;
   --family)
     [[ $# == 1 ]] || die 'Usage: --family'
     if systemctl is-active --quiet firewalla-dns-native.service && systemctl is-enabled --quiet firewalla-dns-native.service; then
@@ -154,7 +160,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -178,6 +184,32 @@ flock -n 9 || die 'Another installer is running'
 guard=firewalla-hardening.service
 dnsPolicy=firewalla-dns-policy.service
 dnsPlain=firewalla-dns-plain.service
+if [[ ${1:-} == --backup || ${1:-} == --verify-backup || ${1:-} == --restore ]]; then
+  [[ -f $app/.firewalla-managed && ! -L $app && ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
+  set +x
+  umask 077
+  work=$(mktemp -d /run/firewalla.XXXXXXXX)
+  sources "$work/app"
+  export FIREWALLA_STANDALONE=1
+  export NODE_PATH="$app/.standalone/$(cat "$app/scripts/NODE_MODULES_REVISION.gold")/node_modules:$app/firerouter/node_modules"
+  if [[ $1 == --restore && ! -f $app/standalone/qos.js ]]; then
+    die 'Update device controls first so the installed policy engine can load restored queue settings at boot'
+  fi
+  IFS= read -rs -p 'Backup passphrase (at least 12 characters): ' secret </dev/tty
+  echo
+  if [[ $1 == --backup ]]; then
+    IFS= read -rs -p 'Repeat passphrase: ' again </dev/tty
+    echo
+    [[ $again == "$secret" ]] || die 'Passphrases do not match'
+    unset again
+  fi
+  if [[ $1 != --verify-backup ]]; then
+    systemctl is-active --quiet firewalla-network || die 'Start the confirmed router first'
+    systemctl is-active --quiet firewalla-hardening || die 'Activate firewall protection first'
+  fi
+  printf %s "$secret" | "$app/bin/node" --no-addons "$work/app/standalone/backup.js" "$1" "$2"
+  exit 0
+fi
 if [[ ${1:-} == --doh ]]; then
   [[ -f $app/.firewalla-managed && ! -L $app && ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
   bash "$app/standalone/install-doh.sh"

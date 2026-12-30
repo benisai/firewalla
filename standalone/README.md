@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6S
+## Project checklist through Phase 6T
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -16,6 +16,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6Q. [Local application and category blocks](../CHG-NOTES/phase-6q-apps.md).
 - [x] 6R. [Smart Queue and device and group bandwidth limits](../CHG-NOTES/phase-6r-qos.md).
 - [x] 6S. [Local alerts and dashboard notifications](../CHG-NOTES/phase-6s-alerts.md).
+- [x] 6T. [Encrypted configuration backup and restore](../CHG-NOTES/phase-6t-backup.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -575,3 +576,14 @@ See [Phase 6R](../CHG-NOTES/phase-6r-qos.md).
 - [ ] Check new device alerts and retained read state after a reboot on Ubuntu.
 
 See [Phase 6S](../CHG-NOTES/phase-6s-alerts.md).
+
+### Phase 6T — Configuration backup and restore
+
+- [x] Add `--backup [FILE]`, `--verify-backup FILE` and `--restore FILE` to the Ubuntu installer.
+- [x] Encrypt local settings, authenticate before parsing and reject invalid profiles.
+- [x] Preserve the destination's network, hardening, credentials and management access settings.
+- [x] Require confirmation, save a recovery file and reverse changes on a handled failure.
+- [x] Test encryption, damaged backups, role mapping, restoration and rollback with simulated services.
+- [ ] Verify on Ubuntu using a disposable router or console access, including reboot and DNS tests.
+
+See [backup and recovery instructions](../CHG-NOTES/phase-6t-backup.md).

@@ -151,7 +151,7 @@ async function change(name) {
     signal,stop:provider=>ctl('stop',unit(provider))
   });
 }
-module.exports={endpoint,render,validate,upstreams,replace,selected,defaults,target,status,switchProvider,prepare};
+module.exports={endpoint,render,validate,upstreams,replace,selected,defaults,target,status,switchProvider,change,prepare};
 if (require.main===module) {
   const [action,name]=process.argv.slice(2);
   if (action==='render') process.stdout.write(render(name));
