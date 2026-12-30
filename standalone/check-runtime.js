@@ -60,6 +60,8 @@ async function check() {
   assert.equal(records.getIPEntryKey('fe80::1'),'host:ip6:fe80::1');
   const archive = require('./zeek/history').openHistory(':memory:');
   try {
+    assert.equal(archive.storage().rows,500000);
+    require('../sensor/retentionCore');
     const now = Date.now();
     archive.ingest({rows:[{uid:'check',ts:now/1000,du:0,sh:'192.0.2.1',dh:'192.0.2.2',
       sp:[1234],dp:443,pr:'tcp',ob:10,rb:30}]},{name:'inside',ip_address:'192.0.2.1'},[],now);

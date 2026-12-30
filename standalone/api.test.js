@@ -236,6 +236,12 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
   await page.waitForSelector('#alertBanner');
+  await visit('Storage');
+  await page.waitForSelector('#storageSave:enabled');
+  await page.selectOption('#storageDays','3');
+  await page.click('#storageSave');
+  await page.waitForSelector('#storageStatus:text("Storage updated.")');
+  assert.equal(await page.inputValue('#storageDays'),'3');
   await visit('Alerts');
   assert.match(await page.textContent('#alertRows'),/<b>Phone<\/b>/);
   assert.equal(await page.locator('#alertRows b').count(),0);
@@ -879,4 +885,17 @@ test('connection checks require authentication and accept only a packet descript
   const result=await request(path,q);
   assert.equal(result.status,200);
   assert.equal((await result.json()).decision,'pass');
+});
+
+test('storage settings require a session, fixed limits and explicit actions',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/storage';
+  assert.equal((await request(path)).status,401);
+  await login();
+  assert.equal((await (await request(path)).json()).rows,500000);
+  for (const body of [{action:'clear'},{action:'retention',days:0,rows:50000},
+      {action:'retention',days:1,rows:600000},{action:'compact',path:'/tmp'}])
+    assert.equal((await request(path,body)).status,400);
+  assert.equal((await request(path,{action:'retention',days:7,rows:250000})).status,204);
+  assert.equal((await (await request(path)).json()).days,7);
 });

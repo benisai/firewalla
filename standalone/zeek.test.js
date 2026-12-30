@@ -253,3 +253,45 @@ test('only DNS NXDOMAIN replies become bounded ad block candidates',t=>{
   advance(61000);
   assert.equal(source.poll().negatives.length,0);
 });
+
+test('flow retention persists independently of summaries and returns pages to disk',t=>{
+  const {openHistory}=require(process.cwd()+'/standalone/zeek/history');
+  const file=join(directory(t),'flows.sqlite');
+  const day=86400000,now=Date.now(),intf={name:'ens18',ip_address:'192.0.2.27'};
+  let db=openHistory(file);
+  assert.equal(db.storage().rows,500000);
+  assert.equal(db.storage().days,1);
+  assert.throws(()=>db.configure({days:0,rows:500000},now));
+  db.configure({days:7,rows:100000},now);
+  const rows=Array.from({length:1200},(_,i)=>({uid:'C'+i,ts:now/1000-5,du:1,
+    sh:intf.ip_address,dh:'192.0.2.1',sp:[3456],dp:443,pr:'tcp',ob:10,rb:100}));
+  db.ingest({rows},intf,[],now);
+  db.close();
+  db=openHistory(file);
+  t.after(()=>db.close());
+  db.maintain(now+2*day);
+  assert.equal(db.storage().count,1200);
+  assert.equal(db.storage().rows,100000);
+  assert.equal(db.page('self',0,now+2*day).days,7);
+  assert.equal(db.page('self',0,now+2*day).flows.length,100);
+  db.configure({days:1,rows:500000},now+2*day);
+  assert.equal(db.storage().count,0);
+  const before=db.storage();
+  assert.ok(before.reusable>0);
+  if (before.canCompact) {
+    db.compact();
+    assert.ok(db.storage().bytes<before.bytes);
+  }
+  assert.equal(db.page('self',0,now+2*day).summary.daily[0].connections,1200);
+});
+
+test('scheduled Redis pruning only targets local telemetry in its native score units',async()=>{
+  const {cleanTelemetry}=require(process.cwd()+'/sensor/retentionCore');
+  const calls=[];
+  await cleanTelemetry((...args)=>calls.push(args),40*86400000);
+  assert.deepEqual(calls,[
+    ['zremrangebyscore','firewalla:standalone:quality:1.1.1.1','-inf',39*86400000],
+    ['zremrangebyscore','firewalla:standalone:quality:8.8.8.8','-inf',39*86400000],
+    ['zremrangebyscore','firewalla:standalone:speed:results','-inf',10*86400]
+  ]);
+});

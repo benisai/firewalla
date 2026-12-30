@@ -93,6 +93,7 @@ function route() {
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = link.hash.slice(2);
+  if (page==='storage') refreshStorage();
   if (page==='alerts') { el('alertBanner').hidden=true; drawAlerts(); }
   for (const a of navLinks) {
     if (a === link) a.setAttribute('aria-current','page');
@@ -606,6 +607,7 @@ async function refreshFlows() {
   if (res?.status === 401) return session(false);
   el('flows').replaceChildren();
   el('flowTable').dataset.view = target+'/'+flowPage;
+  el('flowHeading').textContent=result?.days ? 'Recent flows · '+(result.days===1?'24 hours':result.days+' days') : 'Recent flows';
   showTotals(result?.summary);
   if (!res?.ok || !result?.flows) {
     el('flowTable').hidden = el('flowPages').hidden = true;
@@ -2103,4 +2105,52 @@ el('traceForm').onsubmit=async event=>{
     }
     for (const note of report.notes) adLabel(out,note);
   } catch (err) { if (request===traceRequest) out.textContent=err.message; }
+};
+
+let storageSettings,storageBusy=false;
+async function refreshStorage(change) {
+  if (storageBusy) return;
+  storageBusy=true;
+  const message=el('storageStatus');
+  message.textContent=change?'Updating storage…':'Loading…';
+  el('storageSave').disabled=el('compactStorage').disabled=true;
+  try {
+    if (change) {
+      const response=await api('/v1/storage',change);
+      if (response.status===401) return session(false);
+      if (!response.ok) throw Error();
+      flowPage=0;
+    }
+    const response=await api('/v1/storage');
+    if (response.status===401) return session(false);
+    if (!response.ok) throw Error();
+    const s=await response.json();
+    storageSettings=s;
+    el('diskSpace').textContent=s.disk?bytes(s.disk.available)+' available of '+bytes(s.disk.total):'Temporary in-memory storage';
+    el('diskWarning').textContent=s.disk?.low?'Low disk space. Check filesystem usage and retention limits.':'';
+    el('databaseSize').textContent=bytes(s.bytes);
+    el('reusable').textContent=bytes(s.reusable);
+    el('storedRows').textContent=s.count.toLocaleString()+' / '+s.rows.toLocaleString();
+    el('redisMemory').textContent=bytes(s.redisBytes);
+    el('storedAlerts').textContent=s.alerts==null?'—':s.alerts+' / 500';
+    el('storageDays').value=s.days;
+    el('storageRows').value=s.rows;
+    el('storageSave').disabled=false;
+    el('compactStorage').disabled=!s.canCompact;
+    message.textContent=change?'Storage updated.':'';
+  } catch { message.textContent='Storage request failed. Refresh usage before retrying.'; }
+  finally { storageBusy=false; }
+}
+el('storageReload').onclick=()=>refreshStorage();
+el('storageForm').onsubmit=event=>{
+  event.preventDefault();
+  if (!storageSettings) return;
+  const days=Number(el('storageDays').value),rows=Number(el('storageRows').value);
+  if ((days<storageSettings.days || rows<storageSettings.rows) &&
+      !confirm('Permanently delete flow records outside the new limits?')) return;
+  refreshStorage({action:'retention',days,rows});
+};
+el('compactStorage').onclick=()=>{
+  if (confirm('Compact the flow database now? Dashboard updates and flow collection may pause while SQLite rewrites the file.'))
+    refreshStorage({action:'compact'});
 };

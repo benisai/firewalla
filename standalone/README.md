@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 7C
+## Project checklist through Phase 7D
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -26,6 +26,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 7A. [Clean installer, dependency and service audit](../CHG-NOTES/phase-7a-installer.md).
 - [x] 7B. [Firewall and legacy dependency checks](../CHG-NOTES/phase-7b-security.md).
 - [x] 7C. [Local service watchdog and bounded recovery](../CHG-NOTES/phase-7c-watchdog.md).
+- [x] 7D. [Flow retention, Redis cleanup and storage management](../CHG-NOTES/phase-7d-storage.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -728,3 +729,17 @@ sudo journalctl -u firewalla-watchdog.service -n 20 --no-pager
 
 To pause checks for maintenance use `sudo systemctl disable --now firewalla-watchdog.timer`.
 Resume with `sudo systemctl enable --now firewalla-watchdog.timer`.
+
+### Phase 7D — Database retention and storage management
+
+Run `sudo bash install-firewalla-ubuntu.sh --storage` on a managed Phase 6Z or
+newer router. Sign back in and open [Storage](DASHBOARD.md#storage). Fresh
+interactive installations include the same controls.
+
+- [x] Preserve 24 hours and 500,000 flow records by default. Save limits in SQLite.
+- [x] Keep quota accounting, traffic summaries and DNS settings separate.
+- [x] Share Firewalla's Redis score expiry logic and run hourly maintenance.
+- [x] Show disk space, Redis memory, flow rows, reusable pages and alert count.
+- [x] Test SQLite migration, age and row limits, page 5,000 and manual compaction.
+- [x] Simulate a 7C upgrade and file rollback after API restart failure.
+- [ ] Verify limits after reboot, hourly cleanup and disk usage under sustained traffic on Ubuntu.

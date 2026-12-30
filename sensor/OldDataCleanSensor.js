@@ -19,6 +19,7 @@ const log = require('../net2/logger.js')(__filename);
 let util = require('util');
 
 let Sensor = require('./Sensor.js').Sensor;
+const {expireScores} = require('./retentionCore');
 
 const rclient = require('../util/redis_manager.js').getRedisClient()
 const sclient = require('../util/redis_manager.js').getSubscriptionClient()
@@ -230,14 +231,14 @@ class OldDataCleanSensor extends Sensor {
               }
             } else if (type === "api_stats" || type == "dhcp_event") {
               if (expireInterval) {
-                batch.push(['zremrangebyscore', key, "-inf", Date.now() - expireInterval * 1000]);
+                batch.push(expireScores(key, expireInterval, 1000));
               }
               if (count) {
                 batch.push(['zremrangebyrank', key, 0, -count])
               }
             } else {
               if (expireInterval) {
-                batch.push(['zremrangebyscore', key, "-inf", Date.now() / 1000 - expireInterval]);
+                batch.push(expireScores(key, expireInterval));
                 // remove expire on those keys as they are now managed by OldDataCleanSensor
                 if (dropTTL)
                   batch.push(['persist', key]);

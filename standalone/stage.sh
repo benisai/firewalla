@@ -26,7 +26,7 @@ python3 -IB -c 'import json; print(json.dumps(json.load(open("net2/config.json")
 cp util/WlanVendorInfo.js "$out/util/"
 cp standalone/{watchdog.js,firewalla-watchdog.service,firewalla-watchdog.timer,audit.sh,bundle-integrity.js,security.js} standalone/{public-address,diagnostics,intrusion,protect,identity}.js "$out/standalone/"
 cp sensor/detectionCore.js "$out/sensor/"
-cp sensor/dataPlanCore.js "$out/sensor/"
+cp sensor/{dataPlanCore,retentionCore}.js "$out/sensor/"
 cp standalone/{quotas.js,backup.js,alerts.js,qos.js,apps.js,custom-rules.js,groups.js,hosts.js,check-runtime.js,runtime.js,system.js,lan-web.js,firewalla-lan-web.service,firewalla-wan-web.service,wizard.py,safeguard.sh,firewalla-recover.service,preflight.py,lan.js,monitor.js,monitor.conf,speed.js,speed.conf,admin.js,firewalla-api.conf,main.js,sensors.js,hardening.js,firewalla-hardening.service,quarantine.js,quarantine.conf,device.conf,firewalla-schedule.timer,firewalla-schedule.service,firewalla-device.socket,firewalla-device@.service,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
 zeek="$out/standalone/zeek"
 mkdir -p "$zeek/hooks"

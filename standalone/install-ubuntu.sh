@@ -40,7 +40,7 @@ sources() {
     [[ -s "$dest/$f" ]] || die "Missing clean installation asset $f"
   done
   [[ -x $dest/standalone/adblock.sh ]] || die 'Ad Block helper must be executable'
-  for f in "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json standalone/{backup,runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
+  for f in sensor/retentionCore.js "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json standalone/{backup,runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
     standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/safeguard.sh standalone/firewalla-recover.service alarm/AlarmCore.js standalone/alerts.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js standalone/firewalla-schedule.timer standalone/firewalla-schedule.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
@@ -152,7 +152,7 @@ case ${1:-} in
   --dns-policy) [[ $# == 1 ]] || die 'Usage: --dns-policy' ;;
   --adblock)
     [[ $# == 1 || ( $# == 2 && $2 == local ) ]] || die 'Usage: --adblock [local]' ;;
-  --audit|--security|--watchdog) [[ $# == 1 ]] || die "Usage: $1" ;;
+  --audit|--security|--watchdog|--storage) [[ $# == 1 ]] || die "Usage: $1" ;;
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
@@ -178,7 +178,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--storage|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -391,38 +391,46 @@ if [[ ${1:-} == --adblock || ${1:-} == --dns-policy ]]; then
   "$app/standalone/adblock.sh" status
   exit 0
 fi
-if [[ ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices || ${1:-} == --flows ]]; then
+if [[ ${1:-} == --storage || ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices || ${1:-} == --flows ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed Firewalla installation required'
   [[ ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
-  workers=(firewalla@{router,main,api,monitor,speed}.service)
-  capture=0
-  if systemctl is-active --quiet firewalla-zeek.service; then
-    capture=1
-    workers+=(firewalla-zeek.service)
-  fi
-  for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc" || die "Start $svc first"; done
   work=$(mktemp -d /opt/.firewalla-foundation.XXXXXXXX)
   sources "$work/app"
-  for f in scripts/NODE_MODULES_REVISION.gold net2/networkInfo.js standalone/start.sh api/app-local.js standalone/lan.js \
-      firerouter/{core/ubuntu-network.js,etc/dnsmasq.dns.conf.template,plugins/dhcp/render.js,plugins/nat/masquerade.js}; do
-    cmp -s "$app/$f" "$work/app/$f" || die "Incompatible installation at $f"
-  done
   export NODE_PATH="$app/firerouter/node_modules" FIREWALLA_STANDALONE=1
-  # Never activate a different DHCP, DNS, Netplan or firewall plan during an upgrade.
-  profile=/etc/firewalla/network.json
-  if [[ ! -f $profile ]]; then
-    if systemctl is-active --quiet firewalla-network; then die 'Active router profile missing'; fi
-    profile="$work/app/firerouter/network/ubuntu.example.json"
+  if [[ $1 == --storage ]]; then
+    systemctl is-active --quiet firewalla@api || die 'Start FireApi first'
+    [[ -f $app/standalone/diagnostics.js && -f $app/standalone/zeek/history.js ]] || die 'Install through Phase 6Z first'
+    workers=(firewalla@api.service)
+    capture=0
+    changes=(sensor/retentionCore.js standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html})
+  else
+    workers=(firewalla@{router,main,api,monitor,speed}.service)
+    capture=0
+    if systemctl is-active --quiet firewalla-zeek.service; then
+      capture=1
+      workers+=(firewalla-zeek.service)
+    fi
+    for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc" || die "Start $svc first"; done
+    for f in scripts/NODE_MODULES_REVISION.gold net2/networkInfo.js standalone/start.sh api/app-local.js standalone/lan.js \
+        firerouter/{core/ubuntu-network.js,etc/dnsmasq.dns.conf.template,plugins/dhcp/render.js,plugins/nat/masquerade.js}; do
+      cmp -s "$app/$f" "$work/app/$f" || die "Incompatible installation at $f"
+    done
+    # Never activate a different DHCP, DNS, Netplan or firewall plan during an upgrade.
+    profile=/etc/firewalla/network.json
+    if [[ ! -f $profile ]]; then
+      if systemctl is-active --quiet firewalla-network; then die 'Active router profile missing'; fi
+      profile="$work/app/firerouter/network/ubuntu.example.json"
+    fi
+    "$app/bin/node" --no-addons "$app/firerouter/core/ubuntu.js" "$profile" > "$work/current.json"
+    "$app/bin/node" --no-addons "$work/app/firerouter/core/ubuntu.js" "$profile" > "$work/proposed.json"
+    cmp -s "$work/current.json" "$work/proposed.json" || die 'Routing plan would change. No files updated.'
+    if [[ $(redis-cli --raw exists host:active:mac) == 1 && $(redis-cli --raw get firewalla:standalone:host-index) != v1 ]]; then
+      die 'Existing Firewalla host index. Use a dedicated Redis database. No files changed.'
+    fi
+    changes=(sensor/retentionCore.js "${flowModules[@]}" "${hostModules[@]}" platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
+      net2/{InterfaceView,SysManager,Firewalla}.js standalone/{runtime,system,bundle-integrity,check-runtime,sensors,main,monitor,speed}.js
+      "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js alarm/AlarmCore.js standalone/alerts.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
   fi
-  "$app/bin/node" --no-addons "$app/firerouter/core/ubuntu.js" "$profile" > "$work/current.json"
-  "$app/bin/node" --no-addons "$work/app/firerouter/core/ubuntu.js" "$profile" > "$work/proposed.json"
-  cmp -s "$work/current.json" "$work/proposed.json" || die 'Routing plan would change. No files updated.'
-  if [[ $(redis-cli --raw exists host:active:mac) == 1 && $(redis-cli --raw get firewalla:standalone:host-index) != v1 ]]; then
-    die 'Existing Firewalla host index. Use a dedicated Redis database. No files changed.'
-  fi
-  changes=("${flowModules[@]}" "${hostModules[@]}" platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
-    net2/{InterfaceView,SysManager,Firewalla}.js standalone/{runtime,system,bundle-integrity,check-runtime,sensors,main,monitor,speed}.js
-    "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js alarm/AlarmCore.js standalone/alerts.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
   for f in "${changes[@]}"; do
     [[ ! -L $app/$f && $(realpath -m "$app/$f") == "$app/$f" ]] || die "Unexpected symlink at $f"
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
@@ -450,6 +458,17 @@ if [[ ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices ||
   since=$(date +%s%3N)
   systemctl restart "${workers[@]}"
   for ((attempt=0; attempt<20+capture*120; attempt++)); do
+    if [[ $1 == --storage ]]; then
+      if systemctl is-active --quiet firewalla@api &&
+        curl -q --noproxy '*' -fs --max-time 3 http://127.0.0.1:8838/dashboard/ 2>/dev/null | grep 'id="storageForm"' >/dev/null &&
+        [[ $(curl -q --noproxy '*' --max-time 3 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8838/v1/storage) == 401 ]]; then
+        trap cleanup EXIT
+        echo 'Storage ready. Sign back in and open Storage. Routing unchanged.'
+        exit 0
+      fi
+      sleep 1
+      continue
+    fi
     if (( capture )) && ! "$app/bin/node" -e '
       const s=JSON.parse(require("fs").readFileSync("/run/firewalla-zeek/status.json","utf8"));
       process.exit(s.checkedAt>=Number(process.argv[1]) && s.state==="running" && !s.flowError ? 0 : 1)' "$since" 2>/dev/null; then
@@ -569,7 +588,7 @@ if [[ ${1:-} == --device-controls ]]; then
       fi
     done
   fi
-  changes=(standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js standalone/firewalla-schedule.service standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json alarm/AlarmCore.js standalone/alerts.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
+  changes=(sensor/retentionCore.js standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js standalone/firewalla-schedule.service standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json alarm/AlarmCore.js standalone/alerts.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
            api/public/dashboard/local.html api/public/dashboard/css/local.css)
   # The API also imports flow history. Older routers lack the shared 6D modules.
   flow_changed=0
@@ -588,7 +607,7 @@ if [[ ${1:-} == --device-controls ]]; then
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
     if [[ ! -e $app/$f ]]; then
       case "$f" in
-        standalone/identity.js|sensor/detectionCore.js|util/WlanVendorInfo.js|standalone/zeek/fingerprints.js|standalone/firewalla-schedule.service|standalone/diagnostics.js|alarm/PolicyMatch.js|standalone/intrusion.js|standalone/protect.js|standalone/public-address.js|alarm/ActiveProtectCore.js|standalone/quotas.js|sensor/dataPlanCore.js|standalone/geo.js|control/CountryCore.js|vendor_lib/geoip-lite/countryRecord.js|extension/country/data/geoip-country.dat|extension/countryCodes/en.json|alarm/AlarmCore.js|standalone/alerts.js|net2/QoSCore.js|standalone/qos.js|alarm/CategoryDomain.js|standalone/apps.js|standalone/app-domains.json|net2/DomainLookup.js|standalone/custom-rules.js|net2/TagCore.js|standalone/groups.js|alarm/ScheduleCore.js|standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
+        sensor/retentionCore.js|standalone/identity.js|sensor/detectionCore.js|util/WlanVendorInfo.js|standalone/zeek/fingerprints.js|standalone/firewalla-schedule.service|standalone/diagnostics.js|alarm/PolicyMatch.js|standalone/intrusion.js|standalone/protect.js|standalone/public-address.js|alarm/ActiveProtectCore.js|standalone/quotas.js|sensor/dataPlanCore.js|standalone/geo.js|control/CountryCore.js|vendor_lib/geoip-lite/countryRecord.js|extension/country/data/geoip-country.dat|extension/countryCodes/en.json|alarm/AlarmCore.js|standalone/alerts.js|net2/QoSCore.js|standalone/qos.js|alarm/CategoryDomain.js|standalone/apps.js|standalone/app-domains.json|net2/DomainLookup.js|standalone/custom-rules.js|net2/TagCore.js|standalone/groups.js|alarm/ScheduleCore.js|standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
       esac
     fi
     [[ -f $app/$f && ! -L $app/$f ]] || die "Missing managed $f"

@@ -154,9 +154,26 @@ received are relative to the selected device. The short summary above the table
 covers only the current page. A DNS hint is an inferred name and may be inaccurate
 when multiple sites use one IP. Direct TLS and HTTP names take precedence.
 
-Details expire after 24 hours or when the shared 500,000-row cap is reached.
+By default, details expire after 24 hours or when the shared 500,000-row cap is reached.
 Hourly totals cover the current hour and 23 prior hours. Daily totals cover today
 and six prior UTC days. Missing intervals can also mean capture was offline.
+
+## Storage
+
+Open **Storage** for a snapshot of the filesystem containing the flow database,
+its file size and reusable space, Redis memory and the local alert count.
+Choose **Refresh usage** to update these numbers. A low-space warning appears
+below 1 GiB or 5% available, whichever threshold is larger.
+
+Set flow details to 1, 3, 7, 14 or 30 days and 50,000 to 500,000 shared rows.
+The first limit reached wins. Shortening either limit asks for confirmation
+and permanently trims older details. Raising limits cannot recover deleted
+records. Use **DNS Logs** for DNS retention.
+
+SQLite reuses empty pages. **Compact flow database** rewrites the file to
+release that space. Run this during a quiet period because the API and flow
+collection can pause. The button requires reusable pages and free space
+greater than twice the file size plus 256 MiB.
 
 ## Ad Block
 

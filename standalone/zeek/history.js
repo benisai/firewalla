@@ -25,7 +25,10 @@ const earliest = now => ticks.getIntervalTick(now/1000,day)-6*day;
 // Store attributed endpoints, never raw HTTP requests or unrelated multicast traffic.
 function openHistory(file, limit = capacity) {
   const db = new DatabaseSync(file);
+  // Existing databases switch to incremental reclamation on manual compaction.
+  if (!db.prepare('PRAGMA page_count').get().page_count) db.exec('PRAGMA auto_vacuum=INCREMENTAL');
   db.exec(`
+    CREATE TABLE IF NOT EXISTS retention(id INTEGER PRIMARY KEY, days INTEGER, rows INTEGER);
     CREATE TABLE IF NOT EXISTS device_evidence(
       target TEXT, source TEXT, at INTEGER, hint TEXT, PRIMARY KEY(target,source,at)
     );
@@ -55,6 +58,9 @@ function openHistory(file, limit = capacity) {
         FROM history GROUP BY 1,2;
       COMMIT;`);
   }
+  const valid = p=>p && [1,3,7,14,30].includes(p.days) && [50000,100000,250000,500000].includes(p.rows);
+  const savedPrefs=db.prepare('SELECT days,rows FROM retention WHERE id=1').get();
+  let prefs=valid(savedPrefs)?savedPrefs:{days:1,rows:capacity};
   const prior = db.prepare('SELECT activity,body FROM history WHERE target=? AND identity=?');
   const increment = db.prepare(`INSERT INTO traffic_hours VALUES(?,?,?,?,?)
     ON CONFLICT(target,start) DO UPDATE SET upload=upload+excluded.upload,
@@ -117,15 +123,46 @@ function openHistory(file, limit = capacity) {
   const select = db.prepare(`SELECT body,activity FROM history WHERE target=? AND activity>=?
     ORDER BY activity DESC,identity DESC LIMIT ? OFFSET ?`);
   let previous = new Map();
-  function prune(now) {
+  function prune(now,policy=prefs) {
     forget.run(now-7*day*1000);
     capEvidence.run();
     trimUsage.run(now-33*day*1000);
     trimTotals.run(earliest(now));
     trimRates.run(now-day*1000);
-    expired.run(now/1000-day);
-    const excess = count.get().n-limit;
+    expired.run(now/1000-policy.days*day);
+    const excess = count.get().n-Math.min(limit,policy.rows);
     if (excess > 0) evict.run(excess);
+  }
+  function storage() {
+    const {page_size:size}=db.prepare('PRAGMA page_size').get();
+    const bytes=db.prepare('PRAGMA page_count').get().page_count*size;
+    const reusable=db.prepare('PRAGMA freelist_count').get().freelist_count*size;
+    let disk=null;
+    if (file!==':memory:') {
+      const {bavail,bsize,blocks}=require('node:fs').statfsSync(file);
+      const available=bavail*bsize, total=blocks*bsize;
+      disk={available,total,low:available<Math.max(1024**3,total*0.05)};
+    }
+    return {...prefs,bytes,reusable,disk,count:count.get().n,
+      canCompact:!!reusable && !!disk && disk.available>bytes*2+256*1024**2};
+  }
+  function configure(input,now) {
+    if (!valid(input)) throw RangeError('Invalid flow retention');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare('INSERT OR REPLACE INTO retention VALUES(1,?,?)').run(input.days,input.rows);
+      prune(now,input);
+      db.exec('COMMIT');
+      prefs={days:input.days,rows:input.rows};
+    } catch(err) { db.exec('ROLLBACK'); throw err; }
+  }
+  function compact() {
+    if (!storage().canCompact) throw RangeError('Compaction unavailable');
+    db.exec('PRAGMA auto_vacuum=INCREMENTAL; VACUUM');
+  }
+  function maintain(now) {
+    prune(now);
+    db.exec('PRAGMA incremental_vacuum(256); PRAGMA optimize');
   }
   function ingest(batch,intf,devices,now) {
     const clients = new Map();
@@ -195,18 +232,21 @@ function openHistory(file, limit = capacity) {
     }
   }
   function page(target,index,now) {
-    const rows = select.all(target,now/1000-day,pageSize+1,index*pageSize);
-    return {summary:summary(target,now),more:rows.length>pageSize,flows:rows.slice(0,pageSize).map(row=>{
+    const rows = select.all(target,now/1000-prefs.days*day,pageSize+1,index*pageSize);
+    return {days:prefs.days,summary:summary(target,now),more:rows.length>pageSize,flows:rows.slice(0,pageSize).map(row=>{
       const flow = JSON.parse(row.body);
       if (row.activity < now/1000-210) flow.ongoing = false;
       return flow;
     })};
   }
-  const listTargets = db.prepare("SELECT DISTINCT target FROM traffic_hours WHERE target!='self' AND start>=? ORDER BY target");
+  const listTargets=db.prepare("SELECT DISTINCT target FROM traffic_hours WHERE target!='self' AND start>=? ORDER BY target");
+  const older=db.prepare("SELECT DISTINCT target FROM history WHERE target!='self' AND activity>=?");
   function targets(now) {
-    return listTargets.all(earliest(now)).map(row=>row.target);
+    const targets=listTargets.all(earliest(now)).map(row=>row.target);
+    if (prefs.days<7) return targets;
+    return [...new Set([...targets,...older.all(now/1000-prefs.days*day).map(row=>row.target)])].sort();
   }
-  return {ingest,prune,fingerprints,usage,page,targets,recordLinks,bandwidth,close:()=>db.close()};
+  return {storage,configure,compact,maintain,ingest,prune,fingerprints,usage,page,targets,recordLinks,bandwidth,close:()=>db.close()};
 }
 
 module.exports = {openHistory,capacity,maxPages:Math.ceil(capacity/pageSize)};

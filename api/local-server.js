@@ -115,6 +115,27 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     next();
   });
   // Read and acknowledge independently of FireMain so an outage remains visible.
+  app.get('/v1/storage',async (req,res)=>{
+    try {
+      const stats=history.storage();
+      let redisBytes=null;
+      try {
+        const memory=await store.memory?.();
+        const used=/^used_memory:(\d+)/m.exec(memory);
+        if (used) redisBytes=Number(used[1]);
+      } catch {} // Keep local disk reporting available during Redis outages.
+      res.json({...stats,redisBytes,alerts:store.alerts?.list().length??null});
+    } catch { res.sendStatus(503); }
+  });
+  app.post('/v1/storage',(req,res)=>{
+    const input=req.body;
+    try {
+      if (input?.action==='compact' && Object.keys(input).length===1) history.compact();
+      else if (input?.action==='retention' && Object.keys(input).length===3) history.configure(input,now());
+      else return res.sendStatus(400);
+      res.sendStatus(204);
+    } catch (err) { res.sendStatus(err instanceof RangeError?400:503); }
+  });
   app.get('/v1/alerts',(req,res)=>{
     try { res.json(store.alerts.list()); }
     catch { res.sendStatus(503); }
@@ -526,6 +547,7 @@ async function start() {
   } catch (err) { console.error('Alert storage:',err.message); }
   const app = createApp({digest,history,store:{
     alerts,
+    memory:()=>call('info','memory'),
     lan:require('../standalone/lan').lan(call),
     speed:speed(call),
     quality:quality(call),
@@ -566,6 +588,13 @@ async function start() {
     finally { reading=false; }
   }
   pollAlerts();
+  const maintenance=setInterval(()=>{
+    try { history.maintain(Date.now()); }
+    catch (err) { console.error('Storage maintenance:',err.message); }
+    require('../sensor/retentionCore').cleanTelemetry(call,Date.now())
+      .catch(err=>console.error('Redis retention:',err.message));
+  },3600000);
+  server.once('close',()=>clearInterval(maintenance));
   const alarmTimer=setInterval(pollAlerts,15000);
   server.once('close',()=>{clearInterval(alarmTimer);alerts?.close();});
   const timer = setInterval(collect,15000);
