@@ -25,10 +25,15 @@ async function fixture(t) {
   let auto = {enabled:false,approved:[],pending:[]};
   const lists={block:[],allow:[],normal:[]};
   const ads={mode:'local',active:true,live:true,default:true,protect:true,encrypted:false,
-    blocked:1,capturing:true,devices:{},stats:{day:5,week:7,devices:[{mac,n:5}],
+    subscriptions:[],blocked:1,capturing:true,devices:{},stats:{day:5,week:7,devices:[{mac,n:5}],
       top:[{domain:'ads.test',n:5}],recent:[{mac,domain:'ads.test',ts:now/1000}]}};
   const deviceControl = {
-    adblock:({action,list,domain,mac,value})=>{
+    adblock:({action,list,domain,mac,value,name,url,id})=>{
+      if (action==='subscribe') {
+        ads.subscriptions.push({id:'feed',name,url,updated:now,count:1,enabled:true});
+        lists.feed=['sub.test'];
+      }
+      if (action==='pause') ads.subscriptions.find(f=>f.id===id).enabled=false;
       if (action==='status') return ads;
       if (action==='dnsLogs') return {native:true,logging:true,days:7,devices:[snapshot.devices[0].mac],
         rows:[{domain:'visit.test',mac:snapshot.devices[0].mac,ip:'10.0.0.8',ts:now/1000,action:'allow'}]};
@@ -182,6 +187,16 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#adEntries td:text("visit.test")');
   await page.selectOption('#adList','allow');
   await page.waitForSelector('#adEntries td:text("ads.test")');
+  await page.click('#adFeeds');
+  await page.fill('#feedName','My list');
+  await page.fill('#feedUrl','https://feed.example/list.txt');
+  await page.click('#feedAdd');
+  await page.waitForSelector('#feedRows strong:text("My list")');
+  await page.click('#feedRows button:text("Pause")');
+  await page.waitForSelector('#feedRows button:text("Resume")');
+  await page.click('#feedRows button:text("Browse")');
+  await page.waitForSelector('#adEntries td:text("sub.test")');
+  assert.ok(!await page.isVisible('#adAdd'));
   await page.click('#adClients');
   await page.selectOption('#adRows select','off');
   await page.waitForFunction(()=>document.querySelector('#adRows select').value==='off' && !document.querySelector('#adContent').inert);
@@ -509,6 +524,7 @@ test('ad block controls require authentication, a supported command and a valid 
   assert.equal((await request(path)).status,401);
   assert.equal((await request(path,{action:'disable'})).status,401);
   assert.equal((await request(path,{action:'dnsLogs'})).status,401);
+  assert.equal((await request(path,{action:'subscribe',url:'https://feed.example',name:'List'})).status,401);
   await login();
   assert.equal((await request(path,{action:'up'})).status,400);
   assert.equal((await request(path,{action:'device',mac:'bad',value:'on'})).status,400);

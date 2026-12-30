@@ -835,6 +835,9 @@ function clearAds() {
   el('adContent').hidden=true;
   el('adContent').inert=false;
   el('adFind').value=el('adDomain').value=adQuery='';
+  el('feedForm').reset();
+  el('feedRows').replaceChildren();
+  el('adList').length=3;
   el('adList').value='block';
   adOffset=0;
   for (const id of ['adRows','adTop','adRecent','adEntries','adStatus','adRange','adUpdated','adDay','adWeek','adCount']) el(id).replaceChildren();
@@ -842,14 +845,14 @@ function clearAds() {
 }
 function adTab(name) {
   adSection=name;
-  for (const section of ['Overview','Clients','Lists']) {
+  for (const section of ['Overview','Clients','Lists','Feeds']) {
     el('ad'+section).setAttribute('aria-pressed',String(section===name));
     el('ad'+section+'Panel').hidden=section!==name;
   }
   if (adState && name==='Lists') adList();
   if (adState && name==='Clients') adClients();
 }
-for (const tab of ['Overview','Clients','Lists']) el('ad'+tab).onclick=()=>adTab(tab);
+for (const tab of ['Overview','Clients','Lists','Feeds']) el('ad'+tab).onclick=()=>adTab(tab);
 function openAdDevice(d) {
   el('adFind').value=d.mac;
   adTab('Clients');
@@ -905,7 +908,8 @@ async function adRequest(body) {
 async function adList() {
   if (!adState) return;
   const seq=++listSeq, list=el('adList').value;
-  el('adAdd').hidden=list==='normal';
+  const remote=!['block','allow'].includes(list);
+  el('adAdd').hidden=remote;
   el('adPrev').disabled=el('adNext').disabled=true;
   el('adEntries').replaceChildren();
   try {
@@ -914,7 +918,7 @@ async function adList() {
     if (!r.entries.length && adOffset) { adOffset--; return adList(); }
     for (const domain of r.entries) {
       const cell=row('adEntries',[domain]).insertCell();
-      adButton(cell,list==='normal'?'Allow':'Remove',()=>refreshAds(list==='normal' ?
+      adButton(cell,remote?'Allow':'Remove',()=>refreshAds(remote ?
         {action:'add',list:'allow',domain}:{action:'remove',list,domain}));
     }
     el('adRange').textContent=r.matched.toLocaleString()+' matches · Page '+(adOffset+1);
@@ -922,21 +926,75 @@ async function adList() {
     el('adNext').disabled=(adOffset+1)*20>=r.matched;
   } catch (e) { if (seq===listSeq) el('adRange').textContent=e.message; }
 }
+function showFeeds(s) {
+  const feeds=s.subscriptions || [];
+  const online=['normal','subscriptions'].includes(s.mode);
+  el('feedSchedule').textContent=online?'Enabled lists refresh daily. Failed downloads keep their last working copy.':
+    'Downloads are paused and subscriptions are inactive. Choose a mode with subscriptions in Overview to activate them.';
+  el('feedUpdate').disabled=el('adUpdate').disabled=s.busy || !online;
+  el('feedAdd').disabled=s.busy || feeds.length>=8;
+  const list=el('adList'), selected=list.value;
+  list.length=3;
+  const rows=el('feedRows');
+  rows.replaceChildren();
+  if (!feeds.length) rows.textContent='No subscriptions yet.';
+  for (const feed of feeds) {
+    const {id,name,url,count,updated,failed,enabled}=feed;
+    list.add(new Option(name,id));
+    const item=document.createElement('article');
+    const title=document.createElement('strong');
+    title.textContent=name+' · '+count.toLocaleString()+' domains';
+    item.append(title);
+    adLabel(item,url);
+    adLabel(item,(enabled?(online?'Active':'Inactive'):'Paused')+' · Downloaded '+new Date(updated).toLocaleString());
+    if (failed) {
+      adLabel(item,'Update failed '+new Date(failed).toLocaleString()+'. Using cached rules.');
+      item.lastChild.className='feedFailure';
+    }
+    const bar=document.createElement('div');
+    bar.className='dnsTools';
+    adButton(bar,'Browse',()=>{
+      list.value=id;
+      el('adDomain').value=adQuery='';
+      adOffset=0;
+      adTab('Lists');
+    });
+    adButton(bar,'Refresh',()=>refreshAds({action:'refresh',id}));
+    adButton(bar,enabled?'Pause':'Resume',()=>refreshAds({action:enabled?'pause':'resume',id}));
+    adButton(bar,'Remove',()=>{
+      if (confirm('Remove '+name+' and its downloaded rules?')) refreshAds({action:'unsubscribe',id});
+    });
+    item.append(bar);
+    rows.append(item);
+  }
+  list.value=selected;
+  if (!list.value) list.value='block';
+}
+el('feedForm').onsubmit=e=>{
+  e.preventDefault();
+  const name=el('feedName').value.trim(),url=el('feedUrl').value.trim();
+  if (!name || !/^https:\/\//i.test(url) || /[?#]/.test(url)) {
+    el('adStatus').textContent='Enter a name and a direct public HTTPS link without credentials or a query string.';
+    return;
+  }
+  refreshAds({action:'subscribe',name,url});
+};
 function showAds(s,reloadList=false) {
-  const changed = !adState || adState.busy || adState.updated!==s.updated;
+  const changed = !adState || adState.busy || adState.updated!==s.updated || JSON.stringify(adState.subscriptions)!==JSON.stringify(s.subscriptions);
   adState=s;
   el('adContent').hidden=false;
   el('adStatus').textContent=s.lastError || (s.busy?'Updating…':!s.live?'Reboot to attach LAN filtering.':
     !s.active?'Device DNS policy is inactive.':s.mode==='off'?'Filtering is off.':'Filtering is on.');
-  el('adMode').value={normal:'enable',local:'local',off:'disable'}[s.mode];
+  el('adMode').value={normal:'enable',subscriptions:'subscriptions',local:'local',off:'disable'}[s.mode];
   for (const key of ['Default','Protect','Encrypted']) {
     el('ad'+key).checked=s[key.toLowerCase()];
     el('ad'+key).disabled=s.busy || !s.active;
   }
   for (const id of ['adMode','adAdd','adReset']) el(id).disabled=s.busy;
-  el('adUpdate').disabled=s.busy || s.mode!=='normal';
+  showFeeds(s);
+  if (!s.busy && !s.lastError && s.subscriptions?.some(f=>f.url===el('feedUrl').value.trim())) el('feedForm').reset();
   el('adUpdated').textContent=(s.updated?'Normal downloaded '+new Date(s.updated).toLocaleString():'Normal has not been downloaded.')+
-    (s.mode==='normal'?' · Updates daily.':' · Automatic updates paused.');
+    (s.mode==='normal'?' · Updates daily.':' · Normal updates paused.');
   for (const [id,period] of [['adDay','24h'],['adWeek','7d']])
     el(id).previousElementSibling.textContent=(s.native?'Native blocks':'Est. blocks')+' · '+period;
   el('adMethod').textContent=s.native?'Firewalla DNS reports blocked queries directly. Repeated requests count separately.':
@@ -982,7 +1040,7 @@ async function refreshAds(change) {
   }
 }
 el('adMode').onchange=e=>refreshAds({action:e.target.value});
-el('adUpdate').onclick=()=>refreshAds({action:'update'});
+el('feedUpdate').onclick=el('adUpdate').onclick=()=>refreshAds({action:'update'});
 el('adReset').onclick=()=>{if(confirm('Delete all saved ad block statistics?')) refreshAds({action:'reset'});};
 for (const key of ['Default','Protect','Encrypted']) el('ad'+key).onchange=e=>
   refreshAds({action:key.toLowerCase(),value:e.target.checked?'on':'off'});
@@ -992,7 +1050,7 @@ el('adPrev').onclick=()=>{adOffset--; adList();};
 el('adNext').onclick=()=>{adOffset++; adList();};
 el('adForm').onsubmit=e=>{
   e.preventDefault();
-  if (el('adList').value==='normal') return el('adSearch').click();
+  if (!['block','allow'].includes(el('adList').value)) return el('adSearch').click();
   const domain=el('adDomain').value.trim();
   if (!domain) return;
   adOffset=0; adQuery=domain;

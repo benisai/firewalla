@@ -11,6 +11,7 @@ const {isLocalDomainSuffixValid,isReservedLocalHostname} = require('../util/doma
 const feed = 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/multi-onlydomains.txt';
 const root = '/etc/firewalla/adblock';
 const max = 24*1024*1024;
+const subscriptions=require('./subscriptions');
 const catalog = {normal:{default:true},custom:{default:true}};
 
 function domains(text, remote=false) {
@@ -27,9 +28,9 @@ function domains(text, remote=false) {
         (isReservedLocalHostname(name) && !name.startsWith('localhost.')))
       throw Error('Invalid domain on line '+(i+1));
     result.add(name);
-    if (result.size>(remote ? 500000 : 50000)) throw Error('Too many domains');
+    if (result.size>(remote==='subscription'?250000:remote ? 500000 : 50000)) throw Error('Too many domains');
   }
-  if (remote) {
+  if (remote===true) {
     const count = text.match(/^# Number of entries: (\d+)\s*$/m);
     if (!count || result.size<10000 || result.size!==Number(count[1]))
       throw Error('Incomplete Normal feed');
@@ -37,14 +38,18 @@ function domains(text, remote=false) {
   return result;
 }
 
-function compile(mode,normal,block,allow) {
-  if (!['off','local','normal'].includes(mode)) throw Error('Unknown ad block mode');
+function compile(mode,normal,block,allow,items=[]) {
+  if (!['off','local','normal','subscriptions'].includes(mode)) throw Error('Unknown ad block mode');
   if (!systemEnabled(mode!=='off')) return '# off\n';
-  const config = selectLists(catalog,mode==='local' ? {custom:'on'} : undefined);
+  const config = selectLists(catalog,mode!=='normal' ? {custom:'on'} : undefined);
   const lists = {normal,custom:block};
   const rules = new Set();
   for (const key of enabledLists(config)) {
     for (const name of domains(lists[key],key==='normal')) rules.add(name);
+  }
+  if (mode==='normal' || mode==='subscriptions') {
+    for (const item of subscriptions.active(items))
+      for (const name of domains(item.text,'subscription')) rules.add(name);
   }
   const exceptions = domains(allow);
   function matches(set,name) {
@@ -110,29 +115,61 @@ async function apply(command,dir=root,io={download,attached:()=>resolverPID()>0,
   const write = (name,text,mode=0o600)=>publish(file(name),tmp=>fs.promises.writeFile(tmp,text,{mode}));
   const old = read('servers');
   const current = old.split('\n',1)[0].slice(2);
-  const mode = ({enable:'normal',local:'local',disable:'off',apply:current,update:current,status:current})[command];
-  if (command==='update' && current!=='normal') return;
+  const args=Array.isArray(command)?command:null;
+  if (args) command='apply';
+  const mode = ({enable:'normal',subscriptions:'subscriptions',local:'local',disable:'off',apply:current,update:current,status:current})[command];
+  const online=mode==='normal' || mode==='subscriptions';
+  if (command==='update' && !online) return;
   const live = io.attached();
   let next = old;
   if (command!=='status') {
-    const refresh = mode==='normal' && command!=='apply';
-    const normal = mode!=='normal' ? '' : refresh ? io.download() : read('normal.txt');
-    next = compile(mode,normal,mode==='off' ? '' : read('block.txt'),mode==='off' ? '' : read('allow.txt'));
+    const items=online || args ? subscriptions.read(dir) : [];
+    const refresh=command==='update' || command==='enable' || command==='subscriptions';
+    const saveLists=!!args || (refresh && items.length>0);
+    if (saveLists) await subscriptions.update(items,args || ['update'],domains,io.fetch);
+    let normal='',normalError;
+    if (mode==='normal') {
+      if (refresh) {
+        try {
+          normal=io.download();
+          if (command==='update' && items.length) domains(normal,true);
+        } catch (err) {
+          if (command!=='update' || !items.length) throw err;
+          normalError=err;
+        }
+      }
+      if (!refresh || normalError) normal=read('normal.txt');
+    }
+    next = compile(mode,normal,mode==='off' ? '' : read('block.txt'),mode==='off' ? '' : read('allow.txt'),items);
     if (next!==old) {
       await publish(file('servers'),async tmp=>{
         await fs.promises.writeFile(tmp,next,{mode:0o644});
-        await fs.promises.chmod(tmp,0o644); // readable after dnsmasq drops privileges
+        await fs.promises.chmod(tmp,0o644);
         io.check(tmp);
       });
-      try {
-        if (live) io.reload(next);
-      } catch (err) {
-        await write('servers',old,0o644);
-        io.reload(old);
-        throw err;
-      }
     }
-    if (refresh) await write('normal.txt',normal);
+    const cacheNormal=mode==='normal' && refresh && !normalError;
+    let savedNormal=false,previousNormal;
+    try {
+      if (next!==old && live) io.reload(next);
+      if (cacheNormal) {
+        if (saveLists && fs.existsSync(file('normal.txt'))) previousNormal=read('normal.txt');
+        await write('normal.txt',normal);
+        savedNormal=true;
+      }
+      if (saveLists) await subscriptions.save(dir,items);
+    } catch (err) {
+      if (next!==old) {
+        await write('servers',old,0o644);
+        if (live) io.reload(old);
+      }
+      if (savedNormal) {
+        if (previousNormal===undefined) await fs.promises.unlink(file('normal.txt'));
+        else await write('normal.txt',previousNormal);
+      }
+      throw err;
+    }
+    if (normalError) throw Error('Normal update failed. Kept cached Normal rules.');
   }
   return {mode,blocked:(next.match(/^server=\/[^/]+\/$/gm)||[]).length,live};
 }
@@ -184,10 +221,12 @@ async function editList(command,list,name,dir=root,activate=apply) {
 
 if (require.main===module) {
   const command = process.argv[2];
-  if (['add','remove','decide'].includes(command)) {
+  if (['subscribe','pause','resume','refresh','unsubscribe'].includes(command)) {
+    apply(process.argv.slice(2)).catch(err=>{console.error(err.message);process.exitCode=1;});
+  } else if (['add','remove','decide'].includes(command)) {
     editList(command,process.argv[3],process.argv[4]).catch(err=>{console.error(err.message);process.exitCode=1;});
-  } else if (!['enable','local','disable','apply','update','status'].includes(command))
-    throw Error('Expected enable, local, disable, apply, update or status');
+  } else if (!['enable','subscriptions','local','disable','apply','update','status'].includes(command))
+    throw Error('Expected enable, subscriptions, local, disable, apply, update or status');
   else apply(command).then(s=>{
     if (s) console.log('Ad block '+s.mode+', '+s.blocked+' block rules. '+
       (s.live ? 'LAN DNS attached.' : 'Pending router startup. Reboot to attach LAN DNS.'));

@@ -5,7 +5,7 @@ self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
-adModules=(standalone/{dns-history.js,native-build.sh,native-dns.js,firewalla-dns-native.service,adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/{adblockCore,dnsAuditCore}.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
+adModules=(standalone/{subscriptions.js,dns-history.js,native-build.sh,native-dns.js,firewalla-dns-native.service,adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/{adblockCore,dnsAuditCore}.js util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
 flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{flows,history}.js)
 hostModules=(net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
@@ -227,6 +227,7 @@ install_adblock() {
   done
   [[ ! -L $dir ]] || die 'Unexpected ad block directory'
   install -d -m 0755 "$dir"
+  [[ ! -L $dir/subscriptions.json ]] || die 'Unexpected subscription cache link'
   for f in servers block.txt allow.txt; do
     [[ ! -L $dir/$f ]] || die "Unexpected link at $dir/$f"
     if [[ ! -e $dir/$f ]]; then

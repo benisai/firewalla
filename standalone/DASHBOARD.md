@@ -151,8 +151,9 @@ and six prior UTC days. Missing intervals can also mean capture was offline.
 
 ## Ad Block
 
-**Overview** selects Off, Local lists only, or HaGeZi Normal plus local lists.
-Normal downloads a public feed daily. Expand DNS settings to change the network
+**Overview** selects Off, local lists, subscriptions or HaGeZi Normal.
+Both online modes include enabled subscriptions and local rules.
+Expand DNS settings to change the network
 default, redirect conventional DNS, or block port 853. Encrypted DNS on port 443
 and traffic inside VPNs can bypass these rules.
 
@@ -192,3 +193,32 @@ in **Ad Block → Blocklists**. A change affects future requests, not earlier ro
 comes first. Shortening retention deletes older rows. Off clears saved history
 and stops new database entries. The resolver still buffers decisions in memory
 for up to a minute and collects separate Ad Block statistics.
+
+## Blocklist subscriptions
+
+Open **Ad Block → Subscriptions** and enter a name and a direct, public HTTPS
+link to a trusted list. Subscribe downloads and validates it immediately.
+Choose the filtering mode under **Overview**.
+
+| Mode | Active lists | Daily downloads |
+| --- | --- | --- |
+| HaGeZi Normal + subscriptions + local lists | Normal, enabled subscriptions and local rules | Normal and enabled subscriptions |
+| Subscriptions + local lists | Enabled subscriptions and local rules | Enabled subscriptions |
+| Local lists only | Local rules | None |
+| Off | None | None |
+
+**Update lists** refreshes all active remote lists. **Refresh** fetches one
+list even when paused. **Pause** removes its rules and stops automatic
+downloads. **Resume** tries to fetch it again. If the download fails, the
+previous copy remains available and the row shows the failure time.
+**Remove** deletes the subscription and its cached domains. **Browse** opens
+the downloaded list under Blocklists. Use Allow to exempt a domain and its
+subdomains across all lists. A domain shared by two lists stays blocked
+until both sources are removed or it is allowed.
+
+Use one domain per line, a leading `*.` wildcard, or a hosts entry like
+`0.0.0.0 ads.example.org`. Wildcards cover the base domain too. Choose
+domain-only exports instead of browser filter syntax. The router accepts
+up to eight feeds of 8 MiB each and 250,000 combined subscription entries.
+Use port 443, a hostname with a public IPv4 address and an uncompressed file.
+Redirects, credentials, query strings and fragments are rejected.

@@ -7,6 +7,7 @@ const {execFile} = require('node:child_process');
 const {domains,single,resolverPID} = require('./adblock');
 const {defaults,check,edit} = require('./dns-policy');
 const stats = require('./adblock-stats');
+const feeds=require('./subscriptions');
 const {deviceAction} = require('../sensor/adblockCore');
 const root='/etc/firewalla/adblock/';
 const owner='/run/firewalla-dns-policy/owner.json';
@@ -18,7 +19,8 @@ const read=file=>fs.readFileSync(file,'utf8');
 function command(m) {
   if (!m || typeof m.action!=='string') throw Error('Invalid command');
   const {action,value,mac,list,domain} = m;
-  if (['enable','local','update','disable','apply','reset'].includes(action)) return [action];
+  if (['subscribe','pause','resume','refresh','unsubscribe'].includes(action)) return feeds.command(m);
+  if (['enable','subscriptions','local','update','disable','apply','reset'].includes(action)) return [action];
   if (['default','protect','encrypted','device'].includes(action)) {
     const args = action==='device' ? [action,mac,value] : [action,value];
     edit(defaults,args);
@@ -35,13 +37,20 @@ function settings() {
 }
 
 function listPage(list,search='',page=0) {
-  if (!['allow','block','normal'].includes(list) || typeof search!=='string' || search.length>254 ||
+  if (typeof list!=='string' || typeof search!=='string' || search.length>254 ||
       !Number.isInteger(page) || page<0 || page>25000) throw Error('Invalid query');
-  const file=root+list+'.txt';
   const query=search.toLowerCase().trim();
-  const meta=fs.statSync(file,{throwIfNoEntry:false});
-  if (meta?.size>24*1024*1024) throw Error('List too large');
-  const values=meta ? [...domains(read(file),list==='normal')] : [];
+  let values;
+  if (['allow','block','normal'].includes(list)) {
+    const file=root+list+'.txt';
+    const meta=fs.statSync(file,{throwIfNoEntry:false});
+    if (meta?.size>24*1024*1024) throw Error('List too large');
+    values=meta ? [...domains(read(file),list==='normal')] : [];
+  } else {
+    const item=feeds.read(root).find(s=>s.id===list);
+    if (!item) throw Error('Unknown subscription');
+    values=item.text.split('\n');
+  }
   const filtered=query ? values.filter(name=>name.includes(query)) : values;
   return {list,page,total:values.length,matched:filtered.length,entries:filtered.slice(page*20,page*20+20)};
 }
@@ -49,7 +58,16 @@ function listPage(list,search='',page=0) {
 function start() {
   const db = stats.open(process.env.STATE_DIRECTORY+'/hits.sqlite');
   const history=require('./dns-history').open(process.env.STATE_DIRECTORY+'/dns.sqlite');
-  let logging=false;
+  let logging=false,feedStamp,subscriptions=[];
+  function sources() {
+    const file=fs.statSync(root+'subscriptions.json',{throwIfNoEntry:false});
+    const stamp=file && file.ino+':'+file.mtimeMs;
+    if (stamp!==feedStamp) {
+      subscriptions=feeds.summary(feeds.read(root));
+      feedStamp=stamp;
+    }
+    return subscriptions;
+  }
   let rules,modified,capturing=false,busy=false,lastError='';
   function current() {
     const stamp=fs.statSync(root+'servers').mtimeMs;
@@ -86,7 +104,7 @@ function start() {
       const {policy,active,live}=settings();
       const {mode,blocked}=current();
       const native=nativeActive();
-      return {native,active,live,mode,blocked,capturing,busy,lastError,updated:fs.statSync(root+'normal.txt',{throwIfNoEntry:false})?.mtimeMs,
+      return {subscriptions:sources(),native,active,live,mode,blocked,capturing,busy,lastError,updated:fs.statSync(root+'normal.txt',{throwIfNoEntry:false})?.mtimeMs,
         ...policy,devices:Object.fromEntries(Object.entries(policy.devices).map(([k,v])=>[k,deviceAction(v)])),
         stats:db.summary(now(),native)};
     }
@@ -98,11 +116,15 @@ function start() {
     if (args[0]==='reset') { db.clear(now()); return {ok:true}; }
     busy=true;
     lastError='';
-    execFile('/opt/firewalla/standalone/adblock.sh',args,{timeout:120000},err=>{
+    execFile('/opt/firewalla/standalone/adblock.sh',args,{timeout:180000},(err,stdout,stderr)=>{
       busy=false;
       if (err) {
-        lastError=err.message.includes('Parent domain allowed')?'Remove the parent allow rule in Ad Block first.':'Change failed. Check the ad block service journal.';
-        console.error('Ad block command failed:',args[0],err.message);
+        lastError='Change failed. Check the ad block service journal.';
+        if (stderr.includes('Parent domain allowed')) lastError='Remove the parent allow rule in Ad Block first.';
+        if (stderr.includes('Normal update failed')) lastError='Normal failed to update. Previous Normal rules retained.';
+        if (args[0]==='subscribe') lastError=stderr.includes('Duplicate or too many')?
+          'This URL already exists or all eight slots are in use.':'Could not add list. Check the public HTTPS URL, format and size.';
+        console.error('Ad block command failed:',args[0],err.code);
       }
     });
     return {busy:true};

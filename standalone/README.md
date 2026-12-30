@@ -443,3 +443,17 @@ This builds the pinned Firewalla fork, installs dashboard controls and starts na
 - [ ] Verify Pixel queries through port 53, exceptions, reboot persistence and history clearing on Ubuntu.
 
 See the [Phase 6I change note](../CHG-NOTES/phase-6i-dns-logs.md).
+
+## Phase 6J — Blocklist subscriptions
+
+On a managed Phase 6I router, run `sudo bash install-firewalla-ubuntu.sh --adblock-ui`.
+Use `--native-dns` instead to build or reinstall the Firewalla resolver as well.
+
+- [x] Reuse AdblockPlugin list selection, atomic publication and the existing daily timer.
+- [x] Add, browse, refresh, pause, resume and remove public HTTPS lists in the dashboard.
+- [x] Merge enabled feeds with local rules and optional Normal filtering. Preserve allow exceptions.
+- [x] Reject nonpublic destinations, redirects, unsupported rules and oversized downloads.
+- [x] Exercise partial update failures, DNS rollback, browser controls and staged upgrade from 6I.
+- [ ] Verify daily timer execution, failed feed recovery and client DNS on the Ubuntu router.
+
+See the [Phase 6J change note](../CHG-NOTES/phase-6j-subscriptions.md).

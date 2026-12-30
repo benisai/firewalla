@@ -164,6 +164,7 @@
         <button id="adOverview" aria-pressed="true">Overview</button>
         <button id="adClients" aria-pressed="false">Devices</button>
         <button id="adLists" aria-pressed="false">Blocklists</button>
+        <button id="adFeeds" aria-pressed="false">Subscriptions</button>
       </div>
       <p id="adStatus" role="status"></p>
       <div id="adContent" hidden>
@@ -172,7 +173,8 @@
             <div class="bar"><h2>DNS filtering</h2>
               <select id="adMode" aria-label="Ad block mode">
                 <option value="disable">Off</option><option value="local">Local lists only</option>
-                <option value="enable">HaGeZi Normal + local lists</option>
+                <option value="subscriptions">Subscriptions + local lists</option>
+                <option value="enable">HaGeZi Normal + subscriptions + local lists</option>
               </select>
             </div>
             <div id="adMetrics">
@@ -200,8 +202,19 @@
           <p id="adInherit"></p>
           <div class="adScroll"><table class="table"><thead><tr><th>Device</th><th>Hits · 24h</th><th>Ad blocking</th></tr></thead><tbody id="adRows"></tbody></table></div>
         </div>
+        <div class="panel" id="adFeedsPanel" hidden>
+          <div class="bar"><h2>Subscriptions</h2><button id="feedUpdate">Update lists</button></div>
+          <p id="feedSchedule"></p>
+          <form id="feedForm" class="dnsTools">
+            <input id="feedName" required maxlength="48" aria-label="List name" placeholder="List name">
+            <input id="feedUrl" required maxlength="512" aria-label="Public HTTPS list URL" type="url" placeholder="https://example.org/domains.txt">
+            <button class="primary" id="feedAdd">Subscribe</button>
+          </form>
+          <p>Use trusted, direct HTTPS links without login details or query strings. Accepts domains, *.domain entries and hosts files. Up to 8 lists, 8 MiB each and 250,000 entries combined. Subscribing fetches the list immediately.</p>
+          <div id="feedRows"></div>
+        </div>
         <div class="panel" id="adListsPanel" hidden>
-          <div class="bar"><h2>Domain lists</h2><button id="adUpdate">Update Normal</button></div>
+          <div class="bar"><h2>Domain lists</h2><button id="adUpdate">Update lists</button></div>
           <p id="adUpdated"></p>
           <p>Enter a plain domain. Rules include subdomains. Allow entries take priority. Local edits are saved even when filtering is off.</p>
           <form id="adForm" class="bar">

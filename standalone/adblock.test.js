@@ -125,3 +125,98 @@ test('negative DNS evidence matches the active LAN, effective device policy and 
   collect();
   assert.equal(db.summary(101).week,0);
 });
+
+const feeds=require(process.cwd()+'/standalone/subscriptions');
+const source='https://feed.example/domains.txt';
+test('subscription URLs require direct public HTTPS and a public IPv4 destination',()=>{
+  const {command}=require(process.cwd()+'/standalone/adblock-ui');
+  const add=url=>command({action:'subscribe',name:'Example',url});
+  assert.equal(add(source+'@latest')[2],source+'@latest');
+  assert.deepEqual(add(source),['subscribe','Example',source]);
+  for (const url of ['http://feed.example','file:///etc/passwd','https://localhost','https://[::1]',
+    'https://127.1/','https://user@feed.example','https://feed.example:8443',source+'?token=x',source+'\n'])
+    assert.throws(()=>add(url));
+  for (const ip of ['127.0.0.1','10.0.0.1','169.254.169.254','100.64.0.1','192.168.1.1','::1','224.0.0.1'])
+    assert.equal(feeds.publicAddress(ip,{}),false);
+  assert.equal(feeds.publicAddress('1.1.1.1',{wan:[{address:'1.1.1.1'}]}),false);
+  assert.equal(feeds.publicAddress('1.1.1.1',{}),true);
+  assert.throws(()=>command({action:'unsubscribe',id:'../block.txt'}));
+});
+
+test('subscriptions normalize hosts and wildcards and reject unsafe, empty and truncated lists',()=>{
+  assert.deepEqual(feeds.normalize('# note\n0.0.0.0 Ads.Example # host\n*.ads.example\n127.0.0.1 localhost\n:: other.test',domains),
+    {text:'ads.example\nother.test',count:2});
+  for (const text of ['# empty','<html>','server=/x.test/','||ads.test^','@@||foo.test^','1.2.3.4 example.test',
+    'good.test\naddress=/bad.test/',' # ignored\n','company.local','# Number of entries: 2\nads.example'])
+    assert.throws(()=>feeds.normalize(text,domains));
+});
+
+test('subscription lifecycle keeps local mode offline and merges allow rules with live updates',async t=>{
+  const {dir,io,run,read,write}=setup(t);
+  io.fetch=async()=> 'ads.example\nspy.test\nblocked.test';
+  await run('local');
+  await run(['subscribe','Example',source]);
+  const [item]=feeds.read(dir);
+  assert.equal(feeds.summary([item])[0].text,undefined);
+  assert.equal(fs.statSync(join(dir,'subscriptions.json')).mode&0o777,0o600);
+  await assert.rejects(run(['subscribe','Second',source]));
+  assert.doesNotMatch(read('servers'),/spy/);
+  let calls=0;
+  io.fetch=async()=>{ calls++;return item.text; };
+  await run('update');
+  assert.equal(calls,0);
+  write('allow.txt','spy.test\ngood.blocked.test');
+  await run('subscriptions');
+  assert.equal(calls,1);
+  assert.equal(read('servers'),'# subscriptions\nserver=/ads.example/\nserver=/blocked.test/\nserver=/good.blocked.test/#\n');
+  await run(['pause',item.id]);
+  await run('update');
+  assert.equal(calls,1);
+  assert.doesNotMatch(read('servers'),/blocked/);
+  await run(['resume',item.id]);
+  await run('enable');
+  assert.equal(calls,3);
+  assert.match(read('servers'),/ads9999.example/);
+  assert.match(read('servers'),/blocked.test/);
+  await run(['unsubscribe',item.id]);
+  assert.deepEqual(feeds.read(dir),[]);
+  assert.doesNotMatch(read('servers'),/blocked.test/);
+  await run('disable');
+});
+
+test('daily refresh retains failed sources, applies healthy ones, rolls back rejected DNS changes',async t=>{
+  const {dir,io,run,read}=setup(t);
+  await run('subscriptions');
+  io.fetch=async()=>'<html>';
+  await assert.rejects(run(['subscribe','Example',source]));
+  assert.deepEqual(feeds.read(dir),[]);
+  io.fetch=async url=>url===source?'keep.test':'before.test';
+  await run(['subscribe','Example',source]);
+  await run(['subscribe','Other',source+'2']);
+  io.fetch=async url=>url===source?'':'after.test';
+  await run('update');
+  const [failed,ok]=feeds.read(dir);
+  assert.ok(failed.failed && !ok.failed);
+  assert.match(read('servers'),/keep.test/);
+  assert.match(read('servers'),/after.test/);
+  assert.doesNotMatch(read('servers'),/before.test/);
+  const old=read('servers'), cache=read('subscriptions.json');
+  io.fetch=async()=>'changed.test';
+  io.reload=text=>{if (text!==old) throw Error('bad DNS');};
+  await assert.rejects(run(['refresh',ok.id]),/bad DNS/);
+  assert.equal(read('servers'),old);
+  assert.equal(read('subscriptions.json'),cache);
+});
+
+test('a Normal outage does not prevent valid subscription refreshes',async t=>{
+  const {dir,io,run,read}=setup(t);
+  await run('enable');
+  io.fetch=async()=>'one.example';
+  await run(['subscribe','Example',source]);
+  io.download=()=>{throw Error('unavailable');};
+  io.fetch=async()=>'two.example';
+  await assert.rejects(run('update'),/Normal update failed/);
+  assert.match(read('servers'),/two.example/);
+  assert.match(read('servers'),/ads9999.example/);
+  assert.equal(feeds.read(dir)[0].text,'two.example');
+});

@@ -185,3 +185,8 @@ header .brand{gap:10px}
 .dnsTools{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .dnsTools input,.dnsTools select{width:auto;max-width:100%;min-width:0}
 .dnsTools input{flex:1 1 220px}
+#feedRows article{padding:16px 0;border-top:1px solid #d7e4e8;overflow-wrap:anywhere}
+#feedRows small{margin-top:6px}
+#feedRows .feedFailure{color:#a33528}
+#feedRows .dnsTools{margin-top:10px}
+#feedForm #feedUrl{flex-grow:3}
