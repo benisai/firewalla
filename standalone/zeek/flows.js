@@ -8,7 +8,7 @@ const isMac = require('../../net2/isMacAddress');
 const {dnsKey,limitDnsAnswers,fillUDPBytes,validateCounters} = require('../../net2/zeekRecords');
 const snapshot = '/run/firewalla-zeek/flows.json';
 const limit = 4096;
-const streams = ['dns','http','ssl','conn_long','conn'];
+const streams = ['dhcp','dns','http','ssl','conn_long','conn'];
 const validCount = n => Number.isSafeInteger(n) && n >= 0;
 const mac = s => typeof s === 'string' && isMac(s) ? s.toUpperCase() : null;
 
@@ -62,6 +62,7 @@ function tail(file, accept) {
 }
 
 function reader(dir, iface, since = Date.now()/1000, now = Date.now) {
+  const fingerprints=require('./fingerprints').collector();
   const negatives = new Map();
   const names = new Map(), connections = new Map(), answers = new Map();
   // Scope DNS hints to one client. A shared CDN address is not evidence of
@@ -85,8 +86,10 @@ function reader(dir, iface, since = Date.now()/1000, now = Date.now) {
     }
   }
   function ingest(type, r) {
-    if (typeof r?.uid !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(r.uid) ||
-        !Number.isFinite(r.ts) || r.ts < since || r.ts > now()/1000+60) return;
+    if (!Number.isFinite(r?.ts) || r.ts < since || r.ts > now()/1000+60) return;
+    if (type==='dhcp') return fingerprints.ingest(type,r);
+    if (typeof r.uid !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(r.uid)) return;
+    if (type==='http') fingerprints.ingest(type,r);
     if (type !== 'conn' && type !== 'conn_long') {
       const host = type === 'dns' ? r.query : type === 'ssl' ? r.server_name : r.host;
       if (typeof host === 'string' && /^[a-z0-9_.-]{1,253}$/i.test(host)) {
@@ -152,7 +155,7 @@ function reader(dir, iface, since = Date.now()/1000, now = Date.now) {
       }
       rows.sort((a,b)=>(b.ts+b.du)-(a.ts+a.du));
       for (const [key,event] of negatives) if (event.ts<checkedAt/1000-60) negatives.delete(key);
-      return {interface:iface,checkedAt,rows,negatives:[...negatives.values()]};
+      return {interface:iface,checkedAt,rows,fingerprints:fingerprints.samples(connections,checkedAt/1000),negatives:[...negatives.values()]};
     }
   };
 }

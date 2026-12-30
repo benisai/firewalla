@@ -65,59 +65,7 @@ class DeviceIdentificationSensor extends Sensor {
 
     // lagacy key host:user_agent:<mac> should no longer available
 
-    const deviceType = {};
-    const deviceBrand = {};
-    const deviceModel = {};
-    const osName = {};
-
-    for (const r of results) try {
-      if (r.device) {
-        if (r.device.type) {
-          if (['smartphone', 'feature phone', 'phablet'].includes(r.device.type)) {
-            r.device.type = 'phone'
-          }
-          this.incr(deviceType, r.device.type)
-        }
-        r.device.model && this.incr(deviceModel, r.device.model)
-        r.device.brand && this.incr(deviceBrand, r.device.brand)
-      }
-
-      if (r.os && r.os.name)
-        this.incr(osName, r.os.name)
-
-    } catch(err) {
-      log.error('Error reading user agent', r, err)
-    }
-
-    const detect = {}
-    log.debug('device', host.o.mac)
-    if (Object.keys(deviceType).length > 3 || Object.keys(osName).length > 5) {
-      log.debug('choosen type: router', deviceType, osName)
-      detect.type = 'router'
-    } else {
-      const type = _.get(_.maxBy(Object.entries(deviceType), 1), 0)
-      log.debug('choosen type', type, deviceType)
-      const brand = _.get(_.maxBy(Object.entries(deviceBrand), 1), 0)
-      log.debug('choosen brand', brand, deviceBrand)
-      const model = _.get(_.maxBy(Object.entries(deviceModel), 1), 0)
-      log.debug('choosen model', model, deviceModel)
-      const os = _.get(_.maxBy(Object.entries(osName), 1), 0)
-      log.debug('choosen os', os, osName)
-
-      if (type) detect.type = type;
-      if (brand) detect.brand = brand;
-      if (model) detect.model = model;
-      if (os)   detect.os = os;
-    }
-
-    return detect
-  }
-
-  incr(counter, key) {
-    if (counter[key])
-      counter[key] ++
-    else
-      counter[key] = 1
+    return require('./detectionCore').userAgentDetect(results)
   }
 
   // Drop fields from a pending bonjour update whose existing source (already

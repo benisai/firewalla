@@ -6,8 +6,8 @@ base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
 adModules=(extension/dnscrypt/{config.js,defaultServers.json,dnscrypt.template.toml,LICENSE} standalone/{bypass.js,family.js,firewalla-family.service,firewalla-family.timer,install-doh.sh,doh.js,doh.conf,firewalla-doh@.service,subscriptions.js,dns-history.js,native-build.sh,native-dns.js,firewalla-dns-native.service,adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/{adblockCore,dnsAuditCore,familyCore}.js sensor/safe-search.json util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
-flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{flows,history}.js)
-hostModules=(net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
+flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{fingerprints,flows,history}.js)
+hostModules=(standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
   firerouter/sensors/wan_probe.js firerouter/core/{interface_queries,validate_config,standalone,ubuntu}.js)
 cleanup() {
@@ -150,6 +150,7 @@ case ${1:-} in
     bash "$self" --device-controls
     exec bash "$self" --lan-web ;;
   --lan-web) [[ $# == 1 ]] || die "Usage: --lan-web" ;;
+  --identify) [[ $# == 1 ]] || die "Usage: --identify"; identify=1; set -- --device-controls ;;
   --quotas) [[ $# == 1 ]] || die "Usage: --quotas"; quotas=1; set -- --device-controls ;;
   --regions) [[ $# == 1 ]] || die "Usage: --regions"; regions=1; set -- --device-controls ;;
   --alerts) [[ $# == 1 ]] || die "Usage: --alerts"; set -- --device-controls ;;
@@ -162,7 +163,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -517,7 +518,7 @@ if [[ ${1:-} == --device-controls ]]; then
       fi
     done
   fi
-  changes=(standalone/firewalla-schedule.service standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json alarm/AlarmCore.js standalone/alerts.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
+  changes=(standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js standalone/firewalla-schedule.service standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json alarm/AlarmCore.js standalone/alerts.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
            api/public/dashboard/local.html api/public/dashboard/css/local.css)
   # The API also imports flow history. Older routers lack the shared 6D modules.
   flow_changed=0
@@ -536,16 +537,16 @@ if [[ ${1:-} == --device-controls ]]; then
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
     if [[ ! -e $app/$f ]]; then
       case "$f" in
-        standalone/firewalla-schedule.service|standalone/quotas.js|sensor/dataPlanCore.js|standalone/geo.js|control/CountryCore.js|vendor_lib/geoip-lite/countryRecord.js|extension/country/data/geoip-country.dat|extension/countryCodes/en.json|alarm/AlarmCore.js|standalone/alerts.js|net2/QoSCore.js|standalone/qos.js|alarm/CategoryDomain.js|standalone/apps.js|standalone/app-domains.json|net2/DomainLookup.js|standalone/custom-rules.js|net2/TagCore.js|standalone/groups.js|alarm/ScheduleCore.js|standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
+        standalone/identity.js|sensor/detectionCore.js|util/WlanVendorInfo.js|standalone/zeek/fingerprints.js|standalone/firewalla-schedule.service|standalone/quotas.js|sensor/dataPlanCore.js|standalone/geo.js|control/CountryCore.js|vendor_lib/geoip-lite/countryRecord.js|extension/country/data/geoip-country.dat|extension/countryCodes/en.json|alarm/AlarmCore.js|standalone/alerts.js|net2/QoSCore.js|standalone/qos.js|alarm/CategoryDomain.js|standalone/apps.js|standalone/app-domains.json|net2/DomainLookup.js|standalone/custom-rules.js|net2/TagCore.js|standalone/groups.js|alarm/ScheduleCore.js|standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
       esac
     fi
     [[ -f $app/$f && ! -L $app/$f ]] || die "Missing managed $f"
     install -D -m 0644 "$app/$f" "$work/old/$f"
   done
-  if [[ ! -x /usr/sbin/nft || ! -x /usr/sbin/tc || ! -x /usr/sbin/ipset ]]; then
+  if [[ ! -x /usr/sbin/nft || ! -x /usr/sbin/tc || ! -x /usr/sbin/ipset || ! -s /usr/share/nmap/nmap-mac-prefixes ]]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
-    apt-get install -y --no-install-recommends nftables iproute2 ipset
+    apt-get install -y --no-install-recommends nftables iproute2 ipset nmap-common
   fi
   unshare --net "$app/bin/node" --no-addons "$work/app/standalone/geo.js" selftest
   # Exercise the kernel MAC match in a disposable namespace, never the live chain.
@@ -646,7 +647,9 @@ if [[ ${1:-} == --device-controls ]]; then
   setpriv --reuid=nobody --regid=firewalla-device --clear-groups "$app/bin/node" --no-addons "$app/standalone/policies.js" probe
   if systemctl restart firewalla@api && curl -q -fs --noproxy '*' --retry 5 --retry-connrefused --max-time 5 http://127.0.0.1:8838/dashboard/ >/dev/null; then
     trap cleanup EXIT
-    if [[ ${quotas:-0} == 1 ]]; then
+    if [[ ${identify:-0} == 1 ]]; then
+      echo 'Device identification ready. Sign back in and open Devices > Identity.'
+    elif [[ ${quotas:-0} == 1 ]]; then
       echo 'Data quotas ready. Sign back in and open Quotas. Use Zeek on the LAN for accounting.'
     elif [[ ${regions:-0} == 1 ]]; then
       echo 'Country and region blocking ready. Sign back in and open Rules > New rule. Routing unchanged.'
@@ -761,7 +764,7 @@ if ! dpkg-query -W -f='${Status}' iperf3 2>/dev/null | grep -qx 'install ok inst
   echo 'iperf3 iperf3/start_daemon boolean false' | debconf-set-selections
 fi
 apt-get install -y --no-install-recommends ca-certificates curl git openssl xz-utils \
-  redis-server redis-tools iputils-ping bind9-dnsutils iperf3 iproute2 iptables nftables ipset dnsmasq-base netplan.io procps
+  redis-server redis-tools iputils-ping bind9-dnsutils iperf3 iproute2 iptables nftables ipset nmap-common dnsmasq-base netplan.io procps
 if (( !interactive )); then sources "$work/app"; fi
 new=$work/app
 source "$new/standalone/zeek/setup.sh"

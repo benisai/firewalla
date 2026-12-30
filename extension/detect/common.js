@@ -20,15 +20,8 @@ const assetsManager = require('../../util/AssetsManager.js')
 async function nameToType(name) {
   if (!name) return null
 
-  const nameLow = name.toLowerCase()
   const keywordTypeMap = await assetsManager.get('detect/common/keywordToType.json')
-  const greedyMatchOrderedKeys = Object.keys(keywordTypeMap).sort((a, b) => b.length - a.length)
-  for (const keyword of greedyMatchOrderedKeys) {
-    if (nameLow.includes(keyword))
-      return keywordTypeMap[keyword]
-  }
-
-  return null
+  return require('../../sensor/detectionCore').matchName(name,keywordTypeMap)
 }
 
 // Given a host's macVendor (OUI lookup string), return the list of device types

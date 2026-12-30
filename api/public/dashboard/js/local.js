@@ -128,6 +128,8 @@ function session(active) {
     clearDoh();
     clearDns();
     clearFamily();
+    el('identityDialog').close();
+    for (const id of ['identityName','identityNote','identityFields']) el(id).replaceChildren();
     el('quotaDialog').close();
     el('quotaForm').reset();
     for (const id of ['quotaRows','quotaStatus','quotaScope','quotaError','quotaResult']) el(id).replaceChildren();
@@ -450,7 +452,8 @@ function devices() {
   const filters = {approvedAccess:approvedSet,pendingAccess:pendingSet,blockedAccess:allBlocks,isolatedAccess:isolatedSet};
   const matches = [...listed,...offline].filter(d=>
     (!filters[accessFilter] || filters[accessFilter].has(d.mac)) &&
-    [d.name,d.ip,d.mac].join(' ').toLowerCase().includes(q));
+    [d.name,d.ip,d.mac,d.macVendor,d.fingerprint?.hostname,d.fingerprint?.privateMac?'private MAC':'',
+      ...Object.values(d.detect||{})].join(' ').toLowerCase().includes(q));
   const last = Math.ceil(matches.length/deviceLimit)-1;
   devicePage = Math.max(0,Math.min(last,devicePage));
   const first = devicePage*deviceLimit;
@@ -464,6 +467,16 @@ function devices() {
     const tr = row('devices',[d.name,d.ip || '—',d.mac,d.status,
       d.lastActiveTimestamp ? new Date(d.lastActiveTimestamp*1000).toLocaleString() : '—']);
     if (d.status === 'recent') tr.cells[3].className = 'recent';
+    if (d.fingerprint) {
+      const details=document.createElement('button');
+      details.className='identityLink';
+      const detect=d.detect||{};
+      const summary=d.fingerprint.conflict?'Mixed signals':
+        [detect.type,detect.model||detect.brand||d.macVendor||detect.os].filter(Boolean).join(' · ');
+      details.textContent='Identity · '+(summary||(d.fingerprint.privateMac?'Private MAC':'Unknown'));
+      details.onclick=()=>showIdentity(d);
+      tr.cells[0].append(details);
+    }
     const membership=groupState().items.filter(g=>g.members.includes(d.mac)).map(g=>g.name);
     if (membership.length) adLabel(tr.cells[0],membership.join(', '));
     const actions = tr.insertCell();
@@ -516,6 +529,29 @@ function devices() {
   }
   if (!el('devices').children.length)
     row('devices',[reviewing && !q ? 'No approved devices' : q || accessFilter !== 'allAccess' ? 'No matching devices' : 'No LAN devices observed']).cells[0].colSpan = 6;
+}
+function showIdentity(d) {
+  const fp=d.fingerprint,det=d.detect||{};
+  el('identityName').textContent=d.name;
+  el('identityNote').textContent=fp.conflict?'Conflicting evidence. The device type is uncertain.':
+    fp.sources.length?'Estimated from local observations.':'No identifying client signals observed yet.';
+  const fields=el('identityFields');
+  fields.replaceChildren();
+  function field(key,value) {
+    const dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=key;
+    dd.textContent=value||'Unknown';
+    fields.append(dt,dd);
+  }
+  field('Device type',det.type);
+  field('Brand / model',[det.brand,det.model].filter(Boolean).join(' · '));
+  field('Operating system',det.os);
+  field('MAC address',d.mac);
+  field('MAC vendor',fp.privateMac?'Locally assigned · vendor lookup skipped':d.macVendor);
+  field('Lease name',fp.hostname);
+  for (const source of fp.sources) field(source.label,source.value);
+  if (fp.observedAt) field('Last client hint',new Date(fp.observedAt).toLocaleString());
+  el('identityDialog').showModal();
 }
 function showFlows(device) {
   flowPage = 0;

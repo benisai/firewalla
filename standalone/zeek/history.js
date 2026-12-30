@@ -26,6 +26,10 @@ const earliest = now => ticks.getIntervalTick(now/1000,day)-6*day;
 function openHistory(file, limit = capacity) {
   const db = new DatabaseSync(file);
   db.exec(`
+    CREATE TABLE IF NOT EXISTS device_evidence(
+      target TEXT, source TEXT, at INTEGER, hint TEXT, PRIMARY KEY(target,source,at)
+    );
+    CREATE INDEX IF NOT EXISTS evidence_expiry ON device_evidence(at);
     CREATE TABLE IF NOT EXISTS quota_days(
       start INTEGER, target TEXT, upload INTEGER, download INTEGER, PRIMARY KEY(start,target)
     );
@@ -55,6 +59,14 @@ function openHistory(file, limit = capacity) {
   const increment = db.prepare(`INSERT INTO traffic_hours VALUES(?,?,?,?,?)
     ON CONFLICT(target,start) DO UPDATE SET upload=upload+excluded.upload,
       download=download+excluded.download, connections=connections+excluded.connections`);
+  const evidence=db.prepare('INSERT OR IGNORE INTO device_evidence VALUES(?,?,?,?)');
+  const forget=db.prepare('DELETE FROM device_evidence WHERE at<?');
+  const capEvidence=db.prepare('DELETE FROM device_evidence WHERE rowid IN (SELECT rowid FROM device_evidence ORDER BY at DESC LIMIT -1 OFFSET 8192)');
+  const recent=db.prepare('SELECT source,at,hint FROM device_evidence WHERE target=? AND source=? AND at>=? ORDER BY at DESC LIMIT 24');
+  function fingerprints(mac,now) {
+    return ['http','dhcp'].flatMap(source=>recent.all(mac,source,now-7*day*1000))
+      .sort((a,b)=>b.at-a.at).map(row=>({...row,hint:JSON.parse(row.hint)}));
+  }
   const charge=db.prepare(`INSERT INTO quota_days VALUES(?,?,?,?)
     ON CONFLICT(start,target) DO UPDATE SET upload=upload+excluded.upload,download=download+excluded.download`);
   const trimUsage=db.prepare('DELETE FROM quota_days WHERE start<?');
@@ -106,6 +118,8 @@ function openHistory(file, limit = capacity) {
     ORDER BY activity DESC,identity DESC LIMIT ? OFFSET ?`);
   let previous = new Map();
   function prune(now) {
+    forget.run(now-7*day*1000);
+    capEvidence.run();
     trimUsage.run(now-33*day*1000);
     trimTotals.run(earliest(now));
     trimRates.run(now-day*1000);
@@ -124,6 +138,15 @@ function openHistory(file, limit = capacity) {
     const next = new Map();
     db.exec('BEGIN');
     try {
+      for (const sample of batch.fingerprints||[]) {
+        const {mac,ip,ts,source,hint}=sample;
+        if (!isIPv4(ip) || !mac || clients.get(ip)?.mac!==mac ||
+            !Number.isFinite(ts) || Math.abs(ts-now/1000)>3600 ||
+            !['dhcp','http'].includes(source) || !hint || !Object.keys(hint).length ||
+            !Object.entries(hint).every(([key,value])=>['type','os','model','brand','client'].includes(key) &&
+              typeof value==='string' && /^[a-zA-Z0-9 ._-]{1,48}$/.test(value))) continue;
+        evidence.run(mac,source,Math.floor(ts*1000),JSON.stringify(hint));
+      }
       for (const c of batch.rows) {
         const activity = c.ts+c.du;
         if (!Number.isFinite(activity) || activity < now/1000-day || activity > now/1000+60) continue;
@@ -183,7 +206,7 @@ function openHistory(file, limit = capacity) {
   function targets(now) {
     return listTargets.all(earliest(now)).map(row=>row.target);
   }
-  return {ingest,prune,usage,page,targets,recordLinks,bandwidth,close:()=>db.close()};
+  return {ingest,prune,fingerprints,usage,page,targets,recordLinks,bandwidth,close:()=>db.close()};
 }
 
 module.exports = {openHistory,capacity,maxPages:Math.ceil(capacity/pageSize)};

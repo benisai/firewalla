@@ -7,6 +7,7 @@ const {join} = require('node:path');
 const {once} = require('node:events');
 const {networkInterfaces} = require('node:os');
 const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
+const {identify}=require('../standalone/identity');
 const {getPreferredName} = require('../util/hostNames');
 const isMac = require('../net2/isMacAddress');
 const quotaCore=require('../standalone/quotas');
@@ -199,13 +200,14 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       const data = JSON.parse(raw);
       if (!Number.isFinite(data?.observedAt) || Math.abs(now() - data.observedAt) > 45000 ||
           !Array.isArray(data.interfaces) || !Array.isArray(data.devices)) throw Error('No recent snapshot');
-      const devices = data.devices.map(d => ({
-        ...d, macAddr:d.mac, ip:d.ipv4, name:getPreferredName({...d,name:names?.[d.mac],dhcpName:d.bname}) || d.mac
-      }));
-      const offlineDevices = (data.offlineDevices || []).map(({mac,bname,lastActiveTimestamp})=>({
-        mac,lastActiveTimestamp,name:getPreferredName({name:names?.[mac],dhcpName:bname}) || mac,
-        status:'offline',saved:true
-      }));
+      function describe(d) {
+        const info=identify(d,history.fingerprints(d.mac,now()));
+        const name=getPreferredName({...d,...info,name:names?.[d.mac],dhcpName:d.bname}) || d.mac;
+        return {...d,...info,name};
+      }
+      const devices = data.devices.map(d=>describe({...d,macAddr:d.mac,ip:d.ipv4}));
+      const offlineDevices = (data.offlineDevices || []).map(({mac,bname,lastActiveTimestamp})=>
+        describe({mac,bname,lastActiveTimestamp,status:'offline',saved:true}));
       const pastDevices = history.targets(now()).filter(mac=>!devices.some(d=>d.mac===mac));
       res.locals.snapshot = {...data,devices,offlineDevices,pastDevices,blocks:null,quarantined:null,auto:null};
       if (deviceControl && data.interfaces.some(i=>i.type === 'lan')) {

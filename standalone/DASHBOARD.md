@@ -381,3 +381,11 @@ Current group members share a cap. A device subject to multiple quotas needs
 remaining allowance on all of them. Raising or removing a quota preserves recorded
 traffic and other restrictions. The router counts traffic even before you create
 a rule, starting when Phase 6V begins recording. See the [coverage limits](../CHG-NOTES/phase-6v-quotas.md).
+
+### Device identity
+
+Under **Devices**, select **Identity** below a discovered device's name. The
+dialog shows the lease name, MAC vendor and available evidence for device type,
+brand, model and OS. Search accepts those fields and “private MAC”. A locally
+assigned address skips vendor lookup. Conflicting client signals are shown
+separately. Estimates never change an administrator label, approval or policy.

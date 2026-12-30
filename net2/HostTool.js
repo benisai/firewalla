@@ -491,10 +491,7 @@ class HostTool extends require('./HostRecords')(rclient, fc, log) {
   }
 
   isPrivateMacAddress(mac) {
-    if (!this.isMacAddress(mac))
-      return false;
-    const firstByte = Number(`0x${mac.substring(0, 2)}`);
-    return (firstByte & 0x3) == 2;
+    return require('../sensor/detectionCore').isPrivateMacAddress(mac);
   }
 
   async getName(ip) {

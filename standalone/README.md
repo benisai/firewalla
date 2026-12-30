@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 6V
+## Project checklist through Phase 6W
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -19,6 +19,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 6T. [Encrypted configuration backup and restore](../CHG-NOTES/phase-6t-backup.md).
 - [x] 6U. [Regional and country blocking](../CHG-NOTES/phase-6u-regions.md).
 - [x] 6V. [Device and group data quotas](../CHG-NOTES/phase-6v-quotas.md).
+- [x] 6W. [Local device identification and fingerprinting](../CHG-NOTES/phase-6w-identity.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -612,3 +613,14 @@ See [Phase 6U](../CHG-NOTES/phase-6u-regions.md).
 - [ ] Verify live LAN capture, pause, group totals and reset on Ubuntu.
 
 See [Phase 6V](../CHG-NOTES/phase-6v-quotas.md).
+
+### Phase 6W — Device identification and fingerprinting
+
+- [x] Share Firewalla's hostname matching, private MAC check, vendor parser and client voting logic.
+- [x] Correlate passive Zeek DHCP and HTTP evidence with current LAN device assignments.
+- [x] Retain reduced client evidence for up to seven days and flag conflicting observations.
+- [x] Add searchable identity summaries and details to Devices. Preserve administrator names.
+- [x] Include the offline vendor database dependency in fresh installs and `--identify` upgrades.
+- [ ] Verify vendor lookup and live client observations on Ubuntu with the Pixel and GL-AR300M.
+
+See [Phase 6W](../CHG-NOTES/phase-6w-identity.md).

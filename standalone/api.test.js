@@ -334,8 +334,14 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#qualityStop');
   await page.waitForSelector('#qualityState:text("Paused")');
   await visit('Devices');
-  assert.equal(await page.locator('#devices td').first().textContent(),'<b>Phone</b>');
+  assert.equal(await page.locator('#devices td').first().evaluate(cell=>cell.firstChild.textContent),'<b>Phone</b>');
   assert.equal(await page.locator('#devices b').count(),0);
+  await page.fill('#search','private mac');
+  await page.click('#devices .identityLink');
+  assert.match(await page.textContent('#identityFields'),/Locally assigned/);
+  assert.equal(await page.locator('#identityDialog b').count(),0);
+  await page.click('#identityDialog button');
+  await page.fill('#search','');
   await page.getByRole('button',{name:'Flows',exact:true}).click();
   await page.waitForSelector('#flows tr');
   assert.equal(await page.inputValue('#flowTarget'),mac);

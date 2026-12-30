@@ -124,7 +124,7 @@
       </div>
     </section>
     <section class="panel" data-pages="devices">
-      <div class="bar"><h2>Device access</h2><input type="search" id="search" placeholder="Search name, IP or MAC" aria-label="Search devices"></div>
+      <div class="bar"><h2>Device access</h2><input type="search" id="search" placeholder="Name, IP, MAC, type or vendor" aria-label="Search devices"></div>
       <div id="accessTools" hidden>
         <div class="bar autoAccess">
           <div><strong>Automatically quarantine new devices</strong>
@@ -142,6 +142,14 @@
         <p id="approvalResult" role="status"></p>
         <p>Quarantine blocks router access in both directions, including DHCP and DNS. Devices on the same Wi-Fi or switch may still reach each other.</p>
       </div>
+      <dialog id="identityDialog" aria-labelledby="identityName">
+        <span class="eyebrow">Device identity</span>
+        <h2 id="identityName"></h2>
+        <p id="identityNote"></p>
+        <dl id="identityFields"></dl>
+        <p>Passive hints can be spoofed or shared. They never approve a device or change its rules.</p>
+        <form method="dialog"><button class="primary">Close</button></form>
+      </dialog>
       <div class="bar" id="devicePages" hidden>
         <span id="deviceRange" role="status"></span>
         <button id="prevDevices">Previous</button><button id="nextDevices">Next</button>

@@ -23,11 +23,14 @@ python3 -IB -c 'import json; print(json.dumps(json.load(open("net2/config.json")
 cp sensor/{adblockCore,dnsAuditCore,familyCore}.js "$out/sensor/"
 cp util/domainRules.js "$out/util/"
 python3 -IB -c 'import json; print(json.dumps(json.load(open("net2/config.json"))["sensors"]["AppTimeUsageSensor"]["appConfs"]))' > "$out/standalone/app-domains.json"
+cp util/WlanVendorInfo.js "$out/util/"
+cp standalone/identity.js "$out/standalone/"
+cp sensor/detectionCore.js "$out/sensor/"
 cp sensor/dataPlanCore.js "$out/sensor/"
 cp standalone/{quotas.js,backup.js,alerts.js,qos.js,apps.js,custom-rules.js,groups.js,hosts.js,check-runtime.js,runtime.js,system.js,lan-web.js,firewalla-lan-web.service,firewalla-wan-web.service,wizard.py,safeguard.sh,firewalla-recover.service,preflight.py,lan.js,monitor.js,monitor.conf,speed.js,speed.conf,admin.js,firewalla-api.conf,main.js,sensors.js,hardening.js,firewalla-hardening.service,quarantine.js,quarantine.conf,device.conf,firewalla-schedule.timer,firewalla-schedule.service,firewalla-device.socket,firewalla-device@.service,policies.js,policies.example.json,start.sh,firewalla@.service,firewalla-network.service} "$out/standalone/"
 zeek="$out/standalone/zeek"
 mkdir -p "$zeek/hooks"
-cp standalone/zeek/{capture.js,flows.js,history.js,probe.js,setup.sh,local.zeek,firewalla-zeek.service} "$zeek/"
+cp standalone/zeek/{fingerprints.js,capture.js,flows.js,history.js,probe.js,setup.sh,local.zeek,firewalla-zeek.service} "$zeek/"
 hooks=platform/all/hooks/before_bro
 for name in bro-heartbeat bro-long-connection well-known-server-ports; do
   mkdir "$zeek/hooks/$name"
