@@ -5,7 +5,7 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
 For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes the features through 7E plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). The Openwalla dashboard (10A–10H) includes a 12-hour network timeline, system resource gauges, traffic and application usage reports, a searchable security timeline, device detail pages, a logical network map, mobile navigation, and system diagnostics with searchable service logs. Running without flags selects observation only.
+It includes the features through 7F plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). The Openwalla dashboard (10A–10H) includes a 12-hour network timeline, system resource gauges, traffic and application usage reports, a searchable security timeline, device detail pages, a logical network map, mobile navigation, and system diagnostics with searchable service logs. Running without flags selects observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
@@ -92,7 +92,7 @@ No stable release has been declared.
 - [x] 7C — [Service watchdog and automatic recovery](CHG-NOTES/phase-7c-watchdog.md)
 - [x] 7D — [Database retention and storage management](CHG-NOTES/phase-7d-storage.md)
 - [x] 7E — [Automated software updates and rollback](CHG-NOTES/phase-7e-updates.md) · local worker packages, automatic installation opt-in
-- [ ] 7F (on hold) — Authentication and administrator management
+- [x] 7F — [Authentication and administrator management](CHG-NOTES/phase-7f-administrators.md) · individual keys and session revocation
 - [ ] 7G (on hold) — Clean installation and reboot testing
 
 ### Phase 8 — Advanced networking

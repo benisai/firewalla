@@ -170,6 +170,7 @@ function route() {
   }
   for (const panel of panels) panel.hidden = !panel.dataset.pages.split(' ').includes(page);
   if (page === 'rules') el('editor').open = true;
+  if (page !== 'settings') clearAdmins();
   if (page === 'settings') { el('alertBanner').hidden = true; loadUpdates(); }
   el('refresh').hidden = page === 'settings';
   el('status').hidden = page === 'settings';
@@ -249,6 +250,7 @@ function session(active) {
     el('rebootRouter').disabled = false;
     el('rebootRouter').textContent = 'Reboot';
     el('rebootStatus').textContent = '';
+    clearAdmins();
     updateSeq++;
     updateState=null;
     el('updateStatus').textContent=el('updateSource').textContent='';
@@ -4064,3 +4066,93 @@ el('updateAuto').onclick=()=>requestUpdate(updateState?.automatic?'disable':'ena
 el('updateCheck').onclick=()=>requestUpdate('check');
 el('updateApply').onclick=()=>requestUpdate('apply');
 el('updateRollback').onclick=()=>requestUpdate('rollback');
+
+let adminSeq=0, adminRevision, adminTask, keyTimer;
+function hideAdminKey() {
+  clearTimeout(keyTimer);
+  el('adminSecret').hidden=true;
+  el('adminKey').value='';
+}
+function cancelAdmin() {
+  adminTask=null;
+  el('adminConfirm').hidden=true;
+  el('ownerProof').value='';
+}
+function clearAdmins() {
+  adminSeq++;
+  cancelAdmin();
+  hideAdminKey();
+  el('administrators').open=false;
+  el('adminOwner').hidden=true;
+  el('adminList').replaceChildren();
+  el('adminName').value=el('adminIdentity').textContent=el('adminMessage').textContent='';
+}
+function prepareAdmin(action,name,label) {
+  hideAdminKey();
+  cancelAdmin();
+  el('adminMessage').textContent='';
+  adminTask={action,name,revision:adminRevision};
+  el('adminPrompt').textContent=label+' · '+name+(action==='create'?' will receive full router controls.':' will be signed out on every device.');
+  el('adminConfirm').hidden=false;
+  el('ownerProof').focus();
+}
+async function loadAdmins() {
+  const seq=++adminSeq;
+  const res=await api('/v1/administrators').catch(()=>null);
+  const info=res?.ok?await res.json().catch(()=>null):null;
+  if (seq!==adminSeq) return;
+  if (res?.status===401) return session(false);
+  if (!info) { el('adminMessage').textContent='Unable to load administrators. Reopen to retry.'; return; }
+  adminRevision=info.revision;
+  const count=info.items.find(a=>a.name===info.current).sessions;
+  el('adminIdentity').textContent='Signed in as '+info.current+' · '+count+' active session'+(count===1?'':'s');
+  el('adminOwner').hidden=info.current!=='owner';
+  el('adminList').replaceChildren();
+  el('adminCreate').hidden=info.items.length>=17;
+  for (const a of info.items) {
+    if (a.name==='owner') continue;
+    const row=document.createElement('div'), title=document.createElement('strong'), note=document.createElement('span');
+    row.className='bar';
+    title.textContent=a.name;
+    note.textContent=a.sessions+' online · Key issued '+new Date(a.created).toLocaleDateString();
+    row.append(title,note);
+    for (const [action,label] of [['disconnect','Sign out'],['rotate','Replace key'],['remove','Remove']]) {
+      const button=document.createElement('button');
+      button.textContent=label;
+      if (action==='remove') button.className='dangerButton';
+      button.onclick=()=>prepareAdmin(action,a.name,label);
+      row.append(button);
+    }
+    el('adminList').append(row);
+  }
+}
+async function changeAdmin(body) {
+  const seq=++adminSeq;
+  cancelAdmin();
+  hideAdminKey();
+  el('adminMessage').textContent='Saving…';
+  const res=await api('/v1/administrators',body).catch(()=>null);
+  const result=res?.status===200?await res.json().catch(()=>null):null;
+  if (seq!==adminSeq) return;
+  if (res?.status===401) return session(false);
+  el('adminMessage').textContent=res?.ok?'Saved.':res?.status===403?'Check your owner key.':
+    res?.status===409?'List changed, name taken or limit reached. Review and retry.':
+    res?.status===429?'Try again in one minute.':'Unable to confirm. Check the list before retrying.';
+  if (result?.key) {
+    el('adminName').value='';
+    el('adminMessage').textContent='New key for '+result.name;
+    el('adminKey').value=result.key;
+    el('adminSecret').hidden=false;
+    keyTimer=setTimeout(hideAdminKey,120000);
+    el('adminKey').focus();
+    el('adminKey').select();
+  }
+  await loadAdmins();
+}
+el('administrators').ontoggle=()=>el('administrators').open?loadAdmins():clearAdmins();
+el('adminLogout').onclick=()=>changeAdmin({action:'logoutOthers'});
+el('adminCreate').onsubmit=e=>{ e.preventDefault(); prepareAdmin('create',el('adminName').value,'Add administrator'); };
+el('adminConfirm').onsubmit=e=>{ e.preventDefault(); if (adminTask) changeAdmin({...adminTask,key:el('ownerProof').value}); };
+el('adminCancel').onclick=cancelAdmin;
+el('adminDone').onclick=hideAdminKey;
+el('adminKey').onclick=e=>e.target.select();

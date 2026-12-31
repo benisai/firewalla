@@ -31,7 +31,9 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 7D. [Flow retention, Redis cleanup and storage management](../CHG-NOTES/phase-7d-storage.md).
 - [x] 7E. [Local software updates and rollback](../CHG-NOTES/phase-7e-updates.md) with signed feed, administrator queue and Openwalla controls.
 - [ ] On an isolated Ubuntu router, verify the timer, a signed upgrade, rejected signature, failed restart, manual rollback and power loss recovery. Check LAN connectivity and settings throughout.
-- [ ] 7F–7G. On hold.
+- [x] 7F. [Administrator management](../CHG-NOTES/phase-7f-administrators.md) with owner verification, named keys, session revocation and terminal recovery.
+- [ ] Verify --admins, named sign-in after reboot and --reset-owner on an isolated Ubuntu install. Confirm revoked credentials stay invalid and routing continues.
+- [ ] 7G. Clean installation and reboot testing on hold.
 - [x] 8A. [Tagged LAN interfaces](../CHG-NOTES/phase-8a-vlans.md).
 - [x] 8B. [Multiple IPv4 LANs on tagged interfaces](../CHG-NOTES/phase-8b-lans.md).
 - [x] 8C. [Network segmentation and inter-LAN access](../CHG-NOTES/phase-8c-segments.md).
@@ -1073,5 +1075,5 @@ FireApi samples a fixed set of systemd units every 30 seconds. Service state and
 - [x] 11E. Publish the [operator guide](OPERATIONS.md) and local Settings instructions.
 - [x] 11F. Add [local upstream impact review](OPERATIONS.md#upstream-review) for both repositories. Record actual upstream baselines before importing changes.
 - [x] 11G. Add `--release-check` for a clean candidate. A local pass is one part of qualification.
-- [ ] Run clean installation, interrupted safeguard, upgrade and rollback tests. Verify exposure, quarantine, IPv6, DNS, mobile and the earlier deferred 7F–7G scope. Resolve release blockers and document remaining limitations.
+- [ ] Run clean installation, interrupted safeguard, upgrade and rollback tests. Verify exposure, quarantine, IPv6, DNS, mobile and owner recovery and deferred 7G scope. Resolve release blockers and document remaining limitations.
 - [ ] Run the full test suite and release check on the exact candidate. Review the hardware, soak and disaster recovery evidence before declaring a stable version. No stable tag or release has been published.

@@ -989,6 +989,30 @@
   </details>
   <section class="panel" data-pages="settings" hidden id="settingsPanel">
     <div class="bar"><h2>Settings</h2><a href="#/diagnostics">Diagnostics and logs →</a></div>
+    <details id="administrators">
+      <summary>Administrators</summary>
+      <div class="bar"><strong id="adminIdentity"></strong><button id="adminLogout">Sign out my other sessions</button></div>
+      <div id="adminOwner" hidden>
+        <p>Administrators have full router controls. Only the owner can manage accounts. Keys travel unencrypted over HTTP. Use an SSH tunnel or a trusted network.</p>
+        <div id="adminList"></div>
+        <form class="bar" id="adminCreate">
+          <label>New administrator <input id="adminName" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="alex" autocomplete="off"></label>
+          <button class="primary">Add administrator</button>
+        </form>
+        <p>Use lowercase letters, digits, underscores or hyphens. Start with a letter. Up to 16 administrators.</p>
+        <form id="adminConfirm" hidden>
+          <strong id="adminPrompt"></strong>
+          <div class="bar"><label>Owner key <input type="password" id="ownerProof" autocomplete="off" required></label>
+          <button class="primary">Confirm</button><button type="button" id="adminCancel">Cancel</button></div>
+        </form>
+        <div id="adminSecret" hidden>
+          <label>Save this key now. It disappears in two minutes.<input readonly id="adminKey" autocomplete="off" spellcheck="false"></label>
+          <button id="adminDone">Saved, hide key</button>
+        </div>
+        <p>To replace the owner key and revoke all accounts, run the installer with <code>--reset-owner</code> in a trusted terminal.</p>
+      </div>
+      <p id="adminMessage" role="status"></p>
+    </details>
     <div id="softwareUpdates">
       <h3>Software updates</h3>
       <p id="updateStatus" role="status">Checking local software…</p>

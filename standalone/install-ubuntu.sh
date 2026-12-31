@@ -133,7 +133,7 @@ check_dashboard() {
 interactive=0
 report_upgrade=
 case ${1:-} in
-  --traffic-history|--app-usage|--security-timeline|--device-details|--topology|--mobile|--diagnostics|--performance|--operations|--updates) report_upgrade=$1 ;;
+  --traffic-history|--app-usage|--security-timeline|--device-details|--topology|--mobile|--diagnostics|--performance|--operations|--updates|--admins) report_upgrade=$1 ;;
 esac
 zeek_interface=
 if [[ ${1:-} == --lans || ${1:-} == --segments || ${1:-} == --multi-wan || ${1:-} == --policy-routing || ${1:-} == --addressing || ${1:-} == --nat || ${1:-} == --ipv6 || ${1:-} == --local-dns || ${1:-} == --wg-server || ${1:-} == --wg-client || ${1:-} == --openvpn || ${1:-} == --vpn-routing || ${1:-} == --vpn-kill-switch || ${1:-} == --site-to-site || ${1:-} == --dashboard || -n $report_upgrade ]]; then shift; set -- --vlans "$@"; fi
@@ -233,8 +233,9 @@ case ${1:-} in
   --zeek)
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
+  --reset-owner) [[ $# == 1 ]] || die 'Usage: --reset-owner' ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--updates|--make-update SEQUENCE FILE [SIGNING_KEY]|--queue-update FILE SHA256|--apply-update|--rollback|--audit|--release-check|--upstream-review PROJECT REPO BASE TIP|--security|--watchdog|--operations|--performance|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--recovery-check FILE|--restore FILE|--preflight|--hardware|--soak MINUTES|--check|--check-dashboard|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--admins|--reset-owner|--updates|--make-update SEQUENCE FILE [SIGNING_KEY]|--queue-update FILE SHA256|--apply-update|--rollback|--audit|--release-check|--upstream-review PROJECT REPO BASE TIP|--security|--watchdog|--operations|--performance|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--recovery-check FILE|--restore FILE|--preflight|--hardware|--soak MINUTES|--check|--check-dashboard|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -256,6 +257,19 @@ files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service fir
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
 [[ ! -e /var/lib/firewalla-updates/private/pending.json ]] || die 'Recover the interrupted worker update first'
+if [[ ${1:-} == --reset-owner ]]; then
+  [[ -t 0 && -t 1 && -f $app/.firewalla-managed && ! -L $app && -f /etc/firewalla/admin.sha256 ]] || die 'Use a trusted interactive terminal on a managed router'
+  read -r -p 'Replace owner key and revoke ALL administrator keys and sessions? Type RESET to proceed. ' answer
+  [[ $answer == RESET ]] || die 'Cancelled'
+  work=$(mktemp -d /etc/firewalla/.owner.XXXXXXXX)
+  "$app/bin/node" --no-addons "$app/standalone/admin.js" "$work/admin.sha256"
+  read -r -p 'Save the new key before continuing. Type SAVED to activate it. ' answer
+  [[ $answer == SAVED ]] || die 'Cancelled'
+  mv -T "$work/admin.sha256" /etc/firewalla/admin.sha256
+  systemctl restart firewalla@api
+  echo 'Owner key replaced. Sign in with the new key.'
+  exit 0
+fi
 if [[ ${1:-} == --queue-update || ${1:-} == --apply-update || ${1:-} == --rollback ]]; then
   [[ -f $app/.firewalla-managed && ! -L $app && -f $app/standalone/updates.py && -f /var/lib/firewalla-updates/status.json ]] || die 'Install --updates first'
   if [[ $1 == --queue-update ]]; then
@@ -610,6 +624,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     case $report_upgrade in
       --traffic-history) panel=historyPanel; endpoint=v1/traffic/24/interface/lan0; feature='Traffic History' ;;
       --app-usage) panel=appUsage; endpoint=v1/app-usage/24/all; feature='Application Usage' ;;
+      --admins) panel=administrators; endpoint=v1/administrators; feature='Settings' ;;
       --updates) panel=softwareUpdates; endpoint=v1/system/updates; feature='Settings' ;;
       --operations) panel=operationsGuide; endpoint=v1/system/diagnostics; feature='Settings' ;;
       --performance) panel=historyPanel; endpoint=v1/traffic/24/interface/lan0; feature='Traffic History' ;;

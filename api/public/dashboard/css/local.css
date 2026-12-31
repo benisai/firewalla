@@ -764,3 +764,17 @@ fieldset,.bar>label,.bar>div{min-width:0;max-width:100%}
 #updateAuto[aria-checked=true]{background:var(--green);color:var(--bg)}
 #updateSource{margin:12px 0}
 #updateControls .bar button{flex:1 1 125px;margin:0}
+
+#administrators{margin:16px 0;padding:14px;border:1px solid var(--border2);border-radius:14px;overflow-wrap:anywhere}
+#administrators summary{cursor:pointer;font-weight:700}
+#administrators .bar{flex-wrap:wrap;gap:8px;margin:12px 0}
+#administrators label{min-width:0;max-width:100%}
+#adminList .bar,#adminConfirm,#adminSecret{border-top:1px solid var(--border2);padding-top:12px}
+#adminSecret label,#adminSecret input{display:block;width:100%}
+#adminKey{font-family:monospace;margin:8px 0}
+#adminMessage:empty{display:none}
+#administrators code{white-space:nowrap}
+@media(max-width:540px){
+  #administrators .bar{justify-content:flex-start}
+  #administrators .bar label,#administrators .bar input,#adminList .bar span{width:100%}
+}

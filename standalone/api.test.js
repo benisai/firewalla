@@ -9,7 +9,7 @@ const {createApp} = require(process.cwd() + '/api/app-local');
 const mac = '02:00:00:00:00:01';
 
 async function fixture(t,options={}) {
-  const key = randomBytes(32).toString('base64url');
+  const key = options.ownerKey || randomBytes(32).toString('base64url');
   const digest = createHash('sha256').update(key).digest('hex');
   const names = {};
   const snapshot = {observedAt:Date.now(),interfaces:[{name:'lan0',type:'lan',uuid:'one',ip_address:'10.0.0.1',subnet:'10.0.0.1/24'}],
@@ -230,7 +230,7 @@ async function fixture(t,options={}) {
   t.after(()=>alerts.close());
   alerts.collect({...snapshot,devices:[]},now);
   alerts.collect(snapshot,now);
-  const app = createApp({digest,deviceControl,now:()=>now,readFlows:async()=>batch,store:{alerts,
+  const app = createApp({digest,adminFile:options.adminFile,deviceControl,now:()=>now,readFlows:async()=>batch,store:{alerts,
     systemUnits:async()=>[{name:'firewalla@router.service',state:'active',restarts:0},
       {name:'firewalla@speed.service',state:'failed',restarts:2}],
     lan:{read:async()=>({nic:{name:'lan0',ip:'10.0.0.1',cidr:'10.0.0.1/24'},last:{peer:'10.0.0.8',name:'lan0',at:now,download:420,upload:275,latency:2,loss:0}}),
@@ -444,6 +444,18 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#dashboardMem:text("%")');
   assert.equal(await page.locator('.timelineSegment').count(),12);
   await page.click('#bottomNav a[href="#/settings"]');
+  await page.click('#administrators summary');
+  await page.fill('#adminName','alex');
+  await page.click('#adminCreate button');
+  await page.fill('#ownerProof',key);
+  await page.click('#adminConfirm .primary');
+  await page.waitForSelector('#adminKey');
+  assert.equal((await page.inputValue('#adminKey')).length,43);
+  assert.equal(await page.inputValue('#ownerProof'),'');
+  await page.waitForSelector('#adminList strong:text("alex")');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.click('#administrators summary');
+  await page.waitForFunction(()=>document.getElementById('adminKey').value==='');
   await page.waitForSelector('#updateApply:enabled');
   assert.match(await page.textContent('#updateStatus'),/Release 1/);
   assert.match(await page.textContent('#updateSource'),/Release 2 queued/);
@@ -1633,4 +1645,55 @@ test('VPN preferences require login, a known target and a current revision',asyn
   assert.equal((await request(path,body)).status,200);
   assert.equal((await request(path,body)).status,409);
   assert.deepEqual((await (await request(path)).json()).state,{...body,revision:1});
+});
+
+test('owner manages local keys across restarts, session revocation and terminal recovery',async t=>{
+  const fs=require('node:fs');
+  const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'admins-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const adminFile=dir+'/admins.sqlite';
+  const {request,login,key}=await fixture(t,{adminFile});
+  const path='/v1/administrators';
+  const list=async()=> (await request(path)).json();
+  assert.equal((await request(path)).status,401);
+  await login();
+  const change=async(action,extra={})=>request(path,{action,name:'alex',revision:(await list()).revision,key,...extra});
+  assert.equal((await change('create',{key:'wrong'})).status,403);
+  assert.equal((await change('remove',{name:'owner'})).status,400);
+  assert.equal((await change('create',{name:'../root'})).status,400);
+  const initial=(await list()).revision;
+  const issued=await (await change('create')).json();
+  assert.equal(issued.key.length,43);
+  assert.ok(!fs.readFileSync(adminFile).includes(issued.key));
+  assert.equal((await change('remove',{revision:initial})).status,409);
+  assert.equal((await change('create')).status,409);
+  const other=async k=>(await request('/v1/session',{key:k})).headers.get('set-cookie')?.split(';')[0];
+  const cookie=await other(issued.key);
+  assert.ok(cookie);
+  assert.equal((await request(path,{action:'remove',name:'alex',key},{cookie})).status,403);
+  const view=await (await request(path,undefined,{cookie})).json();
+  assert.deepEqual(view.items.map(a=>a.name),['alex']);
+  assert.ok(!JSON.stringify(view).includes('hash'));
+  const active=async cookie=>(await request(path,undefined,{cookie})).status;
+  const second=await other(issued.key);
+  await request(path,{action:'logoutOthers'},{cookie});
+  assert.equal(await active(second),401);
+  assert.equal(await active(cookie),200);
+  await change('disconnect');
+  assert.equal(await active(cookie),401);
+  const before=await other(issued.key);
+  const replacement=await (await change('rotate')).json();
+  assert.equal(await active(before),401);
+  assert.equal(await other(issued.key),undefined);
+  const current=await other(replacement.key);
+  assert.ok(current);
+  await change('remove');
+  assert.equal(await active(current),401);
+  assert.equal(await other(replacement.key),undefined);
+  const next=await (await change('create')).json();
+  const restarted=await fixture(t,{adminFile,ownerKey:key});
+  assert.equal((await restarted.request('/v1/session',{key:next.key})).status,204);
+  const reset=await fixture(t,{adminFile});
+  await reset.login();
+  for(const old of [next.key,key]) assert.equal((await reset.request('/v1/session',{key:old})).status,401);
 });

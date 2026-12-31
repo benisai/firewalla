@@ -5,6 +5,21 @@ DNS Logs and DoH support. Individual installer flags in this guide describe
 upgrades to earlier installations. Run `sudo bash install-firewalla-ubuntu.sh --audit`
 to check the installed router profile.
 
+## Administrator access
+
+Use `sudo bash install-firewalla-ubuntu.sh --admins` to upgrade. Sign in with
+your original key as owner. Under **Settings → Administrators**, add a name,
+confirm with your owner key and save the generated key within two minutes.
+Share it privately. Each administrator signs in with their own key alone.
+They have full router controls. Only the owner can issue, replace or remove keys.
+Sign out ends active sessions and keeps the key valid. Replace key or Remove
+invalidates both the prior key and its sessions.
+
+Use `sudo bash install-firewalla-ubuntu.sh --reset-owner` from a trusted
+interactive terminal to replace a lost or exposed owner key. This revokes
+**all** named keys and sessions. Save the new key before confirming.
+See [the recovery notes](../CHG-NOTES/phase-7f-administrators.md).
+
 ## LAN access
 
 The interactive router installer includes LAN HTTP access. To add it to an

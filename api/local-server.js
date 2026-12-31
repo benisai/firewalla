@@ -99,13 +99,45 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   quarantine: (mac,quarantined) => sendDevice({mac,quarantined})
 } : null;
 
-function createApp({digest, store, deviceControl = control, now = Date.now, readFlows = flows.load, history = openHistory(':memory:')}) {
+// Single FireApi process owns the registry and the matching session map.
+// Keep the recovery credential in systemd, outside writable application state.
+function administrators(digest,file) {
+  const db = new (require('node:sqlite').DatabaseSync)(file || ':memory:');
+  db.exec('CREATE TABLE IF NOT EXISTS admins(name TEXT PRIMARY KEY, hash TEXT UNIQUE, created INTEGER, owner TEXT)');
+  const binding = createHash('sha256').update('Openwalla owner '+digest).digest('hex');
+  db.prepare('DELETE FROM admins WHERE owner IS NOT ?').run(binding);
+  const list = () => [{name:'owner',hash:digest,created:null},...db.prepare('SELECT name,hash,created FROM admins ORDER BY name').all()];
+  return {
+    list,
+    identify(key) {
+      if (typeof key!=='string' || !key || key.length>256) return;
+      const hash=createHash('sha256').update(key).digest();
+      let account;
+      for (const row of list()) {
+        if (timingSafeEqual(hash,Buffer.from(row.hash,'hex'))) account=row.name;
+      }
+      return account;
+    },
+    issue(name,time) {
+      const key=randomBytes(32).toString('base64url');
+      db.prepare('INSERT OR REPLACE INTO admins VALUES(?,?,?,?)')
+        .run(name,createHash('sha256').update(key).digest('hex'),time,binding);
+      return key;
+    },
+    remove(name) { db.prepare('DELETE FROM admins WHERE name=?').run(name); }
+  };
+}
+
+function createApp({digest, adminFile, store, deviceControl = control, now = Date.now, readFlows = flows.load, history = openHistory(':memory:')}) {
   if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid administrator credential');
   const app = express();
   app.disable('x-powered-by');
   app.set('query parser', false);
   const sessions = new Map();
-  let failures = [];
+  const accounts=administrators(digest,adminFile);
+  let revision=randomBytes(16).toString('hex');
+  const expired=(s,t)=>t-s.last>=idle || t-s.created>=8*hour;
+  let failures = [], challenges = [];
   const ttl = 'Path=/; HttpOnly; SameSite=Strict';
   app.use((req,res,next) => {
     const host = '127.0.0.1:' + req.socket.localPort;
@@ -131,29 +163,65 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     const t = now();
     failures = failures.filter(at => t - at < 60000);
     if (failures.length >= 5) return res.sendStatus(429);
-    const key = req.body?.key;
-    if (typeof key !== 'string' ||
-        !timingSafeEqual(createHash('sha256').update(key).digest(),Buffer.from(digest,'hex'))) {
+    const name=accounts.identify(req.body?.key);
+    if (!name) {
       failures.push(t);
       return res.sendStatus(401);
     }
     failures = [];
     const sid = randomBytes(32).toString('hex');
-    if (sessions.size >= 8) sessions.delete(sessions.keys().next().value);
-    sessions.set(sid,{created:t,last:t});
+    for (const [id,s] of sessions) if (expired(s,t)) sessions.delete(id);
+    const own=[...sessions].filter(([,s])=>s.name===name);
+    if (own.length>=8) sessions.delete(own[0][0]);
+    sessions.set(sid,{name,created:t,last:t});
     res.set('Set-Cookie','firewalla_session=' + sid + '; ' + ttl).sendStatus(204);
   });
   app.use((req,res,next) => {
     const sid = /(?:^|;\s*)firewalla_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
     const session = sessions.get(sid);
     const t = now();
-    if (!session || t - session.last >= idle || t - session.created >= 8 * hour) {
+    if (!session || expired(session,t)) {
       sessions.delete(sid);
       return res.sendStatus(401);
     }
     if (req.method === 'POST') session.last = t;
     res.locals.sid = sid;
     next();
+  });
+  app.get('/v1/administrators',(req,res)=>{
+    const current=sessions.get(res.locals.sid).name;
+    const active=[...sessions.values()].filter(s=>!expired(s,now()));
+    const items=accounts.list().filter(a=>current==='owner'||a.name===current)
+      .map(({name,created})=>({name,created,sessions:active.filter(s=>s.name===name).length}));
+    res.json({current,revision,items});
+  });
+  app.post('/v1/administrators',(req,res)=>{
+    const {action,name,key}=req.body||{};
+    const current=sessions.get(res.locals.sid).name;
+    if (action==='logoutOthers') {
+      for (const [id,s] of sessions) if (s.name===current && id!==res.locals.sid) sessions.delete(id);
+      return res.sendStatus(204);
+    }
+    if (current!=='owner') return res.sendStatus(403);
+    if (!['create','rotate','remove','disconnect'].includes(action) ||
+        typeof name!=='string'|| !/^[a-z][a-z0-9_-]{0,31}$/.test(name)||name==='owner') return res.sendStatus(400);
+    const t=now();
+    challenges=challenges.filter(at=>t-at<60000);
+    if (challenges.length>=5) return res.sendStatus(429);
+    if (accounts.identify(key)!=='owner') {
+      challenges.push(t);
+      return res.sendStatus(403);
+    }
+    const rows=accounts.list();
+    const exists=rows.some(a=>a.name===name);
+    if (req.body.revision!==revision || (action==='create' ? exists||rows.length>=17 : !exists))
+      return res.sendStatus(409);
+    let issued;
+    if (action==='remove') accounts.remove(name);
+    if (action==='create'||action==='rotate') issued=accounts.issue(name,t);
+    for (const [id,s] of sessions) if (s.name===name) sessions.delete(id);
+    revision=randomBytes(16).toString('hex');
+    res.json({name,key:issued});
   });
   const resources=resourceMonitor();
   const sampleServices=require('../standalone/system-log').monitor(store.alerts?.services,store.systemUnits,now);
@@ -764,7 +832,8 @@ async function start() {
     alerts=require('../standalone/alerts').openAlerts(process.env.STATE_DIRECTORY ?
       join(process.env.STATE_DIRECTORY,'alerts.sqlite') : ':memory:');
   } catch (err) { console.error('Alert storage:',err.message); }
-  const app = createApp({digest,history,store:{
+  const adminFile=join(process.env.STATE_DIRECTORY || dir,'administrators.sqlite');
+  const app = createApp({digest,adminFile,history,store:{
     alerts,
     memory:()=>call('info','memory'),
     lan:require('../standalone/lan').lan(call),
