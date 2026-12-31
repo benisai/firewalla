@@ -125,6 +125,8 @@ hardware checks separately. **Current phase — 10H. Next proposed phase — 11A
 - [x] 10G — [Mobile-friendly interface](CHG-NOTES/phase-10g-mobile.md)
 - [x] 10H — [System diagnostics and logs](CHG-NOTES/phase-10h-diagnostics.md)
 
+[Verify the installed dashboard](CHG-NOTES/phase-10-verification.md) with `bash install-firewalla-ubuntu.sh --check-dashboard` on the Ubuntu router. Use the installer version that matches the dashboard.
+
 ### Phase 11 — Production readiness
 
 - [ ] 11A — Performance optimization

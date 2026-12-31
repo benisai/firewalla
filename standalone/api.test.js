@@ -264,6 +264,22 @@ async function fixture(t) {
   return {url, key, login, request, batch, snapshot, inspect:app.locals.inspect, syncQuotas:app.locals.syncQuotas,collect:app.locals.collectFlows, advance:ms=>{now+=ms;}};
 }
 
+test('installed dashboard verification checks matching assets and authentication without login',async t=>{
+  const {url}=await fixture(t);
+  const fs=require('node:fs');
+  const run=require('node:util').promisify(require('node:child_process').execFile);
+  const dir=fs.mkdtempSync(require('node:os').tmpdir()+'/dashboard-check-');
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const script=fs.readFileSync('standalone/install-ubuntu.sh','utf8');
+  const check=script.slice(script.indexOf('check_dashboard()'),script.indexOf('interactive=0'))
+    .replace('http://127.0.0.1:8838',url);
+  const audit=body=>run('bash',['-c','set -euo pipefail\nwork=$1\ndie() { echo "$*" >&2; exit 1; }\n'+
+    body+'\ncheck_dashboard api/public/dashboard','audit',dir]);
+  assert.match((await audit(check)).stdout,/Eight local data requests/);
+  await assert.rejects(audit(check.replace('v1/system/diagnostics','dashboard/')),/received HTTP 200/);
+  await assert.rejects(audit(check.replace('route=; fi','route=js/local.js; fi')),/local.html differs/);
+});
+
 test('public assets are local, data requires login, cross-origin writes denied', async t => {
   const {request,login,key} = await fixture(t);
   const html = await (await request('/dashboard/')).text();

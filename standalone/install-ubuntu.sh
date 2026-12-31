@@ -100,6 +100,26 @@ launch_trial() {
   done
   die 'Trial did not finish. Check sudo journalctl -u firewalla-trial and reboot if the checkpoint remains.'
 }
+# Match the running public assets to this installer without reading credentials.
+check_dashboard() {
+  local assets=$1 url=http://127.0.0.1:8838 file route code
+  local -a client=(curl -q --noproxy '*' --max-time 5 --max-filesize 4194304 -sS)
+  for file in local.html css/bootstrap.min.css css/local.css js/local.js; do
+    route=$file
+    if [[ $file == local.html ]]; then route=; fi
+    code=$("${client[@]}" -o "$work/served" -w '%{http_code}' "$url/dashboard/$route") ||
+      die 'Cannot read the local dashboard. Check firewalla@api.'
+    [[ $code == 200 ]] && cmp -s "$assets/$file" "$work/served" ||
+      die "Dashboard $file differs from this installer or is unavailable (HTTP $code)"
+  done
+  for route in dashboard/json/stats.json v1/system/status v1/system/resources v1/traffic/24/interface/lan0 \
+      v1/app-usage/24/all v1/security-events v1/flows/self v1/system/diagnostics; do
+    code=$("${client[@]}" -o /dev/null -w '%{http_code}' "$url/$route") ||
+      die "Cannot check $route"
+    [[ $code == 401 ]] || die "Expected login protection on $route, received HTTP $code"
+  done
+  echo 'Openwalla assets match this installer. Eight local data requests required authentication.'
+}
 interactive=0
 report_upgrade=
 case ${1:-} in
@@ -108,9 +128,14 @@ esac
 zeek_interface=
 if [[ ${1:-} == --lans || ${1:-} == --segments || ${1:-} == --multi-wan || ${1:-} == --policy-routing || ${1:-} == --addressing || ${1:-} == --nat || ${1:-} == --ipv6 || ${1:-} == --local-dns || ${1:-} == --wg-server || ${1:-} == --wg-client || ${1:-} == --openvpn || ${1:-} == --vpn-routing || ${1:-} == --vpn-kill-switch || ${1:-} == --site-to-site || ${1:-} == --dashboard || -n $report_upgrade ]]; then shift; set -- --vlans "$@"; fi
 case ${1:-} in
-  --bundle|--check|--preflight)
+  --bundle|--check|--check-dashboard|--preflight)
     work=$(mktemp -d "${TMPDIR:-/tmp}/firewalla.XXXXXXXX")
     sources "$work/app"
+    if [[ $1 == --check-dashboard ]]; then
+      [[ $# == 1 ]] || die 'Usage: --check-dashboard'
+      check_dashboard "$work/app/api/public/dashboard"
+      exit 0
+    fi
     if [[ $1 == --preflight ]]; then
       python3 -IB "$work/app/standalone/preflight.py"
       exit 0
@@ -184,7 +209,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--check-dashboard|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
