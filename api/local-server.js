@@ -54,6 +54,7 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
       return {enabled:existsSync('/etc/firewalla/wan-web.enabled')};
     }
   },
+  vpnRoutes: vpnRoutes=>sendDevice({vpnRoutes}),
   wanPolicies: wanPolicies=>sendDevice({wanPolicies}),
   standby: standby=>sendDevice({standby}),
   openvpn: openvpn=>sendDevice({openvpn}),
@@ -495,25 +496,30 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     try { res.json((await deviceControl.quotas(input,groups.revision)).quotas); }
     catch { res.sendStatus(503); }
   });
-  async function wanPolicies(req,res) {
+  async function routingPolicies(req,res) {
+    const vpn=req.path==='/v1/policy/vpn-routes';
+    const control=vpn?deviceControl?.vpnRoutes:deviceControl?.wanPolicies;
     const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
-    if (!blocks || !deviceControl?.wanPolicies) return res.sendStatus(503);
+    if (!blocks || !control) return res.sendStatus(503);
     try {
-      const current=await deviceControl.wanPolicies('list');
+      const current=await control('list');
       if (req.method==='GET') return res.json(current);
       if (req.body?.revision!==current.state.revision) return res.sendStatus(409);
       const known=new Set([...auto.approved,...devices.filter(d=>
         interfaces.some(i=>i.type==='lan' && i.uuid===d.intf)).map(d=>d.mac)]);
       try {
-        require('../standalone/policy-routing').change(current.state,req.body,policies.groups||groupsCore.empty,current.vlans,known);
+        if (vpn) require('../standalone/vpn-routing').change(current.state,req.body,policies.groups||groupsCore.empty,known);
+        else require('../standalone/policy-routing').change(current.state,req.body,policies.groups||groupsCore.empty,current.vlans,known);
       } catch { return res.sendStatus(400); }
-      const result=await deviceControl.wanPolicies(req.body);
+      const result=await control(req.body);
       if (result.error) return res.sendStatus(409);
       res.json(result);
     } catch { res.sendStatus(503); }
   }
-  app.get('/v1/policy/routes',wanPolicies);
-  app.post('/v1/policy/routes',wanPolicies);
+  for (const path of ['/v1/policy/routes','/v1/policy/vpn-routes']) {
+    app.get(path,routingPolicies);
+    app.post(path,routingPolicies);
+  }
   app.post('/v1/policy/qos',async (req,res)=>{
     const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
     if (!blocks || !deviceControl?.qos) return res.sendStatus(503);

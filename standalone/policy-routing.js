@@ -34,13 +34,16 @@ function check(state) {
 function change(state,input,groups,vlans,known) {
   check(input);
   if (input.revision!==state.revision) throw Error('Refresh WAN policies');
+  validateTargets(state,input,groups,vlans,known);
+  return check({...input,revision:state.revision+1});
+}
+function validateTargets(state,input,groups,vlans,known) {
   for (const {scope} of input.rules) {
     if (state.rules.some(r=>r.scope===scope)) continue;
     if (vlan(scope)?!vlans.some(v=>'vlan:'+v.vid===scope):
         group(scope)?!groups.items.some(g=>'tag:'+g.uid===scope):known && !known.has(scope))
       throw Error('Unknown routing target');
   }
-  return check({...input,revision:state.revision+1});
 }
 function handle(input) {
   require('./lan-web').profile();
@@ -91,26 +94,35 @@ function render(state,groups,lans) {
   return lines.join('\n')+'\n';
 }
 
-// The standby worker is the sole writer. Replace classification atomically
-// after installing the lookup, and remove marks before removing the route.
-function manager(routes,run=nft,marker=owner) {
+// Each caller serializes its own table updates. Check the complete nft
+// transaction before atomically replacing the owned table.
+function classifier(name,marker,run=nft) {
+  const nftTable="ip "+name;
   let prior=null;
   function install(text) {
     const owned=fs.existsSync(marker);
     if (!owned && !text) return;
     const present=JSON.parse(run(['-j','list','tables'])).nftables.some(r=>
-      r.table?.family==='ip' && r.table.name==='firewalla_pbr');
+      r.table?.family==='ip' && r.table.name===name);
     if (present && !owned) throw Error('Policy table in use');
     if (owned && present && prior===text && text) return;
     const input=(present?'delete table '+nftTable+'\n':'')+(text||'');
     if (input) {
       run(['-c','-f','-'],input);
-      run(['-f','-'],input);
+      if (text && !owned) fs.writeFileSync(marker,'1',{flag:'wx',mode:0o600});
+      try {run(['-f','-'],input);}
+      catch (err) {
+        if (text && !owned) fs.rmSync(marker,{force:true});
+        throw err;
+      }
     }
-    if (text && !owned) fs.writeFileSync(marker,'1',{flag:'wx',mode:0o600});
     if (!text) fs.rmSync(marker,{force:true});
     prior=text;
   }
+  return install;
+}
+function manager(routes,run=nft,marker=owner) {
+  const install=classifier('firewalla_pbr',marker,run);
   function reset() {
     install(null);
     routes.reset();
@@ -168,4 +180,4 @@ function selftest(lans,ip,dev) {
   nft(['delete','table','ip','firewalla_pbr']);
   for (const [kind,...args] of rows.reverse()) ip(kind,'del',...args);
 }
-module.exports={empty,check,change,handle,referenced,layout,render,manager,runtime,audit,selftest};
+module.exports={classifier,validateTargets,nft,empty,check,change,handle,referenced,layout,render,manager,runtime,audit,selftest};

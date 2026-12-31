@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 9C
+## Project checklist through Phase 9D
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -40,6 +40,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 9A. [WireGuard server](../CHG-NOTES/phase-9a-wireguard-server.md).
 - [x] 9B. [WireGuard client](../CHG-NOTES/phase-9b-wireguard-client.md).
 - [x] 9C. [OpenVPN server and client](../CHG-NOTES/phase-9c-openvpn.md).
+- [x] 9D. [Per-device VPN routing](../CHG-NOTES/phase-9d-vpn-routing.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -951,3 +952,18 @@ sudo env NODE_PATH=/opt/firewalla/firerouter/node_modules /opt/firewalla/bin/nod
 Use one IPv4 TUN remote with explicit port, UDP or TCP, inline CA, and inline certificate and unencrypted key or inline username and password. Use modern AEAD ciphers. Refresh, review the remote, save up to 16 non-overlapping IPv4 CIDRs and connect. The default 0.0.0.0/0 covers main LAN traffic except more specific main routes. Provider routes and DNS are ignored. Router traffic, VLANs and IPv6 keep their existing paths. Only one of the WireGuard and OpenVPN clients can run at once. There is no kill switch. WAN routing can resume when the tunnel stops.
 
 Check startup with `sudo journalctl -u firewalla-openvpn@server -u firewalla-openvpn@client -n 40 --no-pager`.
+
+### Phase 9D — Per-device VPN routing
+
+Run `sudo bash install-firewalla-ubuntu.sh --vpn-routing` on a confirmed router. The interactive installer also stages these controls. The upgrade keeps existing routes and does not enable a tunnel. Both install paths test the nftables rules in an isolated network namespace.
+
+The authenticated /v1/policy/vpn-routes endpoint uses the existing device policy lock, revision checks, Firewalla group records and device-first member selection. The rules follow Monitorable.vpnClient semantics. True selects the active client, null clears its routing bit and deleting a rule restores inheritance. The nftables table firewalla_vpn_routes only clears the shared VPN mark on original main LAN traffic after client marking and before WAN preferences. Both clients retain their existing FireRouter policy lookups, NAT and firewall checks. Group changes update the classifier and referenced groups cannot be deleted. Settings persist in /etc/firewalla/vpn-routes.json outside the dashboard backup. The security audit compares the live rules with the installed policy.
+
+- [x] Test both defaults, inheritance, group precedence, stale and unknown targets, rollback, API authentication and mobile controls.
+- [ ] On Ubuntu, compare external IPv4 addresses on two LAN clients with one selected. Repeat with each VPN client, check split routes, blocks, WAN preferences and group membership changes. Reboot and run `--security` before disconnecting and checking normal WAN access.
+
+Open **VPN Routing** or choose **VPN routing** beside a device. The default **Active VPN** preserves previous behavior. To tunnel only selected devices, set **Normal WAN** as the default, then save **Active VPN** rules for those devices or groups. For a single exception, keep the VPN default and give the device a Normal WAN rule.
+
+Up to 64 rules are shared by WireGuard and OpenVPN. Only one outbound client can be active. Explicit device rules override groups, then the first matching group wins. Use **Move up** to change group order. Removing a rule restores inheritance. Rules follow MAC addresses, so a randomized MAC may need a new rule.
+
+Only main LAN IPv4 traffic matching the active profile’s destination prefixes uses the tunnel. Static and connected routes, router DNS, VLANs and IPv6 keep their paths. Normal WAN respects existing WAN preferences and failover. Reconnect applications after changes. There is no kill switch. Traffic can use WAN if the VPN stops.

@@ -87,7 +87,7 @@ const profile=require('../extension/vpnclient/wgProfile');
 const {controller}=require('./standby');
 const {_policyRuleArgs}=require('../firerouter/util/policy_rule');
 const routeArgs=require('../firerouter/util/route_args');
-const table=30790,mark='0x40000000/0x40000000';
+const table=30790,bit='0x40000000',mark=bit+'/'+bit;
 const defaults={revision:0,enabled:false,address:'',endpoint:'',port:51820,publicKey:'',allowedIPs:['0.0.0.0/0'],keepalive:20};
 function network(value) {
   if (typeof value!=='string') return false;
@@ -345,6 +345,7 @@ function handle(role,input) {
   let next;
   try { next=role.change(s,input,ctx); }
   catch(err) { return {error:err.message}; }
+  if (role===client&&next.enabled) require('./vpn-routing').sync();
   const keys=current||identity(secret,!s.enabled&&(!s.revision||input.action==='key'||role===server&&!s.peers.length));
   if (next.enabled&&!keys) throw Error('Missing key');
   transition(old,next.enabled?role.plan(next,ctx):null,engine(role,journal,keys),()=>write(file,next));
@@ -415,6 +416,7 @@ function selftest() {
     ipt('-I','FIREWALLA_IN','-i','lo','-j','RETURN');
     ip('link','set','lo','up');
     const ctx={plan:{lan:'testlan',wan:'testwan',network:'10.10.0.0/24',gateway:'10.10.0.1'},ports:[],networks:[]};
+    require('./vpn-routing').selftest(ctx.plan);
     const serverKey=identity(temp+'/key',true),clientKey=identity(temp+'/client-key',true);
     const peer={name:'test',ip:'10.189.0.2',publicKey:clientKey.publicKey,internet:true};
     const p=serverPlan(checkServer({...empty,enabled:true,peers:[peer]},ctx),ctx);
@@ -477,4 +479,4 @@ if (require.main===module&&process.argv[2]==='import-client') {
   }
 }
 if (require.main===module && process.argv[2]==='selftest') selftest();
-module.exports={configure,configDir,context,network,overlap,endpoint,rules,ip,ipt,table,auditRoutes,client,changeClient,checkClient,clientPlan,layout,parseProfile,server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};
+module.exports={bit,configure,configDir,context,network,overlap,endpoint,rules,ip,ipt,table,auditRoutes,client,changeClient,checkClient,clientPlan,layout,parseProfile,server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};

@@ -109,6 +109,8 @@ function rollback(actions, execute, restore) {
 
 function down() {
   require('../../standalone/wireguard').lifecycle(false);
+  try {require('../../standalone/vpn-routing').cleanup();}
+  catch(err) {console.error('VPN routing cleanup failed:',err.message);}
   if (fs.existsSync(dir+'/ipv6-files.json')) require('../../standalone/ipv6').cleanup();
   if (fs.existsSync(dir+'/nat.json')) {
     try { require('../../standalone/nat').lifecycle(false); }

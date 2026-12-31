@@ -210,6 +210,7 @@ function prepare(role) {
     body=serverConfig(s,ctx.plan,path);
   } else {
     validateClient(s,busy());
+    require('./vpn-routing').audit();
     const profile=parseProfile(read(keys+'client.ovpn'));
     if (s.remote!==profile.remote) fail('Profile changed');
     body=profile.body+'dev '+dev.client+'\npersist-key\npersist-tun\nroute-nopull\npull-filter ignore "setenv"\npull-filter ignore "ifconfig-ipv6"\n';
@@ -308,6 +309,7 @@ function handle(input) {
   try {next=change(old,input,context(input?.role==='server'?'server':'client'),busy());}
   catch(err) {return {error:err.message};}
   const role=input.role;
+  if (role==='client'&&next.client.enabled) require('./vpn-routing').sync();
   // Stop before revoking. Never restore a revoked certificate on restart failure.
   if (old[role].enabled) service(role,'stop');
   try { save(file,JSON.stringify(next)); }

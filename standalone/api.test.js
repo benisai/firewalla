@@ -41,6 +41,7 @@ async function fixture(t) {
   let doh='off';
   const family={native:true,updated:{},family:{default:false,devices:{}},safeSearch:{default:false,devices:{}}};
   let vlans={parent:'lan0',revision:0,items:[]};
+  let vpnRoutes=require('./vpn-routing').empty;
   let backup=null,wanState={revision:0,rules:[]};
   const addressing=require('./addressing');
   let addressState=addressing.empty;
@@ -111,6 +112,10 @@ async function fixture(t) {
         catch (err) { return {error:err.message}; }
       }
       return {...addressState,links};
+    },
+    vpnRoutes:input=>{
+      if (input!=='list') vpnRoutes=require('./vpn-routing').change(vpnRoutes,input,groups);
+      return {state:vpnRoutes,client:null,applied:true};
     },
     wanPolicies:input=>{
       if (input!=='list') {
@@ -330,6 +335,19 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
   await page.waitForSelector('#alertBanner');
+  await visit('VPN Routing');
+  await page.waitForSelector('#vpnRouteSave:enabled');
+  await page.selectOption('#vpnDefault','wan');
+  page.once('dialog',d=>d.accept());
+  await page.click('#vpnDefaultSave');
+  await page.waitForSelector('#vpnRouteSave:enabled');
+  await page.selectOption('#vpnRouteScope',mac);
+  assert.equal(await page.inputValue('#vpnRouteLink'),'wan');
+  await page.selectOption('#vpnRouteLink','vpn');
+  await page.click('#vpnRouteSave');
+  await page.waitForSelector('#vpnRouteRows td:text("Active VPN")');
+  await page.click('#vpnRouteRows button:text("Remove")');
+  await page.waitForSelector('#vpnRouteRows tr',{state:'detached'});
   await visit('WireGuard');
   await page.waitForSelector('#wgSave:enabled');
   await page.fill('#wgEndpoint','vpn.example.com');
@@ -606,6 +624,10 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.match(await page.locator('#eventSummary').textContent(),/events .1./);
   await page.click('#qualityStop');
   await page.waitForSelector('#qualityState:text("Paused")');
+  await visit('Devices');
+  await page.click('#devices button:text-is("VPN routing")');
+  await page.waitForSelector('#vpnRouteSave:enabled');
+  assert.equal(await page.inputValue('#vpnRouteScope'),mac);
   await visit('Devices');
   assert.equal(await page.locator('#devices td').first().evaluate(cell=>cell.firstChild.textContent),'<b>Phone</b>');
   assert.equal(await page.locator('#devices b').count(),0);
@@ -1259,4 +1281,16 @@ test('OpenVPN requires authentication and rejects stale or private dashboard wri
   assert.equal((await request(path,{...body,value:{...body.value,key:'secret'}})).status,409);
   assert.equal((await request(path,body)).status,200);
   assert.equal((await request(path,body)).status,409);
+});
+
+test('VPN preferences require login, a known target and a current revision',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/policy/vpn-routes',body={revision:0,defaultVpn:false,rules:[{scope:mac,state:true}]};
+  for (const input of [undefined,body]) assert.equal((await request(path,input)).status,401);
+  await login();
+  for (const scope of ['02:00:00:00:00:99','vlan:100','tag:99','wan0'])
+    assert.equal((await request(path,{...body,rules:[{scope,state:null}]})).status,400);
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
+  assert.deepEqual((await (await request(path)).json()).state,{...body,revision:1});
 });

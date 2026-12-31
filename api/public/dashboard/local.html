@@ -28,6 +28,7 @@
     <a href="#/ipv6" aria-label="IPv6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7zM15 8h-3a3 3 0 0 0-3 3v3a3 3 0 1 0 3-3H9"/></svg>IPv6</a>
     <a href="#/wireguard" aria-label="WireGuard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/></svg>WireGuard</a>
     <a href="#/openvpn" aria-label="OpenVPN"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/></svg>OpenVPN</a>
+    <a href="#/vpn-routing" aria-label="VPN Routing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-6q0-4 4-4h8q4 0 4-4V3m-4 4 4-4 4 4M4 10V3M1 6l3-3 3 3"/></svg>VPN Routing</a>
     <a href="#/nat" aria-label="NAT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18l-5-5M21 17H3l5 5"/></svg>NAT</a>
     <a href="#/addressing" aria-label="Addressing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3zM3 14h18v6H3zM6 7h2m-2 10h2M12 10v4"/></svg>Addressing</a>
     <a href="#/vlans" aria-label="VLANs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v5H8zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"/></svg>VLANs</a>
@@ -98,6 +99,28 @@
     </form>
     <p id="v6Error" role="alert"></p>
     <div class="adScroll"><table class="table"><thead><tr><th>Action</th><th>Device</th><th>Remote</th><th>Service</th><th>Actions</th></tr></thead><tbody id="v6Rules"></tbody></table></div>
+  </section>
+  <section class="panel" data-pages="vpn-routing" hidden>
+    <div class="bar"><h2>Main LAN routing</h2><button id="vpnRouteRefresh">Refresh</button></div>
+    <p id="vpnRouteStatus" role="status"></p>
+    <p>VPN rules follow the active <a href="#/wireguard" aria-label="WireGuard client settings">WireGuard</a> or <a href="#/openvpn" aria-label="OpenVPN client settings">OpenVPN</a> client and its IPv4 destinations. Normal WAN uses your existing WAN preferences and failover.</p>
+    <form id="vpnDefaultForm" class="bar">
+      <label>Default for devices without a rule <select id="vpnDefault"><option value="vpn">Active VPN</option><option value="wan">Normal WAN</option></select></label>
+      <button id="vpnDefaultSave" disabled>Apply default</button>
+    </form>
+    <p>To use VPN only for selected devices, set the default to Normal WAN. Router DNS, static routes, IPv6 and VLANs keep their paths. Traffic can use WAN if the VPN stops. No kill switch.</p>
+  </section>
+  <section class="panel" data-pages="vpn-routing" hidden>
+    <h2>Device and group rules</h2>
+    <p>Device rules override groups. The first matching group wins. Remove a rule to restore inheritance.</p>
+    <form id="vpnRouteForm" class="bar">
+      <label>Device or group <select required id="vpnRouteScope"></select></label>
+      <label>Route <select id="vpnRouteLink"><option value="vpn">Active VPN</option><option value="wan">Normal WAN</option></select></label>
+      <button class="primary" id="vpnRouteSave" disabled>Save rule</button>
+    </form>
+    <p id="vpnRouteHint" role="status"></p>
+    <div class="adScroll"><table class="table"><thead><tr><th>Device or group</th><th>Route</th><th>Actions</th></tr></thead><tbody id="vpnRouteRows"></tbody></table></div>
+    <p id="vpnRouteError" role="alert"></p>
   </section>
   <section class="panel" data-pages="openvpn" hidden>
     <div class="bar"><h2>OpenVPN server</h2><button id="ovRefresh">Refresh</button><button id="ovServerToggle" disabled>Enable server</button></div>

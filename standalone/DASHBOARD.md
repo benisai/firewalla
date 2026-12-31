@@ -728,3 +728,11 @@ sudo env NODE_PATH=/opt/firewalla/firerouter/node_modules /opt/firewalla/bin/nod
 Use one IPv4 TUN remote with explicit port, UDP or TCP, inline CA, and inline certificate and unencrypted key or inline username and password. Use modern AEAD ciphers. Refresh, review the remote, save up to 16 non-overlapping IPv4 CIDRs and connect. The default 0.0.0.0/0 covers main LAN traffic except more specific main routes. Provider routes and DNS are ignored. Router traffic, VLANs and IPv6 keep their existing paths. Only one of the WireGuard and OpenVPN clients can run at once. There is no kill switch. WAN routing can resume when the tunnel stops.
 
 Check startup with `sudo journalctl -u firewalla-openvpn@server -u firewalla-openvpn@client -n 40 --no-pager`.
+
+### Phase 9D — Per-device VPN routing
+
+Open **VPN Routing** or choose **VPN routing** beside a device. The default **Active VPN** preserves previous behavior. To tunnel only selected devices, set **Normal WAN** as the default, then save **Active VPN** rules for those devices or groups. For a single exception, keep the VPN default and give the device a Normal WAN rule.
+
+Up to 64 rules are shared by WireGuard and OpenVPN. Only one outbound client can be active. Explicit device rules override groups, then the first matching group wins. Use **Move up** to change group order. Removing a rule restores inheritance. Rules follow MAC addresses, so a randomized MAC may need a new rule.
+
+Only main LAN IPv4 traffic matching the active profile’s destination prefixes uses the tunnel. Static and connected routes, router DNS, VLANs and IPv6 keep their paths. Normal WAN respects existing WAN preferences and failover. Reconnect applications after changes. There is no kill switch. Traffic can use WAN if the VPN stops.

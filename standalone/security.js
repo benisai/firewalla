@@ -138,6 +138,7 @@ function main() {
       require('./policy-routing').audit(JSON.parse(read('wan-policies.json')),status,run);
   }
   firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup,require('./addressing').audit(),require('./nat').audit(),require('./ipv6').audit(),[...require('./wireguard').audit(),...require('./openvpn').audit()]);
+  require('./vpn-routing').audit();
   require('./local-dns').audit();
   listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
   requireState(run('redis-cli','-h','127.0.0.1','--raw','CONFIG','GET','protected-mode')==='protected-mode\nyes',

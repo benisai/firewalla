@@ -73,6 +73,7 @@ async function check() {
   require('./ipv6');
   require('./local-dns');
   require('./wireguard');
+  require('./vpn-routing');
   require('./openvpn');
   require('./standby');
   require('./policy-routing');

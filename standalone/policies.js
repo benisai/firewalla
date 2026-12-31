@@ -239,6 +239,8 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     groups=groupsCore.change(priorGroups,request.group,null,now);
     if (request.group.value===null && require('./policy-routing').referenced('tag:'+request.group.uid,config))
       throw Error('Remove the WAN preference before deleting this group');
+    if (request.group.value===null && require('./vpn-routing').referenced('tag:'+request.group.uid,config))
+      throw Error('Remove the VPN preference before deleting this group');
   } else if (action==='device') {
     if (!request || (!scheduling && !changingIsolation && typeof request.blocked !== 'boolean') || !validMac(request.mac) ||
         Object.keys(request).length !== 2) throw Error('Invalid device request');
@@ -294,7 +296,9 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
       throw err;
     }
   }
+  const refreshVpn=(grouping||action==='reload') && fs.existsSync(config+'vpn-routes.json');
   try {
+    if (refreshVpn) require('./vpn-routing').sync(groups);
     if (rebuild) {
       try {
         shape(qos,groups,action);
@@ -312,6 +316,10 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   } catch (err) {
     if ((action==='tick' && !same) || containing) install(previous);
     if (changed) {
+      if (refreshVpn) {
+        try {require('./vpn-routing').sync(priorGroups);}
+        catch {console.error('VPN group rollback failed');}
+      }
       if (rebuild) {
         try { shape(oldQos,priorGroups,action); }
         catch (rollback) {
@@ -404,8 +412,11 @@ function main(action, arg) {
     }
     if (action==='init') {
       if (fs.existsSync('/etc/firewalla/confirmed')) {
-        require('./wireguard').lifecycle(true);
-        require('./openvpn').boot();
+        try {
+          require('./vpn-routing').sync();
+          require('./wireguard').lifecycle(true);
+          require('./openvpn').boot();
+        } catch(err) {console.error('VPN startup skipped:',err.message);}
       }
       try { require('./nat').lifecycle(true); }
       catch (err) { console.error('NAT startup:',err.message); }
@@ -441,7 +452,9 @@ function main(action, arg) {
     setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
-  const state = Object.hasOwn(message||{},'openvpn') && Object.keys(message).length===1 ?
+  const state = Object.hasOwn(message||{},'vpnRoutes') && Object.keys(message).length===1 ?
+    require('./vpn-routing').handle(message.vpnRoutes) :
+    Object.hasOwn(message||{},'openvpn') && Object.keys(message).length===1 ?
     require('./openvpn').handle(message.openvpn) :
     Object.hasOwn(message||{},'wgClient') && Object.keys(message).length===1 ?
     require('./wireguard').handle(require('./wireguard').client,message.wgClient) :

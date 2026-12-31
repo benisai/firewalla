@@ -75,6 +75,7 @@ function refreshPage() {
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
+  if (page==='vpn-routing' && !vpnState) loadVpnRoutes();
   if (page==='openvpn' && !ovState) loadOpenvpn();
   if (page==='wireguard' && !wgState) {loadWg(); loadClient();}
   if (page==='local-dns' && !localDnsState) loadLocalDns();
@@ -99,6 +100,7 @@ function route() {
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = link.hash.slice(2);
+  if (page==='vpn-routing') vpnState=null;
   if (page==='openvpn') ovState=null;
   if (page==='wireguard') wcState=wgState=null;
   if (page==='local-dns') localDnsState=null;
@@ -140,7 +142,9 @@ function session(active) {
     natState=null;
     v6State=null;
     localDnsState=null;
-    ovState=wcState=wgState=null;
+    vpnState=ovState=wcState=wgState=null;
+    vpnTarget='';
+    for (const id of ['vpnRouteScope','vpnRouteRows','vpnRouteHint','vpnRouteError','vpnRouteStatus']) el(id).replaceChildren();
     for (const id of ['ovPeers','ovServerStatus','ovClientStatus','ovError']) el(id).replaceChildren();
     el('ovServerForm').reset();
     el('ovClientForm').reset();
@@ -554,6 +558,8 @@ function devices() {
         buttons.unshift([blocked ? 'Unblock' : 'Block internet',toggleInternet]);
     }
     if (!pending) buttons.push(['Ad Block',openAdDevice]);
+    if (!pending && data.blocks && (data.auto?.approved?.includes(d.mac)||data.interfaces.some(i=>i.type==='lan'&&i.uuid===d.intf)))
+      buttons.push(['VPN routing',device=>{vpnTarget=device.mac;location.hash='/vpn-routing';}]);
     if (reviewing) buttons.unshift(['Revoke & quarantine',revokeDevice]);
     if (pending) buttons.unshift(['Approve',approveDevice]);
     for (const [label,fn] of buttons) {
@@ -2906,4 +2912,79 @@ el('ovClientToggle').onclick=()=>{
   const c=ovState.client;
   if (confirm(c.enabled?'Disconnect and restore normal routing?':'Route main LAN traffic for '+c.allowedIPs.join(', ')+' through '+c.remote+'?'))
     loadOpenvpn('client','enable',!c.enabled);
+};
+
+let vpnState=null,vpnBusy=false,vpnTarget='';
+const vpnLabel=use=>use?'Active VPN':'Normal WAN';
+function vpnSelection() {
+  const scope=el('vpnRouteScope').value;
+  if (!scope||!vpnState) {el('vpnRouteHint').textContent='';return;}
+  const direct=vpnState.rules.find(r=>r.scope===scope);
+  const match=direct||vpnState.rules.find(r=>groupState().items.some(g=>'tag:'+g.uid===r.scope&&g.members.includes(scope)));
+  const via=match?Boolean(match.state):vpnState.defaultVpn;
+  el('vpnRouteLink').value=via?'vpn':'wan';
+  el('vpnRouteHint').textContent='Current preference · '+vpnLabel(via)+' · '+
+    (direct?'Explicit rule':match?'From '+ruleScopes().get(match.scope):'Default');
+}
+async function loadVpnRoutes(update) {
+  if (vpnBusy||!data) return;
+  const version=generation,error=el('vpnRouteError'),select=el('vpnRouteScope');
+  vpnBusy=true;
+  el('vpnRouteSave').disabled=el('vpnDefaultSave').disabled=true;
+  error.textContent='';
+  try {
+    const reply=await api('/v1/policy/vpn-routes',update);
+    if (reply.status===401) return session(false);
+    if (!reply.ok) throw Error([400,409].includes(reply.status)?'Refresh and check the device or group.':'VPN routing unavailable. Check the policy service.');
+    const {state,client,prefixes,applied}=await reply.json();
+    if (version!==generation||page!=='vpn-routing'||el('dashboard').hidden) return;
+    vpnState=state;
+    el('vpnRouteStatus').textContent=!applied?'Saved rules differ from firewall state. Reapply the default and check security.':
+      client?client+' interface up · '+prefixes.join(', '):'No active client. Rules are saved for the next connection.';
+    el('vpnDefault').value=state.defaultVpn?'vpn':'wan';
+    const names=ruleScopes(),selected=vpnTarget||select.value;
+    vpnTarget='';
+    select.replaceChildren(new Option('Choose a target',''));
+    for (const [key,label] of names) select.add(new Option(label,key,false,key===selected));
+    vpnSelection();
+    el('vpnRouteRows').replaceChildren();
+    const isGroup=r=>r.scope.startsWith('tag:');
+    let prior;
+    for (const r of [...state.rules].sort((a,b)=>Number(isGroup(a))-Number(isGroup(b)))) {
+      const actions=row('vpnRouteRows',[names.get(r.scope)||r.scope,vpnLabel(r.state)]).insertCell();
+      if (isGroup(r)) {
+        if (prior) {
+          const previous=prior,up=document.createElement('button');
+          up.textContent='Move up';
+          up.onclick=()=>loadVpnRoutes({...state,rules:state.rules.map(item=>item===r?previous:item===previous?r:item)});
+          actions.append(up);
+        }
+        prior=r;
+      }
+      const remove=document.createElement('button');
+      remove.textContent='Remove';
+      remove.onclick=()=>loadVpnRoutes({...state,rules:state.rules.filter(item=>item!==r)});
+      actions.append(remove);
+    }
+  } catch(err) {if (version===generation) error.textContent=err.message;}
+  finally {
+    vpnBusy=false;
+    el('vpnRouteSave').disabled=el('vpnDefaultSave').disabled=!vpnState;
+  }
+}
+el('vpnRouteScope').onchange=vpnSelection;
+el('vpnRouteRefresh').onclick=()=>loadVpnRoutes();
+el('vpnDefaultForm').onsubmit=e=>{
+  e.preventDefault();
+  const defaultVpn=el('vpnDefault').value==='vpn';
+  if (vpnState&&confirm('Apply '+vpnLabel(defaultVpn)+' to all main LAN devices without a matching rule?'))
+    loadVpnRoutes({...vpnState,defaultVpn});
+};
+el('vpnRouteForm').onsubmit=e=>{
+  e.preventDefault();
+  if (!vpnState||vpnBusy) return;
+  const scope=el('vpnRouteScope').value,rules=[...vpnState.rules],index=rules.findIndex(r=>r.scope===scope);
+  if (index<0&&rules.length>=64) {el('vpnRouteError').textContent='Remove a rule before adding another.';return;}
+  rules[index<0?rules.length:index]={scope,state:el('vpnRouteLink').value==='vpn'?true:null};
+  loadVpnRoutes({...vpnState,rules});
 };
