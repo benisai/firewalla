@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 10C
+## Project checklist through Phase 10D
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -47,6 +47,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 10A. [Openwalla dashboard redesign](../CHG-NOTES/phase-10a-dashboard.md). Upgrade a confirmed router with `sudo bash install-firewalla-ubuntu.sh --dashboard`.
 - [x] 10B. [Historical traffic charts](../CHG-NOTES/phase-10b-traffic-history.md) for interfaces and devices with ranked usage.
 - [x] 10C. [Application usage reports](../CHG-NOTES/phase-10c-app-usage.md) with local app matching, category and device filters and persistent reports.
+- [x] 10D. [Security event timeline](../CHG-NOTES/phase-10d-security-timeline.md) with persistent history, filters and device details.
+- [ ] On Ubuntu, compare a test device access change with Alerts and verify the timeline after reboot.
 - [ ] Compare a known app on a LAN device against Zeek flows on Ubuntu and check the report after reboot.
 - [ ] Verify traffic history across an Ubuntu reboot and compare WAN and routed VLAN totals with live counters.
 - [ ] Verify resource gauges and a confirmed reboot on the Ubuntu router during a maintenance window.
@@ -1015,3 +1017,9 @@ FireApi records traffic every 15 seconds without requiring an open browser. The 
 Run `sudo bash install-firewalla-ubuntu.sh --app-usage`. A managed 10A or 10B installation uses the API-only upgrade and signs out active sessions. Older supported routers use the cumulative network upgrade. Interactive installs include the report.
 
 Configure Zeek on the monitored LAN for device attribution. The report works independently of blocking rules. FireApi stores minute totals for an hour and hourly totals for 30 days in flows.sqlite. First startup imports retained device records once. The report tables contain app IDs and device aggregates without hostnames. See [Application Usage](DASHBOARD.md#application-usage).
+
+### Phase 10D — Security event timeline
+
+Run `sudo bash install-firewalla-ubuntu.sh --security-timeline` on a managed router. Phase 10A and later use the FireApi-only upgrade, which ends current dashboard sessions. Earlier supported installations use the cumulative network upgrade. Interactive installs include the timeline.
+
+The [timeline](DASHBOARD.md#security-timeline) reuses local alarms and FireRouter interface context. FireApi archives up to 10,000 security events for 30 days without requiring an open browser or adding a service. Active Protect and intrusion events depend on the configured monitors. The upgrade leaves enforcement settings unchanged.

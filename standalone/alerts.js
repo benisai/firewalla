@@ -53,7 +53,8 @@ function observe(previous, snapshot, now) {
   function notify(mac,type,title,fields={}) {
     const d=devices.get(mac);
     const name=String(d?.name || d?.bname || mac).slice(0,64);
-    emit(type,title,name,{'p.device.mac':mac,'p.device.name':name,'p.device.ip':d?.ipv4Addr || d?.ipv4,...fields});
+    const link=d?.intf && snapshot.interfaces?.find(i=>i.uuid===d.intf);
+    emit(type,title,name,{'p.intf.id':link?.uuid,'p.intf.name':link?.name,'p.device.mac':mac,'p.device.name':name,'p.device.ip':d?.ipv4Addr || d?.ipv4,...fields});
   }
   if (snapshot.scans) require('./intrusion').observe(state,snapshot,now,notify);
   if (policy && snapshot.threatBatch)
@@ -93,19 +94,80 @@ function observe(previous, snapshot, now) {
   return {state,events};
 }
 
+// Derive a review priority from the same alarms the local inbox receives.
+// A detection alone is never evidence that enforcement took place.
+function securityClass(a) {
+  switch (a.type) {
+    case 'ALARM_INTEL': return ['protect',a['p.severity']==='major'?'high':'review'];
+    case 'ALARM_BRO_NOTICE': return ['intrusion','high'];
+    case 'ALARM_NEW_DEVICE': return a['p.quarantine']==1?['access','review']:['device','info'];
+    case 'LOCAL_RELEASE':
+    case 'LOCAL_INTERNET': return ['access','info'];
+    case 'LOCAL_OUTAGE': return ['monitor','review'];
+    case 'LOCAL_RECOVERY': return ['monitor','info'];
+    default: return null;
+  }
+}
+const retention=30*86400000;
 function openAlerts(file) {
   const db=new DatabaseSync(file);
   db.exec(`CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT, seen INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS checkpoint(id INTEGER PRIMARY KEY, data TEXT);`);
   const insert=db.prepare('INSERT INTO alerts(event) VALUES (?)');
+  const migrate=!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='security_events'").get();
+  if (migrate) db.exec(`BEGIN IMMEDIATE;
+    CREATE TABLE security_events(id INTEGER PRIMARY KEY, at INTEGER, kind TEXT, priority TEXT, event TEXT, search TEXT);
+    CREATE INDEX security_time ON security_events(at,id);`);
+  const saveEvent=db.prepare('INSERT INTO security_events VALUES(?,?,?,?,?,?)');
+  function archive(id,a) {
+    const classification=securityClass(a);
+    if (!classification||!Number.isFinite(a.timestamp)) return;
+    const text=[a.title,a.device,a['p.device.mac'],a['p.device.ip'],a['p.intf.name'],a['p.dest.name'],
+      a['p.dest.ip'],a['p.dest.port'],a['p.noticeType']].filter(Boolean).join(' ').toLowerCase();
+    saveEvent.run(id,Math.round(a.timestamp*1000),...classification,JSON.stringify(a),text);
+  }
+  if (migrate) {
+    try {
+      for (const row of db.prepare('SELECT id,event FROM alerts').all()) archive(row.id,JSON.parse(row.event));
+      db.exec('COMMIT');
+    } catch(err) {db.exec('ROLLBACK');db.close();throw err;}
+  }
+  const expire=db.prepare('DELETE FROM security_events WHERE at<?');
+  const cap=db.prepare('DELETE FROM security_events WHERE (at,id)<=(SELECT at,id FROM security_events ORDER BY at DESC,id DESC LIMIT 1 OFFSET 10000)');
+  const where=` FROM security_events WHERE at BETWEEN ? AND ? AND (?='all' OR kind=?)
+    AND (?='' OR instr(search,?)>0)`;
+  const summary=db.prepare('SELECT priority,count(*) AS n'+where+' GROUP BY priority');
+  const query=db.prepare('SELECT id,at,kind,priority,event'+where+
+    " AND (?='all' OR priority=?) AND (at,id)<(?,?) ORDER BY at DESC,id DESC LIMIT 26");
+  function timeline({hours='24',kind='all',priority='all',q='',before='',...extra}={},now=Date.now()) {
+    if (Object.keys(extra).length||!['1','24','168','720'].includes(hours)||
+        !['all','protect','intrusion','device','access','monitor'].includes(kind)||
+        !['all','high','review','info'].includes(priority)||typeof q!=='string'||q.length>128||
+        (before&&!/^\d{1,16}\.\d{1,16}$/.test(before))) throw RangeError('Invalid timeline filter');
+    const cursor=before?before.split('.').map(Number):[now,Number.MAX_SAFE_INTEGER];
+    if (!cursor.every(Number.isSafeInteger)) throw RangeError('Invalid cursor');
+    const text=q.trim().toLowerCase();
+    const args=[now-Number(hours)*3600000,now,kind,kind,text,text];
+    const counts={high:0,review:0,info:0};
+    for (const row of summary.all(...args)) counts[row.priority]=row.n;
+    const rows=query.all(...args,priority,priority,...cursor);
+    const next=rows.length>25?rows[24].at+'.'+rows[24].id:null;
+    const events=rows.slice(0,25).map(({id,at,kind,priority,event})=>({...JSON.parse(event),aid:id,at,kind,priority}));
+    return {events,counts,next};
+  }
   function collect(snapshot,now=Date.now()) {
     const old=db.prepare('SELECT data FROM checkpoint WHERE id=1').get()?.data;
     const {state,events}=observe(JSON.parse(old || '{}'),snapshot,now);
     const data=JSON.stringify(state);
+    expire.run(now-retention);
     if (data===old && !events.length) return;
     db.exec('BEGIN');
     try {
-      for (const event of events.slice(-500)) insert.run(JSON.stringify(event));
+      for (const event of events) {
+        const id=insert.run(JSON.stringify(event)).lastInsertRowid;
+        archive(id,event);
+      }
+      if (events.length) cap.run();
       db.exec('DELETE FROM alerts WHERE id <= (SELECT id FROM alerts ORDER BY id DESC LIMIT 1 OFFSET 500)');
       db.prepare('INSERT OR REPLACE INTO checkpoint VALUES(1,?)').run(data);
       db.exec('COMMIT');
@@ -118,6 +180,6 @@ function openAlerts(file) {
   function mark(id,through) {
     db.prepare(through?'UPDATE alerts SET seen=1 WHERE id<=?':'UPDATE alerts SET seen=1 WHERE id=?').run(id);
   }
-  return {collect,list,mark,close:()=>db.close()};
+  return {collect,list,mark,timeline,close:()=>db.close()};
 }
 module.exports={observe,openAlerts};

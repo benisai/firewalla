@@ -86,6 +86,7 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 
 | Authenticated request | Result |
 |---|---|
+| GET /v1/security-events | Authenticated timeline with hours, kind, priority, q and before filters |
 | GET /v1/app-usage/:hours/:device | Use 1, 24, 168 or 720 hours and all or an active or saved MAC address |
 | GET /v1/traffic/:hours/:kind/:name | Use 1, 24, 168 or 720 hours with interface/name or device/MAC |
 | GET /v1/system/resources | CPU busy time between readings, memory and load averages |
@@ -120,6 +121,7 @@ local sign-in.
 | Dashboard | Devices, notifications, rules, 12-hour performance timeline, CPU, memory, load, traffic and link summary |
 | Settings | Confirm a router reboot. Network access stops briefly. Sign back in after startup. |
 | Devices | Search, filters, approvals, quarantine and blocking, 12 devices per page |
+| Security Timeline | Active Protect, intrusion, device, access and monitoring events |
 | Application Usage | Ranked apps, transfer totals, observed minutes and top devices |
 | Traffic History | Interface and device volume by interval, period totals and top devices |
 | Network | Interface traffic, roles, addresses, link state and counters |
@@ -558,6 +560,20 @@ The dashboard polls authenticated `GET /v1/alerts` every 15 seconds. Send
 `POST /v1/alerts` with `{"id":42,"through":false}` for one alert, or set
 `through` to true to acknowledge through that ID, preserving newer arrivals.
 The inbox remains available during a FireMain outage while FireApi is running.
+
+### Security Timeline
+
+Open **Security Timeline** in the drawer or follow the link from **Alerts**. Choose 1 hour, 24 hours, 7 days or 30 days. Search device names, MAC or IP addresses, interface names, destinations and event titles. Expand a row to see available evidence or select **Filter by device**. Times use your browser’s local zone.
+
+- **High** covers Active Protect threat list matches and possible TCP scans.
+- **Review** covers unusual DNS failures, quarantine or approval requests and sustained monitoring outages.
+- **Info** covers new devices, releases, internet access changes and monitoring recovery.
+
+Counts reflect the selected time, search and event type. Select a priority to narrow the list. Use **Older** and **Newer** to browse 25 events per page. Viewing the timeline leaves Alerts read status unchanged.
+
+The timeline records observed alarms. It cannot establish that an attempted connection succeeded or was blocked. An intrusion rule expiry describes the response recorded at detection time. Check current enforcement separately. Monitoring gaps or changes between polling intervals can leave missing events.
+
+FireApi keeps the newest 10,000 security events for up to 30 days in alerts.sqlite, separately from the latest 500 inbox notifications. Matching inbox events import once on upgrade. Quota notices stay in Alerts. History remains readable while FireMain is unavailable if FireApi and its database are running.
 
 ### Geographic blocks
 

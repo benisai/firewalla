@@ -545,6 +545,21 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.check('#unreadOnly');
   await page.click('#markAll');
   await page.waitForSelector('#alertStatus:text("All caught up")');
+  await visit('Security Timeline');
+  await page.waitForSelector('#eventRows summary');
+  assert.match(await page.textContent('#eventRows'),/<b>Phone<\/b>/);
+  assert.equal(await page.locator('#eventRows small b').count(),0);
+  await page.click('#eventRows summary');
+  await page.click('#eventRows button');
+  assert.equal(await page.inputValue('#eventSearch'),mac);
+  await page.click('#eventLevels button[value="high"]');
+  await page.waitForSelector('#eventStatus:text("No matching")');
+  await page.click('#eventFilters button[type="reset"]');
+  await page.waitForSelector('#eventRows summary');
+  await page.selectOption('#eventKind','monitor');
+  await page.waitForSelector('#eventStatus:text("No matching")');
+  await page.selectOption('#eventKind','device');
+  await page.waitForSelector('#eventRows summary');
   await visit('Intrusion Detection');
   await page.selectOption('#idsMode','prevent');
   await page.click('#idsSave');
@@ -873,6 +888,7 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.equal(await page.locator('#devices tr').count(),0);
   assert.equal(await page.locator('#flows tr').count(),0);
   assert.equal(await page.locator('#usageRows details').count(),0);
+  assert.equal(await page.locator('#eventRows details').count(),0);
   assert.equal(await page.locator('#speedRows tr').count(),0);
 });
 
@@ -1211,6 +1227,21 @@ test('Smart Queue requires login, current revision and a known scope',async t=>{
   assert.equal((await request(path,{...value,download:'0'})).status,400);
   assert.equal((await (await request(path,value)).json()).qosActive,true);
   assert.equal((await request(path,value)).status,409);
+});
+
+test('security timeline authenticates, checks filters and works without fresh FireMain data',async t=>{
+  const {request,login,advance}=await fixture(t);
+  const path='/v1/security-events';
+  assert.equal((await request(path)).status,401);
+  await login();
+  advance(60000);
+  for (const params of ['priority=bogus','hours=42','kind=bogus','before=x','q=a&q=b','q='+'x'.repeat(129),'invalid=1'])
+    assert.equal((await request(path+'?'+params)).status,400);
+  const report=await (await request(path+'?kind=device&hours=1&q=phone')).json();
+  assert.equal(report.events[0]['p.device.mac'],mac);
+  assert.equal(report.counts.info,1);
+  assert.equal((await (await request('/v1/alerts')).json())[0].read,false);
+  assert.deepEqual((await (await request(path+'?priority=high')).json()).events,[]);
 });
 
 test('alert inbox requires login and supports acknowledgement without FireMain',async t=>{

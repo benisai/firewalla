@@ -118,6 +118,10 @@ function route() {
   if (page==='addressing') addressState=null;
   if (page==='vlans') refreshVlans();
   if (page==='storage') refreshStorage();
+  if (page==='security-timeline') {
+    el('alertBanner').hidden=true;
+    loadEvents();
+  }
   if (page==='alerts') { el('alertBanner').hidden=true; drawAlerts(); }
   for (const a of navLinks) {
     if (a === link) a.setAttribute('aria-current','page');
@@ -153,6 +157,7 @@ function session(active) {
     deviceScroll = 0;
     document.title = 'Openwalla · Local firewall';
     clearAlerts();
+    clearEvents();
     resetVlan();
     addressState=null;
     natState=null;
@@ -804,7 +809,9 @@ async function refresh() {
     if (request !== generation) return;
     if (res.status === 401) return session(false);
     if (!res.ok && res.status !== 503) throw Error();
+    const updateEvents=page==='security-timeline';
     session(true);
+    if (updateEvents) loadEvents();
     refreshAlerts();
     if (res.status === 503) {
       el('snapshot').hidden = true;
@@ -2273,6 +2280,121 @@ async function refreshFamily(change) {
   } finally { if (seq===familySeq) familySaving=el('familyPanel').inert=false; }
 }
 
+const eventLabels={protect:'Active Protect',intrusion:'Intrusion detection',device:'New device',access:'Access change',monitor:'Monitoring'};
+const priorities={all:'All',high:'High',review:'Review',info:'Info'};
+let eventSeq=0,eventHours='24',eventPriority='all',eventPages=[''],eventNext=null,eventTimer;
+function eventControls(counts) {
+  for (const b of el('eventRange').children) b.setAttribute('aria-pressed',String(b.value===eventHours));
+  for (const b of el('eventLevels').children) {
+    b.setAttribute('aria-pressed',String(b.value===eventPriority));
+    b.textContent=priorities[b.value]+(counts?' '+counts[b.value]:'');
+  }
+  el('eventNewer').disabled=eventPages.length===1;
+  el('eventOlder').disabled=!eventNext;
+}
+function clearEvents() {
+  clearTimeout(eventTimer);
+  eventSeq++;
+  eventHours='24';
+  eventPriority='all';
+  eventPages=[''];
+  eventNext=null;
+  el('eventSearch').value='';
+  el('eventKind').value='all';
+  el('eventStatus').textContent='';
+  el('eventRows').replaceChildren();
+  eventControls();
+}
+function showEvents({counts,events,next}) {
+  eventNext=next;
+  counts.all=counts.high+counts.review+counts.info;
+  eventControls(counts);
+  const rows=el('eventRows');
+  const open=new Set([...rows.querySelectorAll('details[open]')].map(d=>d.dataset.id));
+  const focus=rows.contains(document.activeElement)?document.activeElement.closest('details')?.dataset.id:null;
+  rows.replaceChildren();
+  el('eventStatus').textContent=events.length?
+    counts[eventPriority]+' matching · Page '+eventPages.length+' · Newest first':
+    eventPages.length>1?'This page expired. Choose Newer.':'No matching security events.';
+  function add(parent,tag,text) {
+    const node=document.createElement(tag);
+    if (text!==undefined) node.textContent=text;
+    parent.append(node);
+    return node;
+  }
+  let group='';
+  for (const a of events) {
+    const date=new Date(a.at);
+    const day=date.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+    if (group!==day) {add(rows,'h3',day);group=day;}
+    const entry=add(rows,'details');
+    entry.dataset.id=String(a.aid);
+    entry.dataset.level=a.priority;
+    entry.open=open.has(entry.dataset.id);
+    const title=add(entry,'summary');
+    const meta=add(title,'span');
+    add(meta,'b',priorities[a.priority]);
+    add(meta,'span',eventLabels[a.kind]);
+    add(meta,'time',date.toLocaleTimeString()).dateTime=date.toISOString();
+    add(title,'strong',a.title);
+    const mac=a['p.device.mac'];
+    if (mac) add(title,'small',[a.device,a['p.device.ip']].filter(Boolean).join(' · '));
+    const list=add(entry,'dl');
+    for (const [label,value] of [
+      ['MAC',mac],['Interface',a['p.intf.name']],['Domain',a['p.dest.name']],['Remote IP',a['p.dest.ip']],
+      ['Port',a['p.dest.port']],['Notice',a['p.noticeType']],['Failed DNS names',a['p.dns.failed']],
+      ['Rule expiry',a['p.ips.until']?new Date(a['p.ips.until']).toLocaleString():null],['Alarm',a.type]
+    ]) if (value!=null) {add(list,'dt',label);add(list,'dd',value);}
+    if (mac) {
+      const only=add(entry,'button','Filter by device');
+      only.onclick=()=>{el('eventSearch').value=mac;eventFilter();el('eventSearch').focus();};
+    }
+    if (focus===entry.dataset.id) title.focus({preventScroll:true});
+  }
+}
+async function loadEvents() {
+  if (page!=='security-timeline') return;
+  const seq=++eventSeq;
+  const params=new URLSearchParams({hours:eventHours,priority:eventPriority,kind:el('eventKind').value,
+    q:el('eventSearch').value,before:eventPages.at(-1)});
+  const res=await api('/v1/security-events?'+params).catch(()=>null);
+  const info=res?.ok?await res.json().catch(()=>null):null;
+  if (seq!==eventSeq||page!=='security-timeline'||el('dashboard').hidden) return;
+  if (res?.status===401) return session(false);
+  if (!info) {
+    el('eventStatus').textContent='Timeline unavailable. Retrying automatically.';
+    el('eventRows').replaceChildren();
+    eventNext=null;
+    eventControls();
+    return;
+  }
+  showEvents(info);
+}
+function eventFilter(delay=0) {
+  clearTimeout(eventTimer);
+  eventSeq++;
+  eventPages=[''];
+  eventNext=null;
+  eventControls();
+  eventTimer=setTimeout(loadEvents,delay);
+}
+for (const b of el('eventRange').children) b.onclick=()=>{eventHours=b.value;eventFilter();};
+for (const b of el('eventLevels').children) b.onclick=()=>{eventPriority=b.value;eventFilter();};
+el('eventFilters').onsubmit=e=>{e.preventDefault();eventFilter();};
+el('eventFilters').onreset=e=>{e.preventDefault();clearEvents();loadEvents();};
+el('eventSearch').oninput=()=>eventFilter(250);
+el('eventKind').onchange=()=>eventFilter();
+function eventPage(older) {
+  if (older) eventPages.push(eventNext);
+  else eventPages.pop();
+  eventNext=null;
+  eventControls();
+  loadEvents();
+  el('securityTimeline').scrollIntoView();
+}
+el('eventNewer').onclick=()=>eventPage(false);
+el('eventOlder').onclick=()=>eventPage(true);
+
 // The inbox belongs to the firewall. Dismissing a banner is local to this tab.
 let alerts=[], alertSeq=0, newest=null;
 function clearAlerts() {
@@ -2325,7 +2447,7 @@ async function refreshAlerts(change) {
     alerts=list;
     const latest=list.find(a=>!a.read);
     if (!latest) el('alertBanner').hidden=true;
-    else if (page!=='alerts' && page!=='settings' && (newest===null || latest.aid>newest)) {
+    else if (page!=='alerts' && page!=='security-timeline' && page!=='settings' && (newest===null || latest.aid>newest)) {
       el('alertMessage').textContent=describeAlert(latest)+' · View alerts';
       el('alertBanner').hidden=false;
     }

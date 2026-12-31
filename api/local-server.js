@@ -175,6 +175,13 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       res.sendStatus(204);
     } catch (err) { res.sendStatus(err instanceof RangeError?400:503); }
   });
+  app.get('/v1/security-events',(req,res)=>{
+    const params=new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));
+    const filters=Object.fromEntries(params);
+    if (params.size!==Object.keys(filters).length) return res.sendStatus(400);
+    try { res.json(store.alerts.timeline(filters,now())); }
+    catch(err) { res.sendStatus(err instanceof RangeError?400:503); }
+  });
   app.get('/v1/alerts',(req,res)=>{
     try { res.json(store.alerts.list()); }
     catch { res.sendStatus(503); }

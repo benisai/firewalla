@@ -101,12 +101,12 @@ launch_trial() {
   die 'Trial did not finish. Check sudo journalctl -u firewalla-trial and reboot if the checkpoint remains.'
 }
 interactive=0
-history_upgrade=0
-if [[ ${1:-} == --traffic-history || ${1:-} == --app-usage ]]; then history_upgrade=1; fi
-usage_upgrade=0
-if [[ ${1:-} == --app-usage ]]; then usage_upgrade=1; fi
+report_upgrade=
+case ${1:-} in
+  --traffic-history|--app-usage|--security-timeline) report_upgrade=$1 ;;
+esac
 zeek_interface=
-if [[ ${1:-} == --lans || ${1:-} == --segments || ${1:-} == --multi-wan || ${1:-} == --policy-routing || ${1:-} == --addressing || ${1:-} == --nat || ${1:-} == --ipv6 || ${1:-} == --local-dns || ${1:-} == --wg-server || ${1:-} == --wg-client || ${1:-} == --openvpn || ${1:-} == --vpn-routing || ${1:-} == --vpn-kill-switch || ${1:-} == --site-to-site || ${1:-} == --dashboard || ${1:-} == --traffic-history || ${1:-} == --app-usage ]]; then shift; set -- --vlans "$@"; fi
+if [[ ${1:-} == --lans || ${1:-} == --segments || ${1:-} == --multi-wan || ${1:-} == --policy-routing || ${1:-} == --addressing || ${1:-} == --nat || ${1:-} == --ipv6 || ${1:-} == --local-dns || ${1:-} == --wg-server || ${1:-} == --wg-client || ${1:-} == --openvpn || ${1:-} == --vpn-routing || ${1:-} == --vpn-kill-switch || ${1:-} == --site-to-site || ${1:-} == --dashboard || -n $report_upgrade ]]; then shift; set -- --vlans "$@"; fi
 case ${1:-} in
   --bundle|--check|--preflight)
     work=$(mktemp -d "${TMPDIR:-/tmp}/firewalla.XXXXXXXX")
@@ -184,7 +184,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -506,7 +506,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     feature=Storage
     # A 10A host already has the router modules. Use the API-only update
     # transaction there. Older installations still get the cumulative upgrade.
-    if (( history_upgrade )) && grep -q 'id="dashboardResources"' "$app/api/public/dashboard/local.html"; then
+    if [[ -n $report_upgrade ]] && grep -q 'id="dashboardResources"' "$app/api/public/dashboard/local.html"; then
       set -- --storage
     fi
     if [[ $1 == --vlans ]]; then
@@ -535,17 +535,12 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       endpoint=system/resources
       feature='Dashboard'
     fi
-    if (( history_upgrade )); then
-      panel=historyPanel
-      endpoint=traffic/24/interface/lan0
-      feature='Traffic History'
-    fi
-    if (( usage_upgrade )); then
-      panel=appUsage
-      endpoint=app-usage/24/all
-      feature='Application Usage'
-    fi
-    changes=(sensor/retentionCore.js standalone/apps.js standalone/app-domains.json standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
+    case $report_upgrade in
+      --traffic-history) panel=historyPanel; endpoint=traffic/24/interface/lan0; feature='Traffic History' ;;
+      --app-usage) panel=appUsage; endpoint=app-usage/24/all; feature='Application Usage' ;;
+      --security-timeline) panel=securityTimeline; endpoint=security-events; feature='Security Timeline' ;;
+    esac
+    changes=(sensor/retentionCore.js standalone/alerts.js standalone/apps.js standalone/app-domains.json standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
     if [[ $1 == --vlans ]]; then
       changes+=("${lanModules[@]}" firerouter/core/{standalone,ubuntu-network}.js firerouter/plugins/interface/vlan.js standalone/{doh,native-dns,dns-policy,vlans,policies,sensors,security,qos}.js)
     fi

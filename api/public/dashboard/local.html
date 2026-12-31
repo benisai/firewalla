@@ -18,6 +18,7 @@
   <nav id="navigation" aria-label="Main" hidden>
     <a href="#/dashboard" aria-label="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Dashboard</a>
     <a href="#/alerts" aria-label="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20q2 3 4 0"/></svg>Alerts<span id="alertCount" hidden></span></a>
+    <a href="#/security-timeline" aria-label="Security Timeline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6v12M10 4h11M10 12h8M10 20h11"/><circle cx="5" cy="4" r="2"/><circle cx="5" cy="20" r="2"/></svg>Security Timeline</a>
     <a href="#/devices" aria-label="Devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16H3V4h14v4M8 16v4m-4 0h8 M15 10h6v11h-6z"/></svg>Devices<span id="pendingCount" hidden></span></a>
     <a href="#/groups" aria-label="Groups"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8m2 2q4 1 4 7"/></svg>Groups</a>
     <a href="#/intrusion" aria-label="Intrusion Detection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5m0 10v5M2 12h5m10 0h5M12 4a8 8 0 1 0 .1 0M12 10a2 2 0 1 0 .1 0"/></svg>Intrusion Detection</a>
@@ -62,10 +63,38 @@
   <p id="status" role="status"></p>
   <p id="errors" role="alert"></p>
   <div id="alertBanner" role="status" hidden><a href="#/alerts" id="alertMessage"></a><button id="dismissAlert">Dismiss</button></div>
+  <section class="panel" data-pages="security-timeline" hidden id="securityTimeline">
+    <div class="bar"><h2>Security events</h2><a href="#/alerts">Alerts ›</a></div>
+    <form id="eventFilters">
+      <div id="eventRange" class="usageRange" role="group" aria-label="Event period">
+        <button type="button" value="1" aria-pressed="false">1 hour</button><button type="button" value="24" aria-pressed="true">24 hours</button>
+        <button type="button" value="168" aria-pressed="false">7 days</button><button type="button" value="720" aria-pressed="false">30 days</button>
+      </div>
+      <div class="bar">
+        <input type="search" id="eventSearch" aria-label="Search security events" placeholder="Device, IP, MAC or domain" maxlength="128">
+        <select id="eventKind" aria-label="Event type">
+          <option value="all">All events</option><option value="protect">Active Protect</option>
+          <option value="intrusion">Intrusion detection</option><option value="device">New devices</option>
+          <option value="access">Access changes</option><option value="monitor">Monitoring</option>
+        </select>
+        <button type="reset">Reset</button>
+      </div>
+      <div id="eventLevels" role="group" aria-label="Review priority">
+        <button type="button" value="all" aria-pressed="true">All</button>
+        <button type="button" value="high" aria-pressed="false">High</button>
+        <button type="button" value="review" aria-pressed="false">Review</button>
+        <button type="button" value="info" aria-pressed="false">Info</button>
+      </div>
+    </form>
+    <p id="eventStatus" role="status" class="historyHelp"></p>
+    <div id="eventRows"></div>
+    <div class="bar"><button id="eventNewer" disabled>Newer</button><button id="eventOlder" disabled>Older</button></div>
+    <small>Up to 10,000 observed events over 30 days. A detection alone doesn’t confirm a block. Viewing events leaves your inbox unchanged.</small>
+  </section>
   <section class="panel" data-pages="alerts" hidden>
     <div class="bar"><h2>Local alerts</h2><label><input type="checkbox" id="unreadOnly"> Unread only</label>
       <button id="markAll" disabled>Mark all read</button></div>
-    <p>Latest 500 events on this firewall. Notifications appear here while you’re signed in.</p>
+    <p>Latest 500 events on this firewall. <a href="#/security-timeline">Security Timeline ›</a></p>
     <p id="alertStatus" role="status"></p>
     <div id="alertRows"></div>
   </section>
