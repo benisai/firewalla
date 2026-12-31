@@ -75,7 +75,7 @@ function refreshPage() {
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
-  if (page==='wireguard' && !wgState) loadWg();
+  if (page==='wireguard' && !wgState) {loadWg(); loadClient();}
   if (page==='local-dns' && !localDnsState) loadLocalDns();
   if (page==='ipv6' && !v6State) loadIPv6();
   if (page==='nat' && !natState) loadNat();
@@ -98,7 +98,7 @@ function route() {
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = link.hash.slice(2);
-  if (page==='wireguard') wgState=null;
+  if (page==='wireguard') wcState=wgState=null;
   if (page==='local-dns') localDnsState=null;
   if (page==='ipv6') v6State=null;
   if (page==='nat') natState=null;
@@ -138,7 +138,10 @@ function session(active) {
     natState=null;
     v6State=null;
     localDnsState=null;
-    wgState=null;
+    wcState=wgState=null;
+    for (const id of ['wgServerForm','wgPeerForm','wgClientForm']) el(id).reset();
+    for (const id of ['wgPublic','wgTemplate','wcLocal']) el(id).value='';
+    for (const id of ['wgPeers','wcStatus','wgStatus']) el(id).replaceChildren();
     for (const id of ['reservationRows','staticRows','reservationDevice','reservationLan','staticLan','reservationStatus','staticStatus'])
       el(id).replaceChildren();
     el('reservationForm').reset();
@@ -2779,4 +2782,56 @@ el('wgPeerForm').onsubmit=e=>{
   if (wgState&&(!wgState.settings.enabled||confirm('Grant this peer access and reconnect existing peers?')))
     loadWg('add',{name:el('wgName').value.trim(),publicKey:el('wgPeerKey').value.trim(),
       ip:el('wgIp').value.trim(),internet:el('wgInternet').checked});
+};
+
+let wcState=null,wcBusy=false;
+async function loadClient(action,value) {
+  if (wcBusy) return;
+  wcBusy=true;
+  el('wcToggle').disabled=el('wcKey').disabled=el('wcFields').disabled=true;
+  const error=el('wcError');
+  error.textContent='';
+  try {
+    const reply=await api('/v1/wgClient',action?{revision:wcState.settings.revision,action,value}:undefined);
+    if (reply.status===401) return session(false);
+    if (page!=='wireguard'||el('dashboard').hidden) return;
+    if (reply.status===409) {error.textContent=(await reply.json()).error;return;}
+    if (!reply.ok) throw Error();
+    wcState=await reply.json();
+    const {settings:s,publicKey,running,stats,recent}=wcState;
+    const info=stats[s.publicKey];
+    el('wcLocal').value=publicKey||'';
+    el('wcAddress').value=s.address;
+    el('wcEndpoint').value=s.endpoint;
+    el('wcPort').value=s.port;
+    el('wcRemote').value=s.publicKey;
+    el('wcKeep').value=s.keepalive;
+    el('wcRoutes').value=s.allowedIPs.join(', ');
+    el('wcStatus').textContent=running?
+      (recent?'Recent handshake':'No recent handshake')+(info?.last?' · '+new Date(info.last*1000).toLocaleString():'')+
+      (info?' · Received '+bytes(info.rx)+' · Sent '+bytes(info.tx):''):
+      s.enabled?'Client failed to start. Disconnect and check the network journal.':'Client off';
+    el('wcToggle').textContent=s.enabled?'Disconnect':'Connect';
+    el('wcKey').hidden=!!publicKey;
+  } catch {error.textContent='Client update failed. Refresh and check the network service journal.';}
+  finally {
+    wcBusy=false;
+    el('wcFields').disabled=!wcState?.publicKey||wcState.settings.enabled;
+    el('wcKey').disabled=!wcState||!!wcState.publicKey;
+    el('wcToggle').disabled=!wcState?.settings.enabled&&(!wcState?.publicKey||!wcState.settings.publicKey);
+  }
+}
+el('wcRefresh').onclick=()=>loadClient();
+el('wcKey').onclick=()=>loadClient('key',true);
+el('wcToggle').onclick=()=>{
+  const s=wcState.settings;
+  if (confirm(s.enabled?'Disconnect and restore normal LAN routing?':
+      'Route main LAN traffic for '+s.allowedIPs.join(', ')+' through '+s.endpoint+'? This takes effect before the first handshake.'))
+    loadClient('enable',!s.enabled);
+};
+el('wgClientForm').onsubmit=e=>{
+  e.preventDefault();
+  if (wcState) loadClient('save',{address:el('wcAddress').value.trim(),endpoint:el('wcEndpoint').value.trim(),
+    port:Number(el('wcPort').value),publicKey:el('wcRemote').value.trim(),keepalive:Number(el('wcKeep').value),
+    allowedIPs:el('wcRoutes').value.split(',').map(s=>s.trim())});
 };

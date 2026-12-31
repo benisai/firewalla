@@ -54,8 +54,16 @@ async function fixture(t) {
   const localDns=require('./local-dns');
   let localState=localDns.empty;
   const wg=require('./wireguard');
-  let serverState=wg.server.empty;
+  let serverState=wg.server.empty,clientState=wg.client.empty;
   const deviceControl = {
+    wgClient:input=>{
+      if (input!=='list') {
+        try { clientState=wg.changeClient(clientState,input,{networks:['10.0.0.0/24']}); }
+        catch(err) { return {error:err.message}; }
+      }
+      return {settings:clientState,publicKey:clientState.revision?Buffer.alloc(32,3).toString('base64'):null,
+        running:clientState.enabled,stats:{}};
+    },
     wgServer:input=>{
       if (input!=='list') {
         try { serverState=wg.changeServer(serverState,input,{networks:['10.0.0.0/24'],ports:[]}); }
@@ -329,6 +337,19 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   page.once('dialog',d=>d.accept());
   await page.click('#wgPeers button:text("Revoke")');
   await page.waitForSelector('#wgPeers tr',{state:'detached'});
+  await page.click('#wcKey');
+  await page.fill('#wcAddress','10.98.0.2');
+  await page.fill('#wcEndpoint','wg.example.com');
+  await page.fill('#wcRemote',Buffer.alloc(32,4).toString('base64'));
+  await page.fill('#wcRoutes','192.0.2.0/24, 198.51.100.2/32');
+  await page.click('#wcSave');
+  page.once('dialog',d=>d.accept());
+  await page.click('#wcToggle');
+  await page.waitForSelector('#wcStatus:text("No recent handshake")');
+  assert.ok(await page.isDisabled('#wcAddress'));
+  page.once('dialog',d=>d.accept());
+  await page.click('#wcToggle');
+  await page.waitForSelector('#wcStatus:text("Client off")');
   await visit('Local DNS');
   await page.waitForSelector('#localDnsSave:enabled');
   await page.selectOption('#localDnsDevice','10.0.0.8');
@@ -1193,4 +1214,15 @@ test('WireGuard server rejects unauthenticated changes, private key fields and s
   assert.equal((await request(path,body)).status,200);
   assert.equal((await request(path,body)).status,409);
   assert.doesNotMatch(await (await request(path)).text(),/privateKey/);
+});
+
+test('WireGuard client authenticates changes and refuses browser private material',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/wgClient',body={revision:0,action:'key',value:true};
+  for (const input of [undefined,body]) assert.equal((await request(path,input)).status,401);
+  await login();
+  assert.equal((await request(path,{...body,privateKey:'unexpected'})).status,409);
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
+  assert.doesNotMatch(await (await request(path)).text(),/privateKey|presharedKey/);
 });

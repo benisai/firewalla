@@ -5,14 +5,14 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
 For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing and local DNS management (8A–8I) and an optional WireGuard server (9A). Running without flags selects observation only.
+It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing and local DNS management (8A–8I) and optional WireGuard server and client roles (9A–9B). Running without flags selects observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-9a) tracks live
-hardware checks separately. **Current phase — 9A. Next proposed phase — 9B.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-9b) tracks live
+hardware checks separately. **Current phase — 9B. Next proposed phase — 9C.**
 
 ### Phase 1 — Repository audit
 
@@ -108,7 +108,7 @@ hardware checks separately. **Current phase — 9A. Next proposed phase — 9B.*
 ### Phase 9 — VPN services
 
 - [x] 9A — [WireGuard server](CHG-NOTES/phase-9a-wireguard-server.md)
-- [ ] 9B — WireGuard client
+- [x] 9B — [WireGuard client](CHG-NOTES/phase-9b-wireguard-client.md)
 - [ ] 9C — OpenVPN server and client
 - [ ] 9D — Per-device VPN routing
 - [ ] 9E — VPN kill switch

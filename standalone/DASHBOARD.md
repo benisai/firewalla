@@ -690,3 +690,17 @@ test from a LAN client with `dig @10.10.0.1 printer.home.arpa A` and
 Open WireGuard on a trusted management network. Save a free private /24 and UDP port to generate the server identity. Enter the public endpoint hostname or IPv4 address for the device template. Generate a key pair on each device, add its public key and a unique tunnel IP, then use Settings to complete the profile locally. Verify public keys independently over a trusted channel. Enable the server and forward its UDP port on any upstream router. Refresh for handshake time and transfer counters.
 
 Peers can reach the main LAN and gateway DNS. Internet access also permits destinations on the primary WAN, including the upstream network. IPv6 stays outside this tunnel. Removing the last peer stops the server.
+
+### Phase 9B — WireGuard client
+
+In WireGuard → WireGuard client, generate a key and register its public half on the remote server. Enter the assigned tunnel IPv4 address, server public key, endpoint and UDP port. Save, connect and refresh to check the handshake and counters. Disconnect before editing.
+
+For an existing provider profile, put a root-owned mode 0600 file at /root/provider.conf, disconnect and run this on Ubuntu. Import replaces the client identity and leaves it disconnected.
+
+```sh
+sudo env NODE_PATH=/opt/firewalla/firerouter/node_modules /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/wireguard.js import-client /root/provider.conf
+```
+
+Use one IPv4 address and one peer. A preshared key is optional. DNS and MTU directives are ignored. Hooks and unsupported directives are rejected. Refresh and review before connecting.
+
+Use up to 16 non-overlapping IPv4 CIDRs or 0.0.0.0/0. Routing starts immediately, even before a handshake. A down peer can interrupt connectivity. Router DNS, connected networks, static routes, VLANs and IPv6 keep their existing paths. There is no kill switch. Traffic may use WAN when the client is disabled or fails to start.

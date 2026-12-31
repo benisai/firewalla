@@ -111,7 +111,8 @@ function controller(exec=ip,path=journal,layout=overlay,table=30811) {
       const [kind,...args]=rows[old.count-1];
       // A disappearing NIC may already have removed its route. Only undo
       // exact matches, never flush a table or delete by priority alone.
-      const exists=()=>kind==='route'?routes().some(r=>r.dev===old.name && r.gateway===old.gateway):
+      const exists=()=>kind==='route'?routes().some(r=>r.dev===old.name && r.gateway===old.gateway &&
+        (!old.prefixes || (r.dst==='default'?'0.0.0.0/0':r.dst)===args[1].replace(/\/32$/,''))):
         list().some(r=>r.priority===Number(args[args.indexOf('priority')+1]));
       if (exists()) exec(kind,'del',...args);
       old.count--;
@@ -121,7 +122,7 @@ function controller(exec=ip,path=journal,layout=overlay,table=30811) {
   }
   function route(next) {
     const old=optional(path);
-    if (old && next && old.count===3 && ['name','gateway','source'].every(k=>old[k]===next[k]) &&
+    if (old && next && !old.prefixes && old.count===3 && ['name','gateway','source'].every(k=>old[k]===next[k]) &&
         list().length===2 && routes().some(r=>r.gateway===next.gateway && r.dev===next.name)) return;
     reset();
     if (!next) return;

@@ -438,7 +438,9 @@ function main(action, arg) {
     setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
-  const state = Object.hasOwn(message||{},'wgServer') && Object.keys(message).length===1 ?
+  const state = Object.hasOwn(message||{},'wgClient') && Object.keys(message).length===1 ?
+    require('./wireguard').handle(require('./wireguard').client,message.wgClient) :
+    Object.hasOwn(message||{},'wgServer') && Object.keys(message).length===1 ?
     require('./wireguard').handle(require('./wireguard').server,message.wgServer) :
     Object.hasOwn(message||{},'localDns') && Object.keys(message).length===1 ?
     require('./local-dns').handle(message.localDns) :

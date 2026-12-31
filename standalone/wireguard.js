@@ -83,12 +83,94 @@ function serverPlan(s,{plan:{lan,wan,gateway,network}}) {
     peers:s.peers.map(p=>({publicKey:p.publicKey,allowedIPs:[p.ip+'/32']}))};
 }
 const server={id:'server',dev:'fwgs0',empty,change:changeServer,check:checkServer,plan:serverPlan};
-const roles=[server];
+const profile=require('../extension/vpnclient/wgProfile');
+const {controller}=require('./standby');
+const {_policyRuleArgs}=require('../firerouter/util/policy_rule');
+const routeArgs=require('../firerouter/util/route_args');
+const table=30790,mark='0x40000000/0x40000000';
+const defaults={revision:0,enabled:false,address:'',endpoint:'',port:51820,publicKey:'',allowedIPs:['0.0.0.0/0'],keepalive:20};
+function network(value) {
+  if (typeof value!=='string') return false;
+  const [ip,bits,...extra]=value.split('/');
+  return !extra.length&&isIPv4(ip)&&/^(0|[1-9]|[12]\d|3[0-2])$/.test(bits)&&
+    new Address4(value).startAddress().correctForm()===ip;
+}
+function checkClient(s,ctx) {
+  if (!exact(s,Object.keys(defaults))||typeof s.enabled!=='boolean'||!Number.isSafeInteger(s.revision)||
+      !endpoint(s.endpoint)||!port(s.port)||!keyOK(s.publicKey)||s.publicKey===ctx.publicKey||
+      !(port(s.keepalive)||s.keepalive===0)) throw Error('Check remote host, UDP port, public key and keepalive');
+  if (!isIPv4(s.address)||/^(0|127)\.|^169\.254\./.test(s.address)||Number(s.address.split('.')[0])>=224||
+      ctx.networks.some(n=>overlap(s.address+'/32',n))||s.endpoint===s.address)
+    throw Error('Use a unicast tunnel IP outside router networks');
+  if (!Array.isArray(s.allowedIPs)||!s.allowedIPs.length||s.allowedIPs.length>16||
+      s.allowedIPs.some((n,i)=>!network(n)||s.allowedIPs.slice(0,i).some(prev=>overlap(n,prev))))
+    throw Error('Use 1–16 distinct, non-overlapping IPv4 network prefixes');
+  if (ctx.pskPeer&&s.publicKey!==ctx.pskPeer) throw Error('Import a new profile to replace a preshared peer');
+  return s;
+}
+function changeClient(old,input,ctx) {
+  if (!exact(input,['revision','action','value'])||input.revision!==old.revision) throw Error('Refresh WireGuard');
+  const {action,value}=input,s={...old,revision:old.revision+1};
+  if (action==='key'&&value===true&&!ctx.publicKey&&!s.enabled) return s;
+  if (action==='save'&&!s.enabled&&exact(value,['address','endpoint','port','publicKey','allowedIPs','keepalive']))
+    Object.assign(s,value);
+  else if (action==='enable'&&typeof value==='boolean') {
+    s.enabled=value;
+    if (!value) return s;
+  } else throw Error('Disconnect before editing and provide only public settings');
+  return checkClient(s,ctx);
+}
+function clientPlan(s,{plan:{lan,network}}) {
+  const dev='fwgc0';
+  const source=['-i',lan,'-s',network];
+  const pair=['FIREWALLA_FWD',...source,'-o',dev,'-m','conntrack','--ctdir','ORIGINAL','--ctstate','NEW,ESTABLISHED'];
+  return {dev,address:s.address+'/32',
+    peers:[{publicKey:s.publicKey,endpoint:s.endpoint+':'+s.port,allowedIPs:s.allowedIPs,persistentKeepalive:s.keepalive}],
+    filter:[[...pair,'-j','FIREWALLA_POLICY'],[...pair,'-j','ACCEPT'],
+      ['FIREWALLA_FWD','-i',dev,'-o',lan,'-d',network,'-m','conntrack','--ctdir','REPLY','--ctstate','ESTABLISHED,RELATED','-j','ACCEPT']],
+    nat:[masq(network,dev,'firewalla-wgc')],
+    // Leave the low WAN policy bits and both QoS masks alone. Replies to
+    // inbound port forwards and VPN server peers must use their original path.
+    mark:[...source,'-m','conntrack','--ctdir','ORIGINAL','-j','MARK','--set-xmark',mark],
+    routes:{name:dev,lan,network,prefixes:s.allowedIPs}};
+}
+function layout({name,lan,network,prefixes}) {
+  const rule=(lookup,priority)=>['rule',..._policyRuleArgs(network,lan,lookup,priority,mark)];
+  return [...prefixes.map(prefix=>['route',...routeArgs(prefix,null,name,table).slice(4),'proto','197']),
+    [...rule('main',table-1),'suppress_prefixlength','0'],rule(table,table)];
+}
+function parseProfile(text) {
+  // Only a declarative subset of wg-quick is accepted. Never run profile hooks.
+  let section='';
+  const seen=new Set();
+  const lines=text.split('\n').map(l=>l.split('#')[0].trim()).filter(Boolean);
+  for (const line of lines) {
+    const name=line.toLowerCase();
+    if (name==='[interface]'&&!section||name==='[peer]'&&section==='[interface]') { section=name; continue; }
+    const key=name.split('=')[0].trim();
+    const fields=section==='[interface]'?['address','privatekey','dns','mtu']:['publickey','endpoint','allowedips','presharedkey','persistentkeepalive'];
+    if (!section||!fields.includes(key)||seen.has(key)||!/=.+/.test(line)) throw Error('Unsupported or duplicate directive');
+    seen.add(key);
+  }
+  const {addresses,privateKey,peers}=profile.convertPlainTextToJson(lines.join('\n'));
+  const peer=peers[0];
+  if (!keyOK(privateKey)||peers.length!==1||addresses.length!==1||
+      !/^[\d.]+(\/([1-9]|[12]\d|3[0-2]))?$/.test(addresses[0])||
+      !/^[^:]+:\d+$/.test(peer.endpoint)||!/^\d+$/.test(peer.persistentKeepalive)||
+      (peer.presharedKey!==undefined&&!keyOK(peer.presharedKey))) throw Error('Expected a single IPv4 profile');
+  const [host,udp]=peer.endpoint.split(':');
+  return {privateKey,presharedKey:peer.presharedKey,value:{address:addresses[0].split('/')[0],publicKey:peer.publicKey,
+    endpoint:host,port:Number(udp),allowedIPs:peer.allowedIPs,keepalive:Number(peer.persistentKeepalive)}};
+}
+const client={id:'client',dev:'fwgc0',empty:defaults,change:changeClient,check:checkClient,plan:clientPlan};
+const roles=[server,client];
 
 function context(role) {
   const plan=render(read(root+'network.json'));
   const networks=[require('./hardening').management(read(root+'hardening.json').connection).client+'/32',...links().map(l=>l.network),...routing.routes().filter(r=>r.dev!==role.dev).map(r=>r.dst),
     ...read(root+'addressing.json',{routes:[]}).routes.map(r=>r.dst)].filter(n=>n&&n!=='default'&&n!=='0.0.0.0/0');
+  const other=read(root+(role===client?'wg-server':'wg-client')+'.json');
+  if (other?.enabled) networks.push(role===client?subnet(other.address).network:other.address+'/32');
   const ports=read(root+'nat.json',{items:[]}).items.filter(r=>r.protocol==='udp').map(r=>r.dport);
   return {plan,networks,ports};
 }
@@ -103,14 +185,17 @@ function identity(path,create=false) {
   }
   const st=fs.lstatSync(path);
   if (st.uid!==0||!st.isFile()||(st.mode&0o077)) throw Error('Unsafe WireGuard key permissions');
-  const privateKey=fs.readFileSync(path,'utf8').trim();
+  const [privateKey,presharedKey,pskPeer,...extra]=fs.readFileSync(path,'utf8').trim().split('\n');
+  if (extra.length||(presharedKey!==undefined||pskPeer!==undefined)&&(!keyOK(presharedKey)||!keyOK(pskPeer)))
+    throw Error('Invalid preshared key');
   if (!keyOK(privateKey)) throw Error('Invalid WireGuard identity');
   const publicKey=run('/usr/bin/wg',['pubkey'],privateKey+'\n');
-  return {privateKey,publicKey};
+  return {privateKey,publicKey,presharedKey,pskPeer};
 }
 function configure(p,identity,path) {
   // Never use argv or the journal for private material.
-  const body=encode({privateKey:identity.privateKey,listenPort:p.listenPort},p.peers);
+  const body=encode({privateKey:identity.privateKey,listenPort:p.listenPort},
+    p.peers.map(peer=>peer.publicKey===identity.pskPeer?{...peer,presharedKey:identity.presharedKey}:peer));
   const fd=fs.openSync(path,'wx',0o600);
   try {
     fs.writeFileSync(fd,body);
@@ -135,8 +220,12 @@ function rules(p,add) {
   };
   const filter=()=>restore(transaction(p.filter,add));
   const nat=on=>{ if (p.nat.length) restore(['*nat',...p.nat.map(r=>(on?'-A ':'-D ')+'POSTROUTING '+r.join(' ')),'COMMIT',''].join('\n')); };
+  const mark=on=>{if (p.mark) ipt('-t','mangle',on?'-A':'-D','PREROUTING',...p.mark);};
   nat(add);
-  try { filter(); } catch(err) { nat(!add); throw err; }
+  try {
+    mark(add);
+    try { filter(); } catch(err) { mark(!add); throw err; }
+  } catch(err) { nat(!add); throw err; }
 }
 function link(dev) {
   return JSON.parse(ip('-j','-d','link','show')).find(l=>l.ifname===dev);
@@ -149,10 +238,12 @@ function owned(p) {
   return true;
 }
 function engine(role,path,keys) {
+  const policy=role===client?controller((...args)=>ip('-4',...args),path+'.routes',layout,table):null;
   function down() {
     const p=read(path);
     if (!p) return;
     const exists=owned(p);
+    policy?.reset();
     if (exists) ip('link','set','dev',p.dev,'down');
     if (p.installed) { rules(p,false); p.installed=false; write(path,p); }
     if (exists) ip('link','delete','dev',p.dev);
@@ -169,12 +260,15 @@ function engine(role,path,keys) {
       owned(p);
       write(path,p);
       configure(p,keys,path+'.conf');
+      // Replies arrive on the tunnel even though the main default is WAN.
+      if (role===client) fs.writeFileSync('/proc/sys/net/ipv4/conf/fwgc0/rp_filter','2\n');
       ip('address','add',p.address,'dev',p.dev);
       ip('link','set','dev',p.dev,'mtu',String(mtu));
       rules(p,true);
       p.installed=true;
       write(path,p);
       ip('link','set','dev',p.dev,'up');
+      policy?.route(p.routes);
     } catch(err) {
       if (p.installed) rules(p,false);
       if (!p.index||owned(p)) ip('link','delete','dev',p.dev);
@@ -214,18 +308,21 @@ function paths(role) {
 function handle(role,input) {
   require('./lan-web').profile();
   const {file,secret,journal}=paths(role),s=read(file,role.empty),old=read(journal);
-  const ctx=context(role);
+  const ctx=context(role),current=identity(secret);
+  ctx.publicKey=current?.publicKey;
+  ctx.pskPeer=current?.pskPeer;
   if (input==='list') {
     const running=!!old&&owned(old);
-    return {settings:s,publicKey:identity(secret)?.publicKey,lan:ctx.plan.network,dns:ctx.plan.gateway,
-      running,stats:running?stats(role.dev):{}};
+    const transfers=running?stats(role.dev):{};
+    const recent=role===client&&running&&profile.recent(old.peers[0],transfers[s.publicKey]?.last);
+    return {settings:s,publicKey:ctx.publicKey,lan:ctx.plan.network,dns:ctx.plan.gateway,
+      running,recent,stats:transfers};
   }
   if (fs.existsSync(root+'safeguard-checkpoint')) throw Error('Network trial pending');
   let next;
-  ctx.publicKey=identity(secret)?.publicKey;
   try { next=role.change(s,input,ctx); }
   catch(err) { return {error:err.message}; }
-  const keys=identity(secret,!s.enabled);
+  const keys=current||identity(secret,!s.enabled&&(!s.revision||input.action==='key'||role===server&&!s.peers.length));
   if (next.enabled&&!keys) throw Error('Missing key');
   transition(old,next.enabled?role.plan(next,ctx):null,engine(role,journal,keys),()=>write(file,next));
   return handle(role,'list');
@@ -239,10 +336,22 @@ function lifecycle(open) {
       if (!s?.enabled||fs.existsSync(root+'safeguard-checkpoint')) continue;
       const keys=identity(secret),ctx=context(role);
       ctx.publicKey=keys.publicKey;
+      ctx.pskPeer=keys.pskPeer;
       role.check(s,ctx);
       engine(role,journal,keys).up(role.plan(s,ctx));
     } catch(err) { console.error('WireGuard '+role.id+': '+err.message); }
   }
+}
+function auditRoutes({name,lan,network,prefixes}) {
+  const rules=ip('-4','rule','show').split('\n').map(l=>l.trim().replace(/\s+/g,' '));
+  for (const [prio,target] of [[table-1,'main suppress_prefixlength 0'],[table,String(table)]]) {
+    const rows=rules.filter(l=>l.startsWith(prio+': '));
+    if (rows.length!==1||!['from '+network,'iif '+lan,'fwmark '+mark,'lookup '+target].every(t=>(' '+rows[0]+' ').includes(' '+t+' ')))
+      throw Error('WireGuard policy routing changed');
+  }
+  const routes=JSON.parse(ip('-j','-4','route','show','table',String(table)));
+  if (routes.length!==prefixes.length||prefixes.some(n=>!routes.some(r=>r.dev===name&&!r.gateway&&
+      r.dst===(n==='0.0.0.0/0'?'default':n.replace(/\/32$/,''))))) throw Error('WireGuard destination routes changed');
 }
 function audit() {
   const rows=[];
@@ -250,18 +359,22 @@ function audit() {
     const {file,secret,journal}=paths(role);
     const s=read(file),p=read(journal);
     if (!p&&!s?.enabled) continue;
-    const ctx=context(role),publicKey=identity(secret)?.publicKey;
+    const ctx=context(role),{publicKey,pskPeer}=identity(secret)||{};
     if (!s?.enabled||!p?.installed||!owned(p)||wg('show',role.dev,'public-key')!==publicKey)
       throw Error('WireGuard '+role.id+' inactive or replaced');
-    role.check(s,{...ctx,publicKey});
+    role.check(s,{...ctx,publicKey,pskPeer});
     const expected=role.plan(s,ctx);
     if (JSON.stringify(p.filter)!==JSON.stringify(expected.filter)||JSON.stringify(p.nat)!==JSON.stringify(expected.nat)||
         (expected.listenPort&&Number(wg('show',p.dev,'listen-port'))!==expected.listenPort)||
         !JSON.parse(ip('-j','-4','addr','show','dev',p.dev))[0].addr_info.some(a=>a.local+'/'+a.prefixlen===expected.address)||
-        wg('show',p.dev,'allowed-ips').split('\n').map(line=>line.split(/[\s,]+/).join(' ')).sort().join()!==
-          expected.peers.map(r=>[r.publicKey,...r.allowedIPs].join(' ')).sort().join())
+        wg('show',p.dev,'allowed-ips').split('\n').map(line=>line.split(/[\s,]+/).sort().join(' ')).sort().join()!==
+          expected.peers.map(r=>[r.publicKey,...r.allowedIPs].sort().join(' ')).sort().join())
       throw Error('WireGuard '+role.id+' settings differ');
     for (const row of expected.nat) ipt('-t','nat','-C','POSTROUTING',...row);
+    if (expected.mark) {
+      ipt('-t','mangle','-C','PREROUTING',...expected.mark);
+      auditRoutes(expected.routes);
+    }
     rows.push(...expected.filter);
   }
   return rows;
@@ -276,15 +389,69 @@ function selftest() {
       ipt('-I',hook,'-j',chain);
     }
     ipt('-N','FIREWALLA_POLICY');
+    ipt('-I','FIREWALLA_IN','-i','lo','-j','RETURN');
+    ip('link','set','lo','up');
     const ctx={plan:{lan:'testlan',wan:'testwan',network:'10.10.0.0/24',gateway:'10.10.0.1'},ports:[],networks:[]};
-    const peer={name:'test',ip:'10.189.0.2',publicKey:identity(temp+'/peer',true).publicKey,internet:true};
+    const serverKey=identity(temp+'/key',true),clientKey=identity(temp+'/client-key',true);
+    const peer={name:'test',ip:'10.189.0.2',publicKey:clientKey.publicKey,internet:true};
     const p=serverPlan(checkServer({...empty,enabled:true,peers:[peer]},ctx),ctx);
-    const ops=engine(server,temp+'/state',identity(temp+'/key',true));
+    const ops=engine(server,temp+'/state',serverKey);
     ops.up(p);
     if (wg('show',p.dev,'peers')!==peer.publicKey) throw Error('WireGuard peer mismatch');
     for (const row of p.filter) ipt('-C',...row);
+    ip('link','add','testlan','type','dummy');
+    ip('link','set','testlan','up');
+    const c=engine(client,temp+'/client-state',clientKey);
+    const settings={...defaults,enabled:true,address:peer.ip,publicKey:serverKey.publicKey,endpoint:'127.0.0.1',keepalive:1};
+    for (const allowedIPs of [['0.0.0.0/0'],['192.0.2.0/24','198.51.100.1/32']]) {
+      const plan=clientPlan(checkClient({...settings,allowedIPs},ctx),ctx);
+      c.up(plan);
+      auditRoutes(plan.routes);
+      const deadline=Date.now()+8000;
+      while (!stats(plan.dev)[serverKey.publicKey]?.last) {
+        if (Date.now()>=deadline) throw Error('Isolated WireGuard handshake timed out');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);
+      }
+      for (const row of plan.filter) ipt('-C',...row);
+      c.down();
+    }
     ops.down();
+    routing.guards();
   } finally { fs.rmSync(temp,{recursive:true,force:true}); }
 }
+function importClient(path) {
+  require('./lan-web').profile();
+  const {file,secret,journal}=paths(client);
+  const s=read(file,defaults);
+  if (s.enabled||fs.existsSync(journal)||fs.existsSync(root+'safeguard-checkpoint')) throw Error('Disconnect before importing');
+  const st=fs.lstatSync(path);
+  if (!st.isFile()||st.uid!==0||(st.mode&0o077)||st.size>16384) throw Error('Use a root-only profile');
+  const {privateKey,presharedKey,value}=parseProfile(fs.readFileSync(path,'utf8'));
+  const ctx=context(client);
+  ctx.publicKey=run('/usr/bin/wg',['pubkey'],privateKey+'\n');
+  const next=changeClient(s,{revision:s.revision,action:'save',value},ctx);
+  const old=identity(secret);
+  const previous=old&&fs.readFileSync(secret);
+  save(secret,privateKey+'\n'+(presharedKey?presharedKey+'\n'+value.publicKey+'\n':''));
+  try { write(file,next); }
+  catch(err) {
+    if (previous) save(secret,previous);
+    else fs.unlinkSync(secret);
+    throw err;
+  }
+}
+if (require.main===module&&process.argv[2]==='import-client') {
+  try {
+    if (process.getuid()!==0||process.argv.length!==4) throw Error();
+    if (process.env.FIREWALLA_IMPORT_LOCK!=='1') {
+      execFileSync('/usr/bin/flock',['-w','5','/run/firewalla-policy.lock',process.execPath,'--no-addons',__filename,'import-client',process.argv[3]],
+        {env:{...process.env,FIREWALLA_IMPORT_LOCK:'1'},stdio:'pipe'});
+      console.log('Client imported and disconnected. Review settings in WireGuard.');
+    } else importClient(process.argv[3]);
+  } catch {
+    console.error('Import failed. Disconnect the client and check file permissions and single-peer IPv4 settings.');
+    process.exitCode=1;
+  }
+}
 if (require.main===module && process.argv[2]==='selftest') selftest();
-module.exports={server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};
+module.exports={client,changeClient,checkClient,clientPlan,layout,parseProfile,server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};

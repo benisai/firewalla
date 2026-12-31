@@ -46,3 +46,73 @@ test('failed apply or save restores prior WireGuard runtime',()=>{
     assert.deepEqual(log,['down','new','down','old']);
   }
 });
+
+const value={endpoint:'vpn.example.org',port:55555,address:'10.88.0.2',publicKey:peer.publicKey,
+  allowedIPs:['192.0.2.0/24','198.51.100.4/32'],keepalive:20};
+const change=(s,action,value)=>wg.changeClient(s,{revision:s.revision,action,value},ctx);
+const saved=change(wg.client.empty,'save',value);
+const active=change(saved,'enable',true);
+test('client refuses unsafe fields, ambiguous destinations and changes while connected',()=>{
+  assert.equal(saved.enabled,false);
+  assert.equal(change(active,'enable',false).enabled,false);
+  assert.throws(()=>change(active,'save',value));
+  for (const patch of [{address:'10.10.0.2'},{address:'127.0.0.1'},{endpoint:'host:22'},{endpoint:'host\nDNS=x'},
+    {port:0},{keepalive:-1},{publicKey:''},{privateKey:'secret'},{presharedKey:'secret'},
+    {allowedIPs:['10.0.0.1/24']},{allowedIPs:['0.0.0.0/0','192.0.2.0/24']},{allowedIPs:['::/0']},{allowedIPs:[]}])
+    assert.throws(()=>change(saved,'save',{...value,...patch}));
+  assert.throws(()=>wg.checkClient(active,{...ctx,pskPeer:'different'}));
+});
+test('client marks only LAN originators and routes separately from WAN and QoS',()=>{
+  for (const allowedIPs of [value.allowedIPs,['0.0.0.0/0']]) {
+    const p=wg.clientPlan({...active,allowedIPs},ctx);
+    assert.match(p.mark.join(' '),/-i lan0 -s 10.10.0.0\/24 .*--ctdir ORIGINAL .*0x40000000\/0x40000000/);
+    assert.match(p.nat[0].join(' '),/-o fwgc0 .*MASQUERADE/);
+    assert.equal(p.filter[0].at(-1),'FIREWALLA_POLICY');
+    assert.ok(p.filter[2].includes('REPLY'));
+    const rows=wg.layout(p.routes);
+    assert.deepEqual(rows.slice(0,-2).map(row=>row[2]),allowedIPs);
+    assert.match(rows.at(-2).join(' '),/iif lan0 lookup main priority 30789 suppress_prefixlength 0/);
+    assert.match(rows.at(-1).join(' '),/lookup 30790 priority 30790/);
+    assert.match(render({privateKey:'test'},p.peers),/Endpoint = vpn.example.org:55555/);
+  }
+});
+test('provider parser isolates keys, ignores DNS and rejects duplicate peers and hooks',()=>{
+  const key=Buffer.alloc(32,8).toString('base64');
+  const text=['[Interface]','PrivateKey = '+key,'Address=10.88.0.2/24','DNS=1.1.1.1','[Peer]',
+    'PublicKey='+peer.publicKey,'Endpoint=vpn.example.org:55555','PresharedKey='+key,
+    'AllowedIPs='+value.allowedIPs.join(', ')].join('\n');
+  const parsed=wg.parseProfile(text);
+  assert.deepEqual(parsed.value,value);
+  assert.equal(parsed.presharedKey,key);
+  assert.ok(!JSON.stringify(wg.clientPlan(change(saved,'save',parsed.value),ctx)).includes(key));
+  for (const extra of ['[Peer]','PostUp=whoami','PrivateKey=x','AllowedIPs=0.0.0.0/0'])
+    assert.throws(()=>wg.parseProfile(text+'\n'+extra));
+});
+
+test('client rollback removes only successfully installed split routes and rules',t=>{
+  const fs=require('node:fs'),dir=fs.mkdtempSync(require('node:os').tmpdir()+'/wg-route-');
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const spec=wg.clientPlan(active,ctx).routes;
+  const rows={route:[],rule:[]};
+  let failAt=2;
+  function exec(kind,op,...args) {
+    if (kind==='-j') return JSON.stringify(rows[op]);
+    if (op==='del') return assert.deepEqual(rows[kind].pop().args,args);
+    if (rows.route.length+rows.rule.length+1===failAt) throw Error('rejected');
+    rows[kind].push(kind==='route'?{args,dst:args[1].replace(/\/32$/,''),table:30790,dev:spec.name}:
+      {args,priority:Number(args[args.indexOf('priority')+1])});
+  }
+  const control=require('./standby').controller(exec,dir+'/journal',wg.layout,30790);
+  for (failAt of [2,3,4]) {
+    assert.throws(()=>control.route(spec),/rejected/);
+    control.free();
+  }
+  failAt=0;
+  control.route(spec);
+  assert.equal(rows.route.length,2);
+  control.reset();
+  control.free();
+  rows.rule.push({priority:30790});
+  assert.throws(()=>control.route(spec),/in use/);
+  assert.equal(rows.rule.length,1);
+});

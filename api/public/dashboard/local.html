@@ -125,6 +125,28 @@
     <p id="wgHint" hidden>Copy these settings into the peer’s tunnel. Keep its generated private key and replace the endpoint placeholder if needed.</p>
     <textarea id="wgTemplate" rows="10" class="form-control" hidden readonly aria-label="Peer configuration"></textarea>
   </section>
+  <section class="panel" data-pages="wireguard" hidden>
+    <div class="bar"><h2>WireGuard client</h2><button id="wcRefresh">Refresh</button><button id="wcToggle" disabled>Connect</button></div>
+    <p id="wcStatus" role="status"></p>
+    <p>Routes main LAN IPv4 traffic. Router DNS, directly connected networks, static routes, VLANs and IPv6 keep their existing paths. No kill switch. Disconnecting restores normal routing.</p>
+    <div class="bar"><label>Client public key <input id="wcLocal" size="34" readonly></label>
+      <button id="wcKey" disabled>Generate client key</button></div>
+    <p>Register this public key with the remote server. For a provider file containing a private key, use import-client on Ubuntu.</p>
+    <form id="wgClientForm">
+      <fieldset id="wcFields" disabled>
+        <div class="bar">
+          <label>Client tunnel IPv4 <input id="wcAddress" placeholder="10.8.0.2" maxlength="15" required></label>
+          <label>Remote hostname or IPv4 <input id="wcEndpoint" maxlength="253" required></label>
+          <label>UDP port <input id="wcPort" type="number" min="1" max="65535" required></label>
+          <label>Keepalive (seconds) <input id="wcKeep" type="number" min="0" max="65535" required></label>
+        </div>
+        <label>Remote public key <input id="wcRemote" class="form-control" required maxlength="44" size="34"></label>
+        <label>IPv4 destinations (comma-separated CIDRs, 0.0.0.0/0 for all) <input id="wcRoutes" class="form-control" size="34" maxlength="320" required></label>
+        <button class="primary" id="wcSave">Save client</button>
+      </fieldset>
+    </form>
+    <p id="wcError" role="alert"></p>
+  </section>
   <section class="panel" data-pages="nat" hidden>
     <div class="bar"><h2>Port forwarding</h2><button id="natRefresh">Refresh</button></div>
     <p>Forward a primary WAN port to a static or reserved IPv4 address. New rules start disabled. Leave the source blank to allow any WAN client.</p>
