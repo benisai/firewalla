@@ -151,27 +151,9 @@ class WireGuard {
       return;
     }
     const peers = await this.getPeers();
-    const entries = ["[Interface]"];
-    entries.push(`PrivateKey = ${config.privateKey}`);
-    if (config.listenPort)
-      entries.push(`ListenPort = ${config.listenPort}`);
-    entries.push('\n');
-    for (const peer of peers) {
-      entries.push("[Peer]");
-      entries.push(`PublicKey = ${peer.publicKey}`);
-      if (peer.presharedKey) {
-        entries.push(`PresharedKey = ${peer.presharedKey}`);
-      }
-      if (peer.endpoint)
-        entries.push(`Endpoint = ${peer.endpoint}`);
-      if (peer.allowedIPs && peer.allowedIPs.length !== 0)
-        entries.push(`AllowedIPs = ${peer.allowedIPs.join(", ")}`);
-      if (peer.persistentKeepalive)
-        entries.push(`PersistentKeepalive = ${peer.persistentKeepalive}`);
-      entries.push('\n');
-    }
+    const body = require('./render')(config, peers);
     const confPath = `${f.getUserConfigFolder()}/${config.intf}.conf`;
-    await fs.writeFileAsync(confPath, entries.join('\n'), {encoding: 'utf8'});
+    await fs.writeFileAsync(confPath, body, {encoding: 'utf8'});
     await execFile('sudo', ['wg', 'setconf', config.intf, confPath]).catch((err) => {
       log.error(`Failed to set config on ${config.intf}, exit code ${err.code}`);
     });

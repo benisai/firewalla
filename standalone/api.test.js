@@ -53,7 +53,17 @@ async function fixture(t) {
   let ipv6Settings=require('../firerouter/core/ipv6').empty;
   const localDns=require('./local-dns');
   let localState=localDns.empty;
+  const wg=require('./wireguard');
+  let serverState=wg.server.empty;
   const deviceControl = {
+    wgServer:input=>{
+      if (input!=='list') {
+        try { serverState=wg.changeServer(serverState,input,{networks:['10.0.0.0/24'],ports:[]}); }
+        catch(err) { return {error:err.message}; }
+      }
+      return {settings:serverState,publicKey:serverState.revision?Buffer.alloc(32,1).toString('base64'):null,
+        running:serverState.enabled,stats:{},lan:'10.0.0.0/24',dns:'10.0.0.1'};
+    },
     localDns:input=>{
       if (input!=='list') {
         try { localState=localDns.change(localState,input,['10.0.0.1']); }
@@ -302,6 +312,23 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
   await page.waitForSelector('#alertBanner');
+  await visit('WireGuard');
+  await page.waitForSelector('#wgSave:enabled');
+  await page.fill('#wgEndpoint','vpn.example.com');
+  await page.click('#wgSave');
+  await page.waitForSelector('#wgAdd:enabled');
+  await page.fill('#wgName','Laptop');
+  await page.fill('#wgIp','10.189.0.3');
+  await page.fill('#wgPeerKey',Buffer.alloc(32,2).toString('base64'));
+  await page.click('#wgAdd');
+  await page.click('#wgPeers button:text("Settings")');
+  assert.match(await page.inputValue('#wgTemplate'),/Endpoint = vpn.example.com:51820\nAllowedIPs = 10.0.0.0\/24/);
+  page.once('dialog',d=>d.accept());
+  await page.click('#wgToggle');
+  await page.waitForSelector('#wgStatus:text("Listening")');
+  page.once('dialog',d=>d.accept());
+  await page.click('#wgPeers button:text("Revoke")');
+  await page.waitForSelector('#wgPeers tr',{state:'detached'});
   await visit('Local DNS');
   await page.waitForSelector('#localDnsSave:enabled');
   await page.selectOption('#localDnsDevice','10.0.0.8');
@@ -1155,4 +1182,15 @@ test('local DNS rejects anonymous, malformed, circular and stale updates',async 
   assert.equal((await request(path,body)).status,200);
   assert.equal((await request(path,body)).status,409);
   assert.deepEqual((await (await request(path)).json()).servers,body.item);
+});
+
+test('WireGuard server rejects unauthenticated changes, private key fields and stale writes',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/wgServer',body={revision:0,action:'save',value:{address:'10.199.0.1/24',endpoint:'',listenPort:55555}};
+  for (const input of [undefined,body]) assert.equal((await request(path,input)).status,401);
+  await login();
+  assert.equal((await request(path,{...body,value:{...body.value,privateKey:'unexpected'}})).status,409);
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
+  assert.doesNotMatch(await (await request(path)).text(),/privateKey/);
 });

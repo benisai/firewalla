@@ -72,6 +72,7 @@ async function check() {
   require('./nat');
   require('./ipv6');
   require('./local-dns');
+  require('./wireguard');
   require('./standby');
   require('./policy-routing');
   require('./main');

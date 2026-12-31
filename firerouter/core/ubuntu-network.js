@@ -108,6 +108,7 @@ function rollback(actions, execute, restore) {
 }
 
 function down() {
+  require('../../standalone/wireguard').lifecycle(false);
   if (fs.existsSync(dir+'/ipv6-files.json')) require('../../standalone/ipv6').cleanup();
   if (fs.existsSync(dir+'/nat.json')) {
     try { require('../../standalone/nat').lifecycle(false); }

@@ -75,6 +75,7 @@ function refreshPage() {
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
+  if (page==='wireguard' && !wgState) loadWg();
   if (page==='local-dns' && !localDnsState) loadLocalDns();
   if (page==='ipv6' && !v6State) loadIPv6();
   if (page==='nat' && !natState) loadNat();
@@ -97,6 +98,7 @@ function route() {
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = link.hash.slice(2);
+  if (page==='wireguard') wgState=null;
   if (page==='local-dns') localDnsState=null;
   if (page==='ipv6') v6State=null;
   if (page==='nat') natState=null;
@@ -136,6 +138,7 @@ function session(active) {
     natState=null;
     v6State=null;
     localDnsState=null;
+    wgState=null;
     for (const id of ['reservationRows','staticRows','reservationDevice','reservationLan','staticLan','reservationStatus','staticStatus'])
       el(id).replaceChildren();
     el('reservationForm').reset();
@@ -2706,4 +2709,74 @@ el('upstreamForm').onsubmit=e=>{
   const item=upstreamFields.map(id=>el(id).value.trim()).filter(Boolean);
   if (localDnsState&&confirm(item.length?'Use these DNS servers when DoH is off? '+item.join(', '):'Restore router DNS defaults?'))
     loadLocalDns({revision:localDnsState.revision,index:'servers',item});
+};
+
+let wgState=null,wgBusy=false;
+function drawWg({settings:s,publicKey,lan,dns,running,stats}) {
+  el('wgStatus').textContent=running?'Listening on primary WAN · UDP '+s.listenPort:
+    s.enabled?'Server failed to start. Disable and check the router journal.':'Server off';
+  el('wgToggle').textContent=s.enabled?'Disable server':'Enable server';
+  el('wgPublic').value=publicKey||'';
+  el('wgAddress').value=s.address;
+  el('wgPort').value=s.listenPort;
+  el('wgEndpoint').value=s.endpoint;
+  el('wgPeers').replaceChildren();
+  el('wgHint').hidden=el('wgTemplate').hidden=true;
+  s.peers.forEach((peer,i)=>{
+    const tr=el('wgPeers').insertRow(),info=stats[peer.publicKey];
+    for (const text of [peer.name,peer.ip,peer.internet?'LAN + internet':'LAN',
+      info?.last?new Date(info.last*1000).toLocaleString():'—',info?bytes(info.rx)+' / '+bytes(info.tx):'—'])
+      tr.insertCell().textContent=text;
+    const actions=tr.insertCell(),show=document.createElement('button'),remove=document.createElement('button');
+    show.textContent='Settings';
+    show.onclick=()=>{
+      el('wgHint').hidden=el('wgTemplate').hidden=false;
+      el('wgTemplate').value=['[Interface]','PrivateKey = <keep your device private key>','Address = '+peer.ip+'/32',
+        'DNS = '+dns,'','[Peer]','PublicKey = '+publicKey,'Endpoint = '+(s.endpoint||'<WAN address>')+':'+s.listenPort,
+        'AllowedIPs = '+(peer.internet?'0.0.0.0/0':lan),'PersistentKeepalive = 25'].join('\n');
+    };
+    remove.textContent='Revoke';
+    remove.onclick=()=>{if (confirm('Revoke '+peer.name+'? Removing the last peer disables the server.')) loadWg('remove',i);};
+    actions.append(show,remove);
+  });
+}
+async function loadWg(action,value) {
+  if (wgBusy) return;
+  wgBusy=true;
+  el('wgAdd').disabled=el('wgToggle').disabled=el('wgSave').disabled=true;
+  const status=el('wgError');
+  status.textContent='';
+  try {
+    const reply=await api('/v1/wgServer',action?{revision:wgState.settings.revision,action,value}:undefined);
+    if (reply.status===401) return session(false);
+    if (page!=='wireguard'||el('dashboard').hidden) return;
+    if (reply.status===409) {status.textContent=(await reply.json()).error;return;}
+    if (!reply.ok) throw Error();
+    wgState=await reply.json();
+    if (action==='add') el('wgPeerForm').reset();
+    drawWg(wgState);
+  } catch { status.textContent='WireGuard update failed. Refresh and check the network service journal.'; }
+  finally {
+    wgBusy=false;
+    el('wgSave').disabled=!wgState;
+    el('wgToggle').disabled=!wgState?.settings.peers.length;
+    el('wgAdd').disabled=!wgState?.publicKey;
+  }
+}
+el('wgRefresh').onclick=()=>loadWg();
+el('wgToggle').onclick=()=>{
+  const enable=!wgState.settings.enabled;
+  if (confirm(enable?'Open UDP '+wgState.settings.listenPort+' on the primary WAN for these peers?':'Disconnect peers and close the server?'))
+    loadWg('enable',enable);
+};
+el('wgServerForm').onsubmit=e=>{
+  e.preventDefault();
+  if (wgState&&(!wgState.settings.enabled||confirm('Reconfigure the running server and reconnect peers?')))
+    loadWg('save',{address:el('wgAddress').value.trim(),listenPort:Number(el('wgPort').value),endpoint:el('wgEndpoint').value.trim()});
+};
+el('wgPeerForm').onsubmit=e=>{
+  e.preventDefault();
+  if (wgState&&(!wgState.settings.enabled||confirm('Grant this peer access and reconnect existing peers?')))
+    loadWg('add',{name:el('wgName').value.trim(),publicKey:el('wgPeerKey').value.trim(),
+      ip:el('wgIp').value.trim(),internet:el('wgInternet').checked});
 };

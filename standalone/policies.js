@@ -403,6 +403,7 @@ function main(action, arg) {
       catch (err) { console.error('Standby startup:',err.message); }
     }
     if (action==='init') {
+      if (fs.existsSync('/etc/firewalla/confirmed')) require('./wireguard').lifecycle(true);
       try { require('./nat').lifecycle(true); }
       catch (err) { console.error('NAT startup:',err.message); }
       try { require('./addressing').lifecycle(true); }
@@ -437,7 +438,9 @@ function main(action, arg) {
     setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
-  const state = Object.hasOwn(message||{},'localDns') && Object.keys(message).length===1 ?
+  const state = Object.hasOwn(message||{},'wgServer') && Object.keys(message).length===1 ?
+    require('./wireguard').handle(require('./wireguard').server,message.wgServer) :
+    Object.hasOwn(message||{},'localDns') && Object.keys(message).length===1 ?
     require('./local-dns').handle(message.localDns) :
     Object.hasOwn(message||{},'ipv6') && Object.keys(message).length===1 ?
     require('./ipv6').handle(message.ipv6) :

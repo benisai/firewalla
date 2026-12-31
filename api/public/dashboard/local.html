@@ -26,6 +26,7 @@
     <a href="#/qos" aria-label="Smart Queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h12m4 0h2"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Smart Queue</a>
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
     <a href="#/ipv6" aria-label="IPv6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7zM15 8h-3a3 3 0 0 0-3 3v3a3 3 0 1 0 3-3H9"/></svg>IPv6</a>
+    <a href="#/wireguard" aria-label="WireGuard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/></svg>WireGuard</a>
     <a href="#/nat" aria-label="NAT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18l-5-5M21 17H3l5 5"/></svg>NAT</a>
     <a href="#/addressing" aria-label="Addressing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3zM3 14h18v6H3zM6 7h2m-2 10h2M12 10v4"/></svg>Addressing</a>
     <a href="#/vlans" aria-label="VLANs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v5H8zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"/></svg>VLANs</a>
@@ -96,6 +97,33 @@
     </form>
     <p id="v6Error" role="alert"></p>
     <div class="adScroll"><table class="table"><thead><tr><th>Action</th><th>Device</th><th>Remote</th><th>Service</th><th>Actions</th></tr></thead><tbody id="v6Rules"></tbody></table></div>
+  </section>
+  <section class="panel" data-pages="wireguard" hidden>
+    <div class="bar"><h2>WireGuard server</h2><button id="wgRefresh">Refresh</button><button id="wgToggle" disabled>Enable server</button></div>
+    <p id="wgStatus" role="status"></p>
+    <p>Save to generate a server key on Ubuntu. Enter the public hostname or IPv4 address your peers will use. If behind another router, forward the UDP port to this firewall.</p>
+    <form class="bar" id="wgServerForm">
+      <label>Server address <input id="wgAddress" required maxlength="18" placeholder="10.189.0.1/24"></label>
+      <label>UDP port <input id="wgPort" type="number" required min="1024" max="65535"></label>
+      <label>Public endpoint <input id="wgEndpoint" maxlength="253" placeholder="vpn.example.com"></label>
+      <button id="wgSave" class="primary" disabled>Save server</button>
+    </form>
+    <label>Server public key <input id="wgPublic" class="form-control" readonly size="34" placeholder="Save server first"></label>
+    <p id="wgError" role="alert"></p>
+  </section>
+  <section class="panel" data-pages="wireguard" hidden>
+    <h2>Remote peers</h2>
+    <p>Create a tunnel in the WireGuard app and paste its public key. Each peer can reach the main LAN. Optional IPv4 internet access also permits access to networks upstream of this firewall. Keep private keys on the peer.</p>
+    <form class="bar" id="wgPeerForm">
+      <label>Name <input id="wgName" maxlength="40" required placeholder="Laptop"></label>
+      <label>Public key <input id="wgPeerKey" required maxlength="44" minlength="44" autocomplete="off"></label>
+      <label>Tunnel IP <input id="wgIp" required maxlength="15" placeholder="10.189.0.2"></label>
+      <label><input type="checkbox" id="wgInternet"> IPv4 internet</label>
+      <button id="wgAdd" disabled>Add peer</button>
+    </form>
+    <div class="adScroll"><table class="table"><thead><tr><th>Peer</th><th>Tunnel IP</th><th>Access</th><th>Last handshake</th><th>Received / sent</th><th>Actions</th></tr></thead><tbody id="wgPeers"></tbody></table></div>
+    <p id="wgHint" hidden>Copy these settings into the peer’s tunnel. Keep its generated private key and replace the endpoint placeholder if needed.</p>
+    <textarea id="wgTemplate" rows="10" class="form-control" hidden readonly aria-label="Peer configuration"></textarea>
   </section>
   <section class="panel" data-pages="nat" hidden>
     <div class="bar"><h2>Port forwarding</h2><button id="natRefresh">Refresh</button></div>

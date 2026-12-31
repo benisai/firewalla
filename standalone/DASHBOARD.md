@@ -684,3 +684,9 @@ or use a static address to keep the name accurate.
 For a LAN gateway of `10.10.0.1` and a record pointing to `10.10.0.50`,
 test from a LAN client with `dig @10.10.0.1 printer.home.arpa A` and
 `dig @10.10.0.1 -x 10.10.0.50`. Use `AAAA` for IPv6.
+
+### Phase 9A — WireGuard server
+
+Open WireGuard on a trusted management network. Save a free private /24 and UDP port to generate the server identity. Enter the public endpoint hostname or IPv4 address for the device template. Generate a key pair on each device, add its public key and a unique tunnel IP, then use Settings to complete the profile locally. Verify public keys independently over a trusted channel. Enable the server and forward its UDP port on any upstream router. Refresh for handshake time and transfer counters.
+
+Peers can reach the main LAN and gateway DNS. Internet access also permits destinations on the primary WAN, including the upstream network. IPv6 stays outside this tunnel. Removing the last peer stops the server.

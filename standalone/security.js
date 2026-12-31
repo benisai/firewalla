@@ -29,7 +29,7 @@ function inputRules(lines,{network,gateway,lan},warn=console.warn) {
   return unique;
 }
 
-function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null,staticRows=[],nat=false,ipv6=false) {
+function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null,staticRows=[],nat=false,ipv6=false,vpn=[]) {
   const profile = JSON.parse(text);
   const plan = render(profile);
   const guards = Object.fromEntries(['ip6tables','iptables'].map(t=>[t,rules(profile,settings.connection,t)]));
@@ -50,7 +50,7 @@ function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null,
     v4.push(...extra.filter,...require('../firerouter/core/standby').host(plan.network,backup));
     for (const row of extra.nat) exec('iptables','-w','5','-t','nat','-C','POSTROUTING',...row);
   }
-  v4.push(...staticRows);
+  v4.push(...staticRows,...vpn);
   if (access.length) v4.push(...require('./segments').rules({items:vlans,access},plan));
   if (wan) v4.push(['FIREWALLA_IN',...web.rule(wan)]);
   for (const [tool,stem,expected] of [
@@ -137,7 +137,7 @@ function main() {
     if (fs.existsSync('/etc/firewalla/wan-policies.json'))
       require('./policy-routing').audit(JSON.parse(read('wan-policies.json')),status,run);
   }
-  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup,require('./addressing').audit(),require('./nat').audit(),require('./ipv6').audit());
+  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup,require('./addressing').audit(),require('./nat').audit(),require('./ipv6').audit(),require('./wireguard').audit());
   require('./local-dns').audit();
   listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
   requireState(run('redis-cli','-h','127.0.0.1','--raw','CONFIG','GET','protected-mode')==='protected-mode\nyes',
