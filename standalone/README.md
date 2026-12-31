@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 9D
+## Project checklist through Phase 9E
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -41,6 +41,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 9B. [WireGuard client](../CHG-NOTES/phase-9b-wireguard-client.md).
 - [x] 9C. [OpenVPN server and client](../CHG-NOTES/phase-9c-openvpn.md).
 - [x] 9D. [Per-device VPN routing](../CHG-NOTES/phase-9d-vpn-routing.md).
+- [x] 9E. [VPN kill switch](../CHG-NOTES/phase-9e-vpn-kill-switch.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -919,7 +920,7 @@ sudo env NODE_PATH=/opt/firewalla/firerouter/node_modules /opt/firewalla/bin/nod
 
 Use one IPv4 address and one peer. A preshared key is optional. DNS and MTU directives are ignored. Hooks and unsupported directives are rejected. Refresh and review before connecting.
 
-Use up to 16 non-overlapping IPv4 CIDRs or 0.0.0.0/0. Routing starts immediately, even before a handshake. A down peer can interrupt connectivity. Router DNS, connected networks, static routes, VLANs and IPv6 keep their existing paths. There is no kill switch. Traffic may use WAN when the client is disabled or fails to start.
+Use up to 16 non-overlapping IPv4 CIDRs or 0.0.0.0/0. Routing starts immediately, even before a handshake. A down peer can interrupt connectivity. Router DNS, connected networks, static routes, VLANs and IPv6 keep their existing paths. Enable the Phase 9E kill switch to prevent forwarded traffic from falling back to WAN.
 
 ### Phase 9C — OpenVPN server and client
 
@@ -949,7 +950,7 @@ Disconnect the client and place a root-owned mode 0600 provider file at /root/pr
 sudo env NODE_PATH=/opt/firewalla/firerouter/node_modules /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/openvpn.js import /root/provider.ovpn
 ```
 
-Use one IPv4 TUN remote with explicit port, UDP or TCP, inline CA, and inline certificate and unencrypted key or inline username and password. Use modern AEAD ciphers. Refresh, review the remote, save up to 16 non-overlapping IPv4 CIDRs and connect. The default 0.0.0.0/0 covers main LAN traffic except more specific main routes. Provider routes and DNS are ignored. Router traffic, VLANs and IPv6 keep their existing paths. Only one of the WireGuard and OpenVPN clients can run at once. There is no kill switch. WAN routing can resume when the tunnel stops.
+Use one IPv4 TUN remote with explicit port, UDP or TCP, inline CA, and inline certificate and unencrypted key or inline username and password. Use modern AEAD ciphers. Refresh, review the remote, save up to 16 non-overlapping IPv4 CIDRs and connect. The default 0.0.0.0/0 covers main LAN traffic except more specific main routes. Provider routes and DNS are ignored. Router traffic, VLANs and IPv6 keep their existing paths. Only one of the WireGuard and OpenVPN clients can run at once. With the Phase 9E kill switch off, WAN routing can resume when the tunnel stops.
 
 Check startup with `sudo journalctl -u firewalla-openvpn@server -u firewalla-openvpn@client -n 40 --no-pager`.
 
@@ -966,4 +967,21 @@ Open **VPN Routing** or choose **VPN routing** beside a device. The default **Ac
 
 Up to 64 rules are shared by WireGuard and OpenVPN. Only one outbound client can be active. Explicit device rules override groups, then the first matching group wins. Use **Move up** to change group order. Removing a rule restores inheritance. Rules follow MAC addresses, so a randomized MAC may need a new rule.
 
-Only main LAN IPv4 traffic matching the active profile’s destination prefixes uses the tunnel. Static and connected routes, router DNS, VLANs and IPv6 keep their paths. Normal WAN respects existing WAN preferences and failover. Reconnect applications after changes. There is no kill switch. Traffic can use WAN if the VPN stops.
+Only main LAN IPv4 traffic matching the active profile’s destination prefixes uses the tunnel. Static and connected routes, router DNS, VLANs and IPv6 keep their paths. Normal WAN respects existing WAN preferences and failover. Reconnect applications after changes. With the Phase 9E kill switch off, traffic can use WAN if the VPN stops.
+
+### Phase 9E — VPN kill switch
+
+Upgrade a confirmed router with `sudo bash install-firewalla-ubuntu.sh --vpn-kill-switch`. The interactive installer also includes the switch. Both test strict and ordinary rules in an isolated network namespace. Installation leaves the switch off unless already enabled.
+
+This adapts Firewalla’s strictVPN behavior from extension/vpnclient/VPNClient.js. The existing FireRouter policy routes, VPN mark and device and group selection remain in use. An nftables forward hook checks the actual outgoing interface before established traffic can pass. The rule permits marked IPv4 traffic to continue through normal checks on a VPN client interface and drops other forwarded traffic from protected devices. It works independently of tunnel state. Unlike the appliance’s fallback route in a VPN table, this guard also covers missing routes and disabled clients. No Encipher or cloud service is involved.
+
+The switch is stored as strictVPN in /etc/firewalla/vpn-routes.json. Phase 9D files default to off. A checked nftables transaction replaces the owned IPv4 classifier with a dual-stack table. A saved strict policy must verify before forwarding starts. If startup fails, use local console access to inspect the network journal and nftables errors.
+
+- [x] Test upgrade compatibility, device exceptions, group order, both client interfaces, IPv6 blocking rules, rollback, startup failure and dashboard controls.
+- [ ] On Ubuntu, compare a protected device with a Normal WAN device using both VPN clients. Verify established and new sessions during disconnect, WAN failover, reboot and reconnect. Test IPv6 and split destinations. Run `--security` and verify disabling restores ordinary routing.
+
+Open **VPN Routing → VPN kill switch**. To protect just one device, set **Normal WAN** as the default, save an **Active VPN** rule for the device, then turn on the switch. With **Active VPN** as the default, protection covers the whole main LAN except Normal WAN overrides.
+
+Protection stays on after a reboot or manual disconnect. Without a tunnel, protected devices lose forwarded internet access. With a split tunnel, only destinations reached through the VPN are available. Forwarded IPv6, routed access to other LANs and replies through WAN port forwards are blocked for those devices.
+
+Same-LAN traffic and local gateway services remain available. The router’s own DNS queries can still use WAN. VLAN clients and devices assigned to Normal WAN are outside the switch. As with other MAC-based policies, a randomized MAC can change which rule applies.

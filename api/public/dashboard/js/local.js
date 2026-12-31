@@ -143,6 +143,8 @@ function session(active) {
     v6State=null;
     localDnsState=null;
     vpnState=ovState=wcState=wgState=null;
+    el('vpnKillStatus').textContent='';
+    el('vpnKill').disabled=true;
     vpnTarget='';
     for (const id of ['vpnRouteScope','vpnRouteRows','vpnRouteHint','vpnRouteError','vpnRouteStatus']) el(id).replaceChildren();
     for (const id of ['ovPeers','ovServerStatus','ovClientStatus','ovError']) el(id).replaceChildren();
@@ -2836,7 +2838,7 @@ el('wcRefresh').onclick=()=>loadClient();
 el('wcKey').onclick=()=>loadClient('key',true);
 el('wcToggle').onclick=()=>{
   const s=wcState.settings;
-  if (confirm(s.enabled?'Disconnect and restore normal LAN routing?':
+  if (confirm(s.enabled?'Disconnect WireGuard? VPN devices use WAN unless the kill switch is on.':
       'Route main LAN traffic for '+s.allowedIPs.join(', ')+' through '+s.endpoint+'? This takes effect before the first handshake.'))
     loadClient('enable',!s.enabled);
 };
@@ -2910,7 +2912,7 @@ el('ovServerToggle').onclick=()=>{
 };
 el('ovClientToggle').onclick=()=>{
   const c=ovState.client;
-  if (confirm(c.enabled?'Disconnect and restore normal routing?':'Route main LAN traffic for '+c.allowedIPs.join(', ')+' through '+c.remote+'?'))
+  if (confirm(c.enabled?'Disconnect OpenVPN? VPN devices use WAN unless the kill switch is on.':'Route main LAN traffic for '+c.allowedIPs.join(', ')+' through '+c.remote+'?'))
     loadOpenvpn('client','enable',!c.enabled);
 };
 
@@ -2930,7 +2932,7 @@ async function loadVpnRoutes(update) {
   if (vpnBusy||!data) return;
   const version=generation,error=el('vpnRouteError'),select=el('vpnRouteScope');
   vpnBusy=true;
-  el('vpnRouteSave').disabled=el('vpnDefaultSave').disabled=true;
+  el('vpnKill').disabled=el('vpnRouteSave').disabled=el('vpnDefaultSave').disabled=true;
   error.textContent='';
   try {
     const reply=await api('/v1/policy/vpn-routes',update);
@@ -2941,6 +2943,13 @@ async function loadVpnRoutes(update) {
     vpnState=state;
     el('vpnRouteStatus').textContent=!applied?'Saved rules differ from firewall state. Reapply the default and check security.':
       client?client+' interface up · '+prefixes.join(', '):'No active client. Rules are saved for the next connection.';
+    el('vpnKill').setAttribute('aria-checked',String(!!state.strictVPN));
+    el('vpnKill').textContent=state.strictVPN?'On · Turn off':'Off · Turn on';
+    el('vpnKillStatus').textContent=!applied?'Protection unverified. Reapply the routing default and run the security check.':
+      !state.strictVPN?'Off. VPN devices may use WAN when the tunnel stops.':
+      !state.defaultVpn&&!state.rules.some(r=>r.state)?'On. No devices or groups are assigned to Active VPN.':
+      client?'On. Non-tunnel forwarding is blocked for VPN devices.':
+      'On. No active tunnel. Forwarding is blocked for VPN devices.';
     el('vpnDefault').value=state.defaultVpn?'vpn':'wan';
     const names=ruleScopes(),selected=vpnTarget||select.value;
     vpnTarget='';
@@ -2966,18 +2975,32 @@ async function loadVpnRoutes(update) {
       remove.onclick=()=>loadVpnRoutes({...state,rules:state.rules.filter(item=>item!==r)});
       actions.append(remove);
     }
-  } catch(err) {if (version===generation) error.textContent=err.message;}
+  } catch(err) {
+    if (version===generation) {
+      error.textContent=err.message;
+      el('vpnKillStatus').textContent='Unable to verify protection. Refresh to check.';
+    }
+  }
   finally {
     vpnBusy=false;
-    el('vpnRouteSave').disabled=el('vpnDefaultSave').disabled=!vpnState;
+    el('vpnKill').disabled=el('vpnRouteSave').disabled=el('vpnDefaultSave').disabled=!vpnState;
   }
 }
+el('vpnKill').onclick=()=>{
+  if (!vpnState||vpnBusy) return;
+  const strictVPN=!vpnState.strictVPN;
+  const scope=vpnState.defaultVpn?'all main LAN devices except Normal WAN overrides':'devices and groups assigned to Active VPN';
+  const message=strictVPN?'Block forwarding outside the VPN for '+scope+'? Without a connected tunnel they will lose internet access.':
+    'Allow VPN devices to use WAN again when the VPN is unavailable?';
+  if (confirm(message)) loadVpnRoutes({...vpnState,strictVPN});
+};
 el('vpnRouteScope').onchange=vpnSelection;
 el('vpnRouteRefresh').onclick=()=>loadVpnRoutes();
 el('vpnDefaultForm').onsubmit=e=>{
   e.preventDefault();
   const defaultVpn=el('vpnDefault').value==='vpn';
-  if (vpnState&&confirm('Apply '+vpnLabel(defaultVpn)+' to all main LAN devices without a matching rule?'))
+  const warning=vpnState?.strictVPN?(defaultVpn?' The kill switch will block their non-VPN forwarding.':' They will lose kill switch protection.'):'';
+  if (vpnState&&confirm('Apply '+vpnLabel(defaultVpn)+' to all main LAN devices without a matching rule?'+warning))
     loadVpnRoutes({...vpnState,defaultVpn});
 };
 el('vpnRouteForm').onsubmit=e=>{

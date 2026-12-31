@@ -108,7 +108,13 @@
       <label>Default for devices without a rule <select id="vpnDefault"><option value="vpn">Active VPN</option><option value="wan">Normal WAN</option></select></label>
       <button id="vpnDefaultSave" disabled>Apply default</button>
     </form>
-    <p>To use VPN only for selected devices, set the default to Normal WAN. Router DNS, static routes, IPv6 and VLANs keep their paths. Traffic can use WAN if the VPN stops. No kill switch.</p>
+    <p>To protect only selected devices, set the default to Normal WAN and add Active VPN rules below.</p>
+  </section>
+  <section class="panel" data-pages="vpn-routing" hidden>
+    <div class="bar"><h2>VPN kill switch</h2><button id="vpnKill" type="button" role="switch" aria-label="VPN kill switch" aria-checked="false" aria-describedby="vpnKillStatus" disabled>Loading…</button></div>
+    <p id="vpnKillStatus" role="status"></p>
+    <p>While on, main LAN devices assigned to Active VPN can forward traffic only through the VPN. This blocks IPv6, routed access to other networks and destinations outside split tunnels. Normal WAN devices and VLAN clients are unaffected.</p>
+    <p>Local gateway services remain available. The router’s DNS queries can still use WAN.</p>
   </section>
   <section class="panel" data-pages="vpn-routing" hidden>
     <h2>Device and group rules</h2>
@@ -142,7 +148,7 @@
     <p id="ovClientStatus" role="status"></p>
     <p>Disconnect before importing a root-owned 0600 file with one remote and inline credentials. Refresh after import.</p>
     <code>sudo env NODE_PATH=/opt/firewalla/firerouter/node_modules /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/openvpn.js import /root/provider.ovpn</code>
-    <p>Main LAN IPv4 only. Router DNS, static routes, connected networks, VLANs and IPv6 keep their existing paths. No kill switch. Disconnect the WireGuard client first.</p>
+    <p>Main LAN IPv4 only. Manage fallback and IPv6 blocking in <a href="#/vpn-routing">VPN Routing settings</a>. Disconnect the WireGuard client first.</p>
     <form id="ovClientForm">
       <label>IPv4 destinations (comma-separated CIDRs, 0.0.0.0/0 for all) <input id="ovRoutes" class="form-control" required maxlength="320" size="34"></label>
       <button id="ovSaveClient" class="primary" disabled>Save destinations</button>
@@ -179,7 +185,7 @@
   <section class="panel" data-pages="wireguard" hidden>
     <div class="bar"><h2>WireGuard client</h2><button id="wcRefresh">Refresh</button><button id="wcToggle" disabled>Connect</button></div>
     <p id="wcStatus" role="status"></p>
-    <p>Routes main LAN IPv4 traffic. Router DNS, directly connected networks, static routes, VLANs and IPv6 keep their existing paths. No kill switch. Disconnecting restores normal routing.</p>
+    <p>Routes main LAN IPv4 traffic. Manage fallback and IPv6 blocking in <a href="#/vpn-routing">VPN Routing settings</a>.</p>
     <div class="bar"><label>Client public key <input id="wcLocal" size="34" readonly></label>
       <button id="wcKey" disabled>Generate client key</button></div>
     <p>Register this public key with the remote server. For a provider file containing a private key, use import-client on Ubuntu.</p>

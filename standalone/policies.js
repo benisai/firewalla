@@ -401,6 +401,9 @@ function main(action, arg) {
       '--no-addons',__filename,action,'locked'],{stdio:'inherit'});
     return;
   }
+  // Also protect older FireRouter units upgraded via the device controls
+  // installer. Never swallow a missing strict guard as an optional VPN error.
+  if (action==='init') require('./vpn-routing').prepare();
   if (action==='cleanup' || action==='init') {
     if (action==='init' && fs.existsSync('/run/firewalla-network/ipv6-boot.json')) {
       try { execFileSync('/usr/bin/systemctl',['--no-block','start','firewalla-ipv6.service']); }

@@ -346,8 +346,16 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.selectOption('#vpnRouteLink','vpn');
   await page.click('#vpnRouteSave');
   await page.waitForSelector('#vpnRouteRows td:text("Active VPN")');
+  page.once('dialog',d=>d.accept());
+  await page.click('#vpnKill');
+  await page.waitForSelector('#vpnKill[aria-checked="true"]');
+  assert.match(await page.textContent('#vpnKillStatus'),/No active tunnel/);
   await page.click('#vpnRouteRows button:text("Remove")');
   await page.waitForSelector('#vpnRouteRows tr',{state:'detached'});
+  assert.match(await page.textContent('#vpnKillStatus'),/No devices/);
+  page.once('dialog',d=>d.accept());
+  await page.click('#vpnKill');
+  await page.waitForSelector('#vpnKill[aria-checked="false"]');
   await visit('WireGuard');
   await page.waitForSelector('#wgSave:enabled');
   await page.fill('#wgEndpoint','vpn.example.com');

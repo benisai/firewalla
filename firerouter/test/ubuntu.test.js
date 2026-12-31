@@ -167,3 +167,11 @@ test('cold boot without a primary route requires the saved backup MAC, gateway a
     else assert.throws(()=>apply(sample,sys),/WAN default route/);
   }
 });
+
+test('a strict VPN guard failure prevents forwarding and permits normal rollback',()=>{
+  const {sys,log,undo}=host();
+  sys.prepareVpn=()=>{throw Error('VPN guard unavailable');};
+  assert.throws(()=>apply(sample,sys),/VPN guard unavailable/);
+  assert.ok(!log.some(s=>s.endsWith('ip_forward=1')));
+  assert.deepEqual(undo(),[]);
+});

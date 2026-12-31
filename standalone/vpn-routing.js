@@ -14,7 +14,7 @@ const bit=require('./wireguard').bit;
 const base='/etc/firewalla/',runtime='/run/firewalla-network/';
 const filename='vpn-routes.json',table='firewalla_vpn_routes';
 const marker=runtime+'vpn-routes-owner',digest=runtime+'vpn-routes-digest';
-const empty={revision:0,defaultVpn:true,rules:[]};
+const empty={revision:0,defaultVpn:true,strictVPN:false,rules:[]};
 const read=(f,def)=>fs.existsSync(f)?JSON.parse(fs.readFileSync(f,'utf8')):def;
 const group=s=>/^tag:[1-9]\d{0,15}$/.test(s);
 const settings=(path=base)=>check(read(path+filename,empty));
@@ -23,7 +23,9 @@ const plan=()=>router(read(base+'network.json'));
 const hash=s=>createHash('sha256').update(s).digest('hex');
 
 function check(s) {
-  if (!exact(s,['revision','defaultVpn','rules'])||!Number.isSafeInteger(s.revision)||s.revision<0||
+  const legacy=exact(s,['revision','defaultVpn','rules']);
+  if ((!legacy&&(!exact(s,['revision','defaultVpn','rules','strictVPN'])||typeof s.strictVPN!=='boolean'))||
+      !Number.isSafeInteger(s.revision)||s.revision<0||
       typeof s.defaultVpn!=='boolean'||!Array.isArray(s.rules)||s.rules.length>64) throw Error('Invalid VPN routing profile');
   const used=new Set();
   for (const r of s.rules) {
@@ -36,7 +38,7 @@ function check(s) {
 }
 function change(old,input,groups,known) {
   check(input);
-  if (old.revision!==input.revision) throw Error('Refresh VPN routing');
+  if ((old.strictVPN&&input.strictVPN===undefined)||old.revision!==input.revision) throw Error('Refresh VPN routing');
   validateTargets(old,input,groups,[],known);
   return check({...input,revision:old.revision+1});
 }
@@ -53,31 +55,63 @@ function render(s,groups,{lan,network}) {
   // equal to the default. Only exceptions need a kernel match.
   const exceptions=assignMembers(s.rules,groups).filter(r=>Boolean(r.state)!==s.defaultVpn)
     .flatMap(r=>r.members).sort();
-  if (s.defaultVpn&&!exceptions.length) return null;
+  const classify=!s.defaultVpn||exceptions.length>0;
+  if (!classify&&!s.strictVPN) return null;
+  const family=s.strictVPN?'inet':'ip';
+  const target=family+' '+table;
+  const lines=['create table '+target];
   // Both clients mark original main-LAN packets at mangle priority -150.
   // Clear only their shared bit, before WAN policy classification at -90.
   const match=exceptions.length?'ether saddr '+(s.defaultVpn?'':'!= ')+'{ '+exceptions.join(', ')+' } ':'';
   const clear='0x'+(~Number(bit)>>>0).toString(16);
-  return ['create table ip '+table,
-    'add chain ip '+table+' select_vpn { type filter hook prerouting priority -140; policy accept; }',
-    'add rule ip '+table+' select_vpn iifname "'+lan+'" ip saddr '+network+' ct direction original meta mark & '+
-      bit+' != 0 '+match+'meta mark set meta mark & '+clear,''].join('\n');
+  if (classify) lines.push(
+    'add chain '+target+' select_vpn { type filter hook prerouting priority -140; policy accept; }',
+    'add rule '+target+' select_vpn iifname "'+lan+'" ip saddr '+network+' ct direction original meta mark & '+
+      bit+' != 0 '+match+'meta mark set meta mark & '+clear);
+  if (s.strictVPN) {
+    // Like Firewalla's strictVPN hard set, protection must exist independently
+    // of client state and route marks. Inspect the actual egress before any
+    // established-connection accept. Returning still leaves policy checks intact.
+    const clients=[require('./wireguard').client.dev,require('./openvpn').dev.client];
+    const from='add rule '+target+' protect iifname "'+lan+'" ';
+    const members='ether saddr { '+exceptions.join(', ')+' } ';
+    lines.push('add chain '+target+' protect { type filter hook forward priority -10; policy accept; }',
+      'add chain '+target+' require_vpn');
+    if (s.defaultVpn) {
+      if (exceptions.length) lines.push(from+members+'return');
+      lines.push(from+'jump require_vpn');
+    } else if (exceptions.length) lines.push(from+members+'jump require_vpn');
+    lines.push('add rule '+target+' require_vpn meta nfproto ipv4 oifname { "'+clients.join('", "')+
+      '" } meta mark & '+bit+' != 0 return',
+      'add rule '+target+' require_vpn drop');
+  }
+  return lines.join('\n')+'\n';
 }
 
 function fingerprint(text) {
-  return hash(text+nft(['-n','-s','list','table','ip',table]));
+  const family=text.startsWith('create table inet ')?'inet':'ip';
+  return hash(text+nft(['-n','-s','list','table',family,table]));
 }
 function install(text) {
-  classifier(table,marker)(text);
+  classifier(table,marker,nft,['ip','inet'])(text);
   if (text) save(digest,fingerprint(text));
   else fs.rmSync(digest,{force:true});
 }
 function sync(groups=memberships()) {
   const s=settings();
-  if (!s.rules.length&&s.defaultVpn&&!fs.existsSync(marker)) return;
+  if (!s.strictVPN&&!s.rules.length&&s.defaultVpn&&!fs.existsSync(marker)) return;
   install(render(s,groups,plan()));
 }
-function cleanup() {install(null);}
+// Call before forwarding is enabled, outside optional VPN startup recovery.
+function prepare() {
+  if (!settings().strictVPN) return;
+  try {audit();}
+  catch {sync();audit();}
+}
+function cleanup() {
+  // Keep the guard even if a tunnel goes away or network rollback fails.
+  if (!settings().strictVPN) install(null);
+}
 function audit() {
   const text=render(settings(),memberships(),plan());
   if (Boolean(text)!==fs.existsSync(marker)||text&&(!fs.existsSync(digest)||fs.readFileSync(digest,'utf8')!==fingerprint(text)))
@@ -85,8 +119,15 @@ function audit() {
 }
 function commit(previous,next,groups,lan,persist,apply=install) {
   const old=render(previous,groups,lan),wanted=render(next,groups,lan);
-  try {apply(wanted);persist(next);}
-  catch(err) {apply(old);throw err;}
+  // Never relax a saved guard before the new policy is durable.
+  if (previous.strictVPN) {
+    persist(next);
+    try {apply(wanted);}
+    catch(err) {persist(previous);apply(old);throw err;}
+  } else {
+    try {apply(wanted);persist(next);}
+    catch(err) {apply(old);throw err;}
+  }
 }
 function handle(input) {
   require('./lan-web').profile();
@@ -109,12 +150,12 @@ function handle(input) {
 }
 function selftest(lan) {
   const groups={items:[{uid:'1',members:['02:00:00:00:00:01','02:00:00:00:00:02']}]};
-  for (const defaultVpn of [true,false]) {
-    const text=render({revision:1,defaultVpn,rules:[{scope:'tag:1',state:true},
+  for (const strictVPN of [false,true]) for (const defaultVpn of [true,false]) {
+    const text=render({revision:1,defaultVpn,strictVPN,rules:[{scope:'tag:1',state:true},
       {scope:'02:00:00:00:00:01',state:null}]},groups,lan);
     nft(['-f','-'],text);
     fingerprint(text);
-    nft(['delete','table','ip',table]);
+    nft(['delete','table',strictVPN?'inet':'ip',table]);
   }
 }
-module.exports={empty,check,change,referenced,render,commit,sync,cleanup,audit,handle,selftest};
+module.exports={prepare,empty,check,change,referenced,render,commit,sync,cleanup,audit,handle,selftest};

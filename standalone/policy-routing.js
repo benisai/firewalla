@@ -96,15 +96,18 @@ function render(state,groups,lans) {
 
 // Each caller serializes its own table updates. Check the complete nft
 // transaction before atomically replacing the owned table.
-function classifier(name,marker,run=nft) {
-  const nftTable="ip "+name;
+function classifier(name,marker,run=nft,families=['ip']) {
   let prior=null;
   function install(text) {
     const owned=fs.existsSync(marker);
     if (!owned && !text) return;
-    const present=JSON.parse(run(['-j','list','tables'])).nftables.some(r=>
-      r.table?.family==='ip' && r.table.name===name);
-    if (present && !owned) throw Error('Policy table in use');
+    // The VPN classifier can migrate between IPv4 and dual-stack tables.
+    // Replace the old family and install the new one in the same nft batch.
+    const matches=JSON.parse(run(['-j','list','tables'])).nftables.filter(r=>
+      families.includes(r.table?.family) && r.table.name===name);
+    const present=matches.length>0;
+    if (matches.length>1 || (present && !owned)) throw Error('Policy table in use');
+    const nftTable=present?matches[0].table.family+' '+name:null;
     if (owned && present && prior===text && text) return;
     const input=(present?'delete table '+nftTable+'\n':'')+(text||'');
     if (input) {

@@ -5,14 +5,14 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
 For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing and local DNS management (8A–8I) and optional WireGuard and OpenVPN services with per-device routing (9A–9D). Running without flags selects observation only.
+It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing and a VPN kill switch (9A–9E). Running without flags selects observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-9d) tracks live
-hardware checks separately. **Current phase — 9D. Next proposed phase — 9E.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-9e) tracks live
+hardware checks separately. **Current phase — 9E. Next proposed phase — 9F.**
 
 ### Phase 1 — Repository audit
 
@@ -111,7 +111,7 @@ hardware checks separately. **Current phase — 9D. Next proposed phase — 9E.*
 - [x] 9B — [WireGuard client](CHG-NOTES/phase-9b-wireguard-client.md)
 - [x] 9C — [OpenVPN server and client](CHG-NOTES/phase-9c-openvpn.md)
 - [x] 9D — [Per-device VPN routing](CHG-NOTES/phase-9d-vpn-routing.md)
-- [ ] 9E — VPN kill switch
+- [x] 9E — [VPN kill switch](CHG-NOTES/phase-9e-vpn-kill-switch.md)
 - [ ] 9F — Site-to-site VPN
 
 ### Phase 10 — Dashboard and reporting

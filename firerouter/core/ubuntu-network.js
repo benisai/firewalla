@@ -86,6 +86,7 @@ function apply(config, sys) {
   for (const args of forwarding(plan)) rule('filter', '-A', 'FIREWALLA_FWD', ...args);
   rule('filter', '-I', 'FORWARD', '-j', 'FIREWALLA_FWD');
   rule('nat', '-A', 'POSTROUTING', ...nat);
+  sys.prepareVpn?.();
   remember(['sysctl', '-w', 'net.ipv4.ip_forward=0']);
   execute('sysctl', '-w', 'net.ipv4.ip_forward=1');
   return {wan, lan, gateway};
@@ -161,6 +162,7 @@ async function main(action) {
     const active = apply(JSON.parse(text), {
       standby:fs.existsSync(backup) && fs.existsSync(confirmed) &&
         read(confirmed).trim()===createHash('sha256').update(text).digest('hex') ? JSON.parse(read(backup)) : null,
+      prepareVpn:require('../../standalone/vpn-routing').prepare,
       prepareDHCP:require('../../standalone/addressing').prepare,
       execute:run,
       write:(file, data) => fs.writeFileSync(file, data, {mode:0o600, flag:'wx'}),

@@ -371,7 +371,7 @@ async function selftest() {
     fs.rmSync(tmp,{recursive:true,force:true});
   }
 }
-module.exports={handle,boot,audit,reserved,change,empty,parseProfile,exportProfile,serverConfig,planFor,certificate};
+module.exports={dev,handle,boot,audit,reserved,change,empty,parseProfile,exportProfile,serverConfig,planFor,certificate};
 if (require.main===module) {
   const [cmd,arg]=process.argv.slice(2);
   process.umask(0o077);
