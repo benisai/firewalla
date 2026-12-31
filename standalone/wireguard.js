@@ -61,8 +61,8 @@ function changeServer(old,input,ctx) {
   if (action==='enable'&&!value) return s;
   return checkServer(s,ctx);
 }
-function serverPlan(s,{plan:{lan,wan,gateway,network}}) {
-  const dev='fwgs0',tunnel=subnet(s.address);
+function serverPlan(s,{plan:{lan,wan,gateway,network}},dev='fwgs0') {
+  const tunnel=subnet(s.address);
   const filter=[['FIREWALLA_IN','-i',wan,'-p','udp','--dport',String(s.listenPort),'-m','addrtype','--dst-type','LOCAL',
     '--limit-iface-in','-m','conntrack','--ctstate','NEW','-j','RETURN']];
   for (const proto of ['udp','tcp']) filter.push(['FIREWALLA_IN','-i',dev,'-s',tunnel.network,'-d',gateway,'-p',proto,'--dport','53','-j','RETURN']);
@@ -77,7 +77,7 @@ function serverPlan(s,{plan:{lan,wan,gateway,network}}) {
         [...pair,'-j','ACCEPT'],
         ['FIREWALLA_FWD','-i',out,'-o',dev,'-s',dst,'-d',peer.ip,'-m','conntrack','--ctdir','REPLY','--ctstate','ESTABLISHED,RELATED','-j','ACCEPT']);
     }
-    if (peer.internet) nat.push(masq(peer.ip+'/32',wan,'firewalla-wgs'));
+    if (peer.internet) nat.push(masq(peer.ip+'/32',wan,dev==='fwgs0'?'firewalla-wgs':'firewalla-ovpns'));
   }
   return {dev,address:s.address,listenPort:s.listenPort,filter,nat,
     peers:s.peers.map(p=>({publicKey:p.publicKey,allowedIPs:[p.ip+'/32']}))};
@@ -96,6 +96,7 @@ function network(value) {
     new Address4(value).startAddress().correctForm()===ip;
 }
 function checkClient(s,ctx) {
+  if (s.enabled&&ctx.clientBusy) throw Error('Disconnect OpenVPN first');
   if (!exact(s,Object.keys(defaults))||typeof s.enabled!=='boolean'||!Number.isSafeInteger(s.revision)||
       !endpoint(s.endpoint)||!port(s.port)||!keyOK(s.publicKey)||s.publicKey===ctx.publicKey||
       !(port(s.keepalive)||s.keepalive===0)) throw Error('Check remote host, UDP port, public key and keepalive');
@@ -120,15 +121,14 @@ function changeClient(old,input,ctx) {
   } else throw Error('Disconnect before editing and provide only public settings');
   return checkClient(s,ctx);
 }
-function clientPlan(s,{plan:{lan,network}}) {
-  const dev='fwgc0';
+function clientPlan(s,{plan:{lan,network}},dev='fwgc0') {
   const source=['-i',lan,'-s',network];
   const pair=['FIREWALLA_FWD',...source,'-o',dev,'-m','conntrack','--ctdir','ORIGINAL','--ctstate','NEW,ESTABLISHED'];
   return {dev,address:s.address+'/32',
     peers:[{publicKey:s.publicKey,endpoint:s.endpoint+':'+s.port,allowedIPs:s.allowedIPs,persistentKeepalive:s.keepalive}],
     filter:[[...pair,'-j','FIREWALLA_POLICY'],[...pair,'-j','ACCEPT'],
       ['FIREWALLA_FWD','-i',dev,'-o',lan,'-d',network,'-m','conntrack','--ctdir','REPLY','--ctstate','ESTABLISHED,RELATED','-j','ACCEPT']],
-    nat:[masq(network,dev,'firewalla-wgc')],
+    nat:[masq(network,dev,dev==='fwgc0'?'firewalla-wgc':'firewalla-ovpnc')],
     // Leave the low WAN policy bits and both QoS masks alone. Replies to
     // inbound port forwards and VPN server peers must use their original path.
     mark:[...source,'-m','conntrack','--ctdir','ORIGINAL','-j','MARK','--set-xmark',mark],
@@ -169,9 +169,22 @@ function context(role) {
   const plan=render(read(root+'network.json'));
   const networks=[require('./hardening').management(read(root+'hardening.json').connection).client+'/32',...links().map(l=>l.network),...routing.routes().filter(r=>r.dev!==role.dev).map(r=>r.dst),
     ...read(root+'addressing.json',{routes:[]}).routes.map(r=>r.dst)].filter(n=>n&&n!=='default'&&n!=='0.0.0.0/0');
-  const other=read(root+(role===client?'wg-server':'wg-client')+'.json');
-  if (other?.enabled) networks.push(role===client?subnet(other.address).network:other.address+'/32');
+  const wgServer=read(root+'wg-server.json'),wgClient=read(root+'wg-client.json');
+  if (role!==server&&wgServer?.enabled) networks.push(subnet(wgServer.address).network);
+  if (role!==client&&wgClient?.enabled) networks.push(wgClient.address+'/32');
   const ports=read(root+'nat.json',{items:[]}).items.filter(r=>r.protocol==='udp').map(r=>r.dport);
+  if (role===server||role===client) {
+    const ovpn=read(root+'openvpn.json');
+    if (ovpn?.server.enabled) {
+      networks.push(subnet(ovpn.server.address).network);
+      ports.push(ovpn.server.listenPort);
+    }
+    const activeClient=read('/run/firewalla-openvpn-client/active');
+    if (activeClient?.ip) networks.push(activeClient.ip+'/32');
+    if (role===client&&ovpn?.client.enabled) return {plan,networks,ports,clientBusy:true};
+  } else {
+    if (wgServer?.enabled) ports.push(wgServer.listenPort);
+  }
   return {plan,networks,ports};
 }
 function reserved(port) {
@@ -454,4 +467,4 @@ if (require.main===module&&process.argv[2]==='import-client') {
   }
 }
 if (require.main===module && process.argv[2]==='selftest') selftest();
-module.exports={client,changeClient,checkClient,clientPlan,layout,parseProfile,server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};
+module.exports={context,network,overlap,endpoint,rules,ip,ipt,table,auditRoutes,client,changeClient,checkClient,clientPlan,layout,parseProfile,server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};

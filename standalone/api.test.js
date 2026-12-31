@@ -54,8 +54,18 @@ async function fixture(t) {
   const localDns=require('./local-dns');
   let localState=localDns.empty;
   const wg=require('./wireguard');
+  const ov=require('./openvpn');
+  let ovState=structuredClone(ov.empty);
+  ovState.client.remote='provider.example:1194';
   let serverState=wg.server.empty,clientState=wg.client.empty;
   const deviceControl = {
+    openvpn:input=>{
+      if (input!=='list') {
+        try {ovState=ov.change(ovState,input,{networks:[],ports:[]},false);}
+        catch(err) {return {error:err.message};}
+      }
+      return {...ovState,status:{server:{connected:[]},client:{ip:ovState.client.enabled?'10.8.0.3':''}}};
+    },
     wgClient:input=>{
       if (input!=='list') {
         try { clientState=wg.changeClient(clientState,input,{networks:['10.0.0.0/24']}); }
@@ -350,6 +360,20 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   page.once('dialog',d=>d.accept());
   await page.click('#wcToggle');
   await page.waitForSelector('#wcStatus:text("Client off")');
+  await visit('OpenVPN');
+  await page.waitForSelector('#ovSave:enabled');
+  await page.fill('#ovHost','vpn.example.com');
+  await page.click('#ovSave');
+  await page.waitForSelector('#ovSave:enabled');
+  assert.equal(await page.inputValue('#ovHost'),'vpn.example.com');
+  await page.fill('#ovRoutes','192.0.2.0/24');
+  await page.click('#ovSaveClient');
+  page.once('dialog',d=>d.accept());
+  await page.click('#ovClientToggle');
+  await page.waitForSelector('#ovClientStatus:text("Tunnel up")');
+  page.once('dialog',d=>d.accept());
+  await page.click('#ovClientToggle');
+  await page.waitForSelector('#ovClientStatus:text("Client off")');
   await visit('Local DNS');
   await page.waitForSelector('#localDnsSave:enabled');
   await page.selectOption('#localDnsDevice','10.0.0.8');
@@ -1225,4 +1249,14 @@ test('WireGuard client authenticates changes and refuses browser private materia
   assert.equal((await request(path,body)).status,200);
   assert.equal((await request(path,body)).status,409);
   assert.doesNotMatch(await (await request(path)).text(),/privateKey|presharedKey/);
+});
+
+test('OpenVPN requires authentication and rejects stale or private dashboard writes',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/openvpn',body={role:'client',action:'save',revision:0,value:{allowedIPs:['192.0.2.0/24']}};
+  for (const input of [undefined,body]) assert.equal((await request(path,input)).status,401);
+  await login();
+  assert.equal((await request(path,{...body,value:{...body.value,key:'secret'}})).status,409);
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
 });

@@ -43,6 +43,7 @@ function validate(items,{links,ssh,reservations}) {
           r.type!=='forward'||!['tcp','udp'].includes(r.protocol)||!port(r.dport)||!port(r.toPort)||
           typeof r.loopback!=='boolean'||!addr.usable(p,r.toIP)) throw Error('Invalid port or LAN target');
       if (r.protocol==='udp'&&require('./wireguard').reserved(r.dport)) throw Error('WireGuard server port in use');
+      if (r.protocol==='udp'&&require('./openvpn').reserved(r.dport)) throw Error('OpenVPN server port in use');
       if ((r.protocol==='tcp'?[22,ssh,80]:[67,68]).includes(r.dport)||r.dport===53)
         throw Error('Reserved router port');
       if (r.source!=='') addr.destination(r.source);

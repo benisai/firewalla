@@ -1,0 +1,27 @@
+[Unit]
+Description=Firewalla OpenVPN %i
+BindsTo=firewalla-network.service firewalla-hardening.service
+After=firewalla-network.service firewalla-hardening.service
+ConditionPathExists=/etc/firewalla/openvpn.json
+ConditionPathExists=!/etc/firewalla/safeguard-checkpoint
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
+RuntimeDirectory=firewalla-openvpn-%i
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStartPre=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/openvpn.js prepare %i
+ExecStart=/usr/sbin/openvpn --config /run/firewalla-openvpn-%i/tunnel.conf
+ExecStopPost=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/openvpn.js down %i
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=10
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW

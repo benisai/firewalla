@@ -75,6 +75,7 @@ function refreshPage() {
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
+  if (page==='openvpn' && !ovState) loadOpenvpn();
   if (page==='wireguard' && !wgState) {loadWg(); loadClient();}
   if (page==='local-dns' && !localDnsState) loadLocalDns();
   if (page==='ipv6' && !v6State) loadIPv6();
@@ -98,6 +99,7 @@ function route() {
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = link.hash.slice(2);
+  if (page==='openvpn') ovState=null;
   if (page==='wireguard') wcState=wgState=null;
   if (page==='local-dns') localDnsState=null;
   if (page==='ipv6') v6State=null;
@@ -138,7 +140,10 @@ function session(active) {
     natState=null;
     v6State=null;
     localDnsState=null;
-    wcState=wgState=null;
+    ovState=wcState=wgState=null;
+    for (const id of ['ovPeers','ovServerStatus','ovClientStatus','ovError']) el(id).replaceChildren();
+    el('ovServerForm').reset();
+    el('ovClientForm').reset();
     for (const id of ['wgServerForm','wgPeerForm','wgClientForm']) el(id).reset();
     for (const id of ['wgPublic','wgTemplate','wcLocal']) el(id).value='';
     for (const id of ['wgPeers','wcStatus','wgStatus']) el(id).replaceChildren();
@@ -2834,4 +2839,71 @@ el('wgClientForm').onsubmit=e=>{
   if (wcState) loadClient('save',{address:el('wcAddress').value.trim(),endpoint:el('wcEndpoint').value.trim(),
     port:Number(el('wcPort').value),publicKey:el('wcRemote').value.trim(),keepalive:Number(el('wcKeep').value),
     allowedIPs:el('wcRoutes').value.split(',').map(s=>s.trim())});
+};
+
+let ovState=null,ovBusy=false;
+async function loadOpenvpn(role,action,value) {
+  if (ovBusy) return;
+  ovBusy=true;
+  const buttons=['ovServerToggle','ovClientToggle','ovSave','ovSaveClient'];
+  for (const id of buttons) el(id).disabled=true;
+  const error=el('ovError');
+  error.textContent='';
+  try {
+    const reply=await api('/v1/openvpn',action?{revision:ovState.revision,role,action,value}:undefined);
+    if (reply.status===401) return session(false);
+    if (page!=='openvpn'||el('dashboard').hidden) return;
+    if (reply.status===409) {error.textContent=(await reply.json()).error;return;}
+    if (!reply.ok) throw Error();
+    ovState=await reply.json();
+    const {server:s,client:c,status}=ovState;
+    el('ovServerStatus').textContent=!s.enabled?'Server off':status.server.ip?'Listening on UDP '+s.listenPort:'Starting or unavailable. Refresh to check.';
+    el('ovClientStatus').textContent=(c.remote||'No profile')+' · '+(!c.enabled?'Client off':status.client.ip?
+      'Tunnel up at '+status.client.ip:'Connecting or unavailable. Refresh to check.');
+    el('ovServerToggle').textContent=s.enabled?'Disable server':'Enable server';
+    el('ovClientToggle').textContent=c.enabled?'Disconnect':'Connect';
+    el('ovHost').value=s.endpoint;
+    el('ovAddress').value=s.address;
+    el('ovPort').value=s.listenPort;
+    el('ovInternet').checked=s.internet;
+    for (const id of ['ovHost','ovAddress','ovPort']) el(id).disabled=s.enabled||!!s.peers.length;
+    el('ovInternet').disabled=s.enabled;
+    el('ovRoutes').disabled=c.enabled;
+    el('ovRoutes').value=c.allowedIPs.join(', ');
+    el('ovPeers').replaceChildren();
+    for (const p of s.peers) {
+      const row=el('ovPeers').insertRow(),button=document.createElement('button');
+      for (const text of [p.name,p.ip,status.server.connected.includes(p.cn)?'Connected':'Offline']) row.insertCell().textContent=text;
+      button.textContent='Revoke';
+      button.onclick=()=>{if (confirm('Revoke '+p.name+' and disconnect active peers?')) loadOpenvpn('server','revoke',p.cn);};
+      row.insertCell().append(button);
+    }
+  } catch {error.textContent='OpenVPN update failed. Refresh and check the service journal.';}
+  finally {
+    ovBusy=false;
+    el('ovSave').disabled=!ovState||ovState.server.enabled;
+    el('ovSaveClient').disabled=!ovState?.client.remote||ovState.client.enabled;
+    el('ovServerToggle').disabled=!ovState?.server.peers.length;
+    el('ovClientToggle').disabled=!ovState?.client.remote;
+  }
+}
+el('ovRefresh').onclick=()=>loadOpenvpn();
+el('ovServerForm').onsubmit=e=>{
+  e.preventDefault();
+  if (ovState) loadOpenvpn('server','save',{address:el('ovAddress').value.trim(),listenPort:Number(el('ovPort').value),
+    endpoint:el('ovHost').value.trim(),internet:el('ovInternet').checked});
+};
+el('ovClientForm').onsubmit=e=>{
+  e.preventDefault();
+  if (ovState) loadOpenvpn('client','save',{allowedIPs:el('ovRoutes').value.split(',').map(s=>s.trim())});
+};
+el('ovServerToggle').onclick=()=>{
+  const s=ovState.server;
+  if (confirm(s.enabled?'Disconnect peers and close the server?':'Open UDP '+s.listenPort+' on the primary WAN?'))
+    loadOpenvpn('server','enable',!s.enabled);
+};
+el('ovClientToggle').onclick=()=>{
+  const c=ovState.client;
+  if (confirm(c.enabled?'Disconnect and restore normal routing?':'Route main LAN traffic for '+c.allowedIPs.join(', ')+' through '+c.remote+'?'))
+    loadOpenvpn('client','enable',!c.enabled);
 };

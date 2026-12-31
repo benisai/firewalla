@@ -27,6 +27,7 @@
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
     <a href="#/ipv6" aria-label="IPv6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7zM15 8h-3a3 3 0 0 0-3 3v3a3 3 0 1 0 3-3H9"/></svg>IPv6</a>
     <a href="#/wireguard" aria-label="WireGuard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/></svg>WireGuard</a>
+    <a href="#/openvpn" aria-label="OpenVPN"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/></svg>OpenVPN</a>
     <a href="#/nat" aria-label="NAT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18l-5-5M21 17H3l5 5"/></svg>NAT</a>
     <a href="#/addressing" aria-label="Addressing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3zM3 14h18v6H3zM6 7h2m-2 10h2M12 10v4"/></svg>Addressing</a>
     <a href="#/vlans" aria-label="VLANs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v5H8zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"/></svg>VLANs</a>
@@ -98,6 +99,33 @@
     <p id="v6Error" role="alert"></p>
     <div class="adScroll"><table class="table"><thead><tr><th>Action</th><th>Device</th><th>Remote</th><th>Service</th><th>Actions</th></tr></thead><tbody id="v6Rules"></tbody></table></div>
   </section>
+  <section class="panel" data-pages="openvpn" hidden>
+    <div class="bar"><h2>OpenVPN server</h2><button id="ovRefresh">Refresh</button><button id="ovServerToggle" disabled>Enable server</button></div>
+    <p id="ovServerStatus" role="status"></p>
+    <form id="ovServerForm" class="bar">
+      <label>Tunnel gateway <input id="ovAddress" required maxlength="18" placeholder="10.190.0.1/24"></label>
+      <label>Public endpoint <input id="ovHost" maxlength="253" required placeholder="vpn.example.com"></label>
+      <label>UDP port <input id="ovPort" type="number" min="1024" max="65535" required></label>
+      <label><input id="ovInternet" type="checkbox"> Allow primary WAN and internet access</label>
+      <button id="ovSave" class="primary" disabled>Save server</button>
+    </form>
+    <p>Peers can reach the main LAN and gateway DNS. Forward the UDP port on your upstream router. With the server off, save settings and run this on Ubuntu for each device, replacing Laptop with a unique name.</p>
+    <code>sudo env NODE_PATH=/opt/firewalla/firerouter/node_modules /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/openvpn.js issue Laptop</code>
+    <p>Transfer /root/Laptop.ovpn privately, then refresh and enable the server. Revoking a profile reconnects other peers.</p>
+    <div class="table-responsive"><table><thead><tr><th>Profile</th><th>Tunnel IP</th><th>Status</th><th>Actions</th></tr></thead><tbody id="ovPeers"></tbody></table></div>
+  </section>
+  <section class="panel" data-pages="openvpn" hidden>
+    <div class="bar"><h2>OpenVPN client</h2><button id="ovClientToggle" disabled>Connect</button></div>
+    <p id="ovClientStatus" role="status"></p>
+    <p>Disconnect before importing a root-owned 0600 file with one remote and inline credentials. Refresh after import.</p>
+    <code>sudo env NODE_PATH=/opt/firewalla/firerouter/node_modules /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/openvpn.js import /root/provider.ovpn</code>
+    <p>Main LAN IPv4 only. Router DNS, static routes, connected networks, VLANs and IPv6 keep their existing paths. No kill switch. Disconnect the WireGuard client first.</p>
+    <form id="ovClientForm">
+      <label>IPv4 destinations (comma-separated CIDRs, 0.0.0.0/0 for all) <input id="ovRoutes" class="form-control" required maxlength="320" size="34"></label>
+      <button id="ovSaveClient" class="primary" disabled>Save destinations</button>
+    </form>
+  </section>
+  <p data-pages="openvpn" hidden id="ovError" role="alert"></p>
   <section class="panel" data-pages="wireguard" hidden>
     <div class="bar"><h2>WireGuard server</h2><button id="wgRefresh">Refresh</button><button id="wgToggle" disabled>Enable server</button></div>
     <p id="wgStatus" role="status"></p>

@@ -276,3 +276,6 @@ header .brand{gap:10px}
 #traceResult small{display:block;margin-top:5px}
 #ruleTools input{max-width:100%}
 #liveRules input[type=checkbox]{width:17px;height:17px;accent-color:#086455}
+[data-pages="openvpn"] code{display:block;white-space:normal;overflow-wrap:anywhere;margin-bottom:12px;user-select:all}
+[data-pages="openvpn"] p,#ovError{overflow-wrap:anywhere}
+#ovError{color:#a52a2a}
