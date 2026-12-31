@@ -205,16 +205,26 @@ function identity(path,create=false) {
   const publicKey=run('/usr/bin/wg',['pubkey'],privateKey+'\n');
   return {privateKey,publicKey,presharedKey,pskPeer};
 }
-function configure(p,identity,path) {
+// The Ubuntu wg profile reads configs here. The installer and services mount
+// their own tmpfs over this directory, leaving host profiles untouched.
+const configDir='/etc/wireguard';
+function configure(p,identity,apply=wg,base=configDir) {
   // Never use argv or the journal for private material.
   const body=encode({privateKey:identity.privateKey,listenPort:p.listenPort},
     p.peers.map(peer=>peer.publicKey===identity.pskPeer?{...peer,presharedKey:identity.presharedKey}:peer));
-  const fd=fs.openSync(path,'wx',0o600);
+  const folder=fs.mkdtempSync(base+'/firewalla-'),path=folder+'/tunnel.conf';
   try {
-    fs.writeFileSync(fd,body);
-    wg('setconf',p.dev,path);
-  } catch { throw Error('WireGuard rejected the configuration'); }
-  finally { fs.closeSync(fd); fs.unlinkSync(path); }
+    fs.writeFileSync(path,body,{mode:0o600,flag:'wx'});
+    apply('setconf',p.dev,path);
+  } catch(err) {
+    // wg can echo a complete rejected line, including key material.
+    const stderr=String(err.stderr||'');
+    const reason=['Permission denied','Operation not permitted','Address already in use',
+      'No such device','Invalid argument','Configuration parsing error','Invalid configuration',
+      'Unable to resolve address','Unable to modify interface'].find(msg=>stderr.includes(msg))||
+      (['EACCES','EROFS','ENOSPC','ENOENT','ETIMEDOUT'].includes(err.code)?err.code:'exit '+(err.status??'unknown'));
+    throw Error('WireGuard setconf failed on '+p.dev+' ('+reason+')');
+  } finally { fs.rmSync(folder,{recursive:true,force:true}); }
 }
 function transaction(rows,add) {
   const lines=['*filter'];
@@ -272,7 +282,7 @@ function engine(role,path,keys) {
       p.index=link(p.dev).ifindex;
       owned(p);
       write(path,p);
-      configure(p,keys,path+'.conf');
+      configure(p,keys);
       // Replies arrive on the tunnel even though the main default is WAN.
       if (role===client) fs.writeFileSync('/proc/sys/net/ipv4/conf/fwgc0/rp_filter','2\n');
       ip('address','add',p.address,'dev',p.dev);
@@ -467,4 +477,4 @@ if (require.main===module&&process.argv[2]==='import-client') {
   }
 }
 if (require.main===module && process.argv[2]==='selftest') selftest();
-module.exports={context,network,overlap,endpoint,rules,ip,ipt,table,auditRoutes,client,changeClient,checkClient,clientPlan,layout,parseProfile,server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};
+module.exports={configure,configDir,context,network,overlap,endpoint,rules,ip,ipt,table,auditRoutes,client,changeClient,checkClient,clientPlan,layout,parseProfile,server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};

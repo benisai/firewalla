@@ -393,7 +393,26 @@ if [[ ${1:-} == --adblock || ${1:-} == --dns-policy ]]; then
   "$app/standalone/adblock.sh" status
   exit 0
 fi
+wg_selftest() {
+  # Match the two service namespaces. Never mount over the host's configuration.
+  [[ -d /etc/wireguard && ! -L /etc/wireguard ]] || die 'Expected /etc/wireguard from wireguard-tools'
+  unshare --net --mount --propagation private bash -ec '
+    mount -t tmpfs -o mode=0700,nosuid,nodev,noexec tmpfs /etc/wireguard
+    exec "$1" --no-addons "$2" selftest
+  ' wg-check "$1" "$2"
+}
 check_vlan_unit() {
+  local wg_unit target
+  printf '%s\n' '[Service]' 'TemporaryFileSystem=/etc/wireguard:rw,mode=0700,nosuid,nodev,noexec' > "$work/wg-private.conf"
+  for wg_unit in firewalla-device@.service firewalla-network.service; do
+    target="$units/$wg_unit.d/firewalla-wg-private.conf"
+    [[ ! -L $units/$wg_unit.d && ! -L $target ]] || die "Unexpected link at $target"
+    if [[ -e $target ]]; then
+      cmp -s "$work/wg-private.conf" "$target" || die "Unexpected existing $target"
+    else
+      touch "$work/new-$wg_unit-wg"
+    fi
+  done
   if [[ -e $units/firewalla-openvpn@.service || -L $units/firewalla-openvpn@.service ]]; then
     [[ ! -L $units/firewalla-openvpn@.service ]] && cmp -s "$work/app/standalone/firewalla-openvpn@.service" "$units/firewalla-openvpn@.service" || die 'Unexpected OpenVPN unit'
   else
@@ -418,6 +437,13 @@ check_vlan_unit() {
   fi
 }
 install_vlan_unit() {
+  local wg_unit
+  for wg_unit in firewalla-device@.service firewalla-network.service; do
+    if [[ -f $work/new-$wg_unit-wg ]]; then
+      install -D -m 0644 "$work/wg-private.conf" "$units/$wg_unit.d/firewalla-wg-private.conf"
+      systemctl daemon-reload
+    fi
+  done
   if [[ -f $work/new-openvpn-unit ]]; then
     install -m 0644 "$work/app/standalone/firewalla-openvpn@.service" "$units/"
     systemctl daemon-reload
@@ -436,6 +462,13 @@ install_vlan_unit() {
   fi
 }
 rollback_vlan_unit() {
+  local wg_unit
+  for wg_unit in firewalla-device@.service firewalla-network.service; do
+    if [[ -f $work/new-$wg_unit-wg ]]; then
+      rm -f "$units/$wg_unit.d/firewalla-wg-private.conf"
+      systemctl daemon-reload
+    fi
+  done
   if [[ -f $work/new-openvpn-unit ]]; then
     rm -f "$units/firewalla-openvpn@.service"
     systemctl daemon-reload
@@ -486,7 +519,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
         apt-get install -y --no-install-recommends wireguard-tools openvpn
       fi
       modprobe wireguard || die 'Missing kernel WireGuard support'
-      unshare --net "$app/bin/node" --no-addons "$work/app/standalone/wireguard.js" selftest
+      wg_selftest "$app/bin/node" "$work/app/standalone/wireguard.js"
       modprobe tun || die 'Missing kernel TUN support'
       unshare --net "$app/bin/node" --no-addons "$work/app/standalone/openvpn.js" selftest
       panel=ovServerForm
@@ -1003,7 +1036,7 @@ chmod 755 "$new" "$new/.standalone" "$bundle"
     modprobe tun
     unshare --net bin/node --no-addons standalone/openvpn.js selftest
     modprobe wireguard
-    unshare --net bin/node --no-addons standalone/wireguard.js selftest
+    wg_selftest bin/node standalone/wireguard.js
   fi
   unshare --net bin/node --no-addons standalone/geo.js selftest
   bin/node --no-addons -e 'require("./standalone/hardening"); require("./standalone/main"); require("./api/app-local"); require("./firerouter/core/standalone")'

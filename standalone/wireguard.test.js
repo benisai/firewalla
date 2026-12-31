@@ -116,3 +116,30 @@ test('client rollback removes only successfully installed split routes and rules
   assert.throws(()=>control.route(spec),/in use/);
   assert.equal(rows.rule.length,1);
 });
+
+test('wg setconf uses a private file, removes it on failure and never echoes rejected keys',t=>{
+  const fs=require('node:fs'),dir=fs.mkdtempSync(require('node:os').tmpdir()+'/wg-config-');
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  assert.equal(wg.configDir,'/etc/wireguard');
+  const keys={privateKey:Buffer.alloc(32,4).toString('base64'),presharedKey:Buffer.alloc(32,5).toString('base64'),pskPeer:peer.publicKey};
+  for (const p of [wg.serverPlan(enabled,ctx),wg.clientPlan(active,ctx)]) {
+    const inspect=(action,dev,path)=>{
+      assert.equal(action,'setconf');
+      assert.equal(dev,p.dev);
+      assert.ok(path.startsWith(dir+'/firewalla-'));
+      assert.equal(fs.statSync(path).mode&0o777,0o600);
+      const body=fs.readFileSync(path,'utf8');
+      assert.ok(body.includes(keys.privateKey)&&body.includes(keys.presharedKey));
+    };
+    wg.configure(p,keys,inspect,dir);
+    assert.deepEqual(fs.readdirSync(dir),[]);
+    for (const msg of ['Permission denied','Configuration parsing error']) {
+      const reject=(...args)=>{
+        inspect(...args);
+        throw Object.assign(Error(keys.privateKey),{stderr:msg+' '+keys.presharedKey});
+      };
+      assert.throws(()=>wg.configure(p,keys,reject,dir),{message:'WireGuard setconf failed on '+p.dev+' ('+msg+')'});
+      assert.deepEqual(fs.readdirSync(dir),[]);
+    }
+  }
+});
