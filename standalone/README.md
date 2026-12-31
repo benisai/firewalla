@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 8D
+## Project checklist through Phase 8E
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -32,6 +32,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 8B. [Multiple IPv4 LANs on tagged interfaces](../CHG-NOTES/phase-8b-lans.md).
 - [x] 8C. [Network segmentation and inter-LAN access](../CHG-NOTES/phase-8c-segments.md).
 - [x] 8D. [Multi-WAN and automatic failover](../CHG-NOTES/phase-8d-multi-wan.md).
+- [x] 8E. [Policy-based routing](../CHG-NOTES/phase-8e-policy-routing.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -808,3 +809,19 @@ One WAN remains the default until an administrator enables the backup.
 - [x] Include an isolated Linux route and firewall test in the installer.
 - [ ] On Ubuntu verify both upstreams, DNS, the observed public IP and the security audit during failover.
 - [ ] Test upstream loss with carrier, cable loss, failback, reboot without primary, VLAN changes and disabling from LAN.
+
+### Phase 8E — Policy-based routing
+
+Run `sudo bash install-firewalla-ubuntu.sh --policy-routing` on a confirmed
+6Z or later router with device controls. This includes 8A–8D. The interactive
+installer includes the same controls. Enable [WAN failover](DASHBOARD.md#wan-failover)
+before adding [routing preferences](DASHBOARD.md#policy-based-routing).
+
+- [x] Save, change and remove device, group and routed VLAN preferences.
+- [x] Resolve device overrides first and let administrators order overlapping groups.
+- [x] Preserve local routes, DNS redirection, device policy and inter-LAN filtering.
+- [x] Reconcile group membership, active VLANs, backup health and DHCP gateway changes.
+- [x] Test authenticated changes, scope validation, precedence, cleanup and routing audit failures.
+- [ ] Verify distinct external IPv4 addresses on live clients with two WANs and a tagged switch.
+- [ ] Check failover, recovery, reboot, withdrawals, a blocked client and inter-VLAN isolation on Ubuntu.
+- [ ] Run `sudo bash install-firewalla-ubuntu.sh --security` after the next WAN check.

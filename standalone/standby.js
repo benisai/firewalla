@@ -96,22 +96,22 @@ function overlay({name,gateway,source}) {
     ['rule','priority','30811',...(source?['not','from',source]:[]),'lookup','30811']
   ];
 }
-function controller(exec=ip,path=journal) {
-  const list=()=>JSON.parse(exec('-j','rule','show')).filter(r=>[30810,30811].includes(r.priority));
-  const routes=()=>JSON.parse(exec('-j','route','show','table','all')).filter(r=>Number(r.table)===30811);
+function controller(exec=ip,path=journal,layout=overlay,table=30811) {
+  const list=()=>JSON.parse(exec('-j','rule','show')).filter(r=>[table-1,table].includes(r.priority));
+  const routes=()=>JSON.parse(exec('-j','route','show','table','all')).filter(r=>Number(r.table)===table);
   function free() {
-    if (list().length || routes().length) throw Error('Standby routing table or priority already in use');
+    if (list().length || routes().length) throw Error('Routing table or priority already in use: '+table);
   }
   function reset() {
     const old=optional(path);
     if (!old) return;
-    const rows=overlay(old);
+    const rows=layout(old);
     while (old.count) {
       const [kind,...args]=rows[old.count-1];
       // A disappearing NIC may already have removed its route. Only undo
       // exact matches, never flush a table or delete by priority alone.
       const exists=()=>kind==='route'?routes().some(r=>r.dev===old.name && r.gateway===old.gateway):
-        list().some(r=>r.priority===Number(args[1]));
+        list().some(r=>r.priority===Number(args[args.indexOf('priority')+1]));
       if (exists()) exec(kind,'del',...args);
       old.count--;
       save(path,old);
@@ -127,7 +127,7 @@ function controller(exec=ip,path=journal) {
     free();
     let count=0;
     try {
-      for (const [kind,...args] of overlay(next)) {
+      for (const [kind,...args] of layout(next)) {
         save(path,{...next,count:++count});
         exec(kind,'add',...args);
       }
@@ -138,7 +138,10 @@ function controller(exec=ip,path=journal) {
 const {route,free,reset}=controller();
 
 function lifecycle(open) {
-  if (!open) reset();
+  if (!open) {
+    reset();
+    require('./policy-routing').runtime(controller).reset();
+  }
   const config=optional(open?file:live);
   if (!config) return;
   const plan=main();
@@ -172,6 +175,7 @@ async function probe(name) {
 async function watch() {
   const {primary,name,mac}=read(live);
   const config={default:{type:'primary_standby',viaIntfs:[primary],backup:{viaIntfs:[name]}}};
+  const policies=require('./policy-routing').runtime(controller);
   let state={active:primary};
   for (;;) {
     const links=inventory(),link=links.find(l=>l.ifname===name);
@@ -189,7 +193,8 @@ async function watch() {
     // Without a primary default Linux selects the remaining networkd route immediately.
     const active=!retained && backup?name:next.active;
     if (active!==state.active) console.log('WAN selected',active);
-    state={...next,name,active,primaryGateway:upstream?.gateway,gateway:backup?.gateway,checkedAt:Date.now()};
+    const routingPolicy=policies.sync(b?{name,gateway:backup.gateway}:null,()=>[main(),...tagged(true)]);
+    state={...next,name,active,routingPolicy,primaryGateway:upstream?.gateway,gateway:backup?.gateway,checkedAt:Date.now()};
     save(health,state,0o644);
     await new Promise(resolve=>setTimeout(resolve,10000));
   }
@@ -233,5 +238,6 @@ function selftest() {
   for (const [kind,...args] of rows.reverse()) ip(kind,'del',...args);
   free();
   if (dev('192.0.2.1')!=='primary') throw Error('Failback check failed');
+  require('./policy-routing').selftest(lans,ip,dev);
   firewall(lans,'backup',false,routing,lans[0].network);
 }

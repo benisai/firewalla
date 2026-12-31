@@ -69,6 +69,7 @@ async function check() {
   } finally { archive.close(); }
   require('./vlans');
   require('./standby');
+  require('./policy-routing');
   require('./main');
   require('./monitor');
   require('./speed');

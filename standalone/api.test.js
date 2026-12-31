@@ -41,8 +41,16 @@ async function fixture(t) {
   let doh='off';
   const family={native:true,updated:{},family:{default:false,devices:{}},safeSearch:{default:false,devices:{}}};
   let vlans={parent:'lan0',revision:0,items:[]};
-  let backup=null;
+  let backup=null,wanState={revision:0,rules:[]};
   const deviceControl = {
+    wanPolicies:input=>{
+      if (input!=='list') {
+        if (!backup) return {error:'invalid'};
+        wanState=require('./policy-routing').change(wanState,input,groups,vlans.items);
+      }
+      return {state:wanState,backup,vlans:vlans.items,health:{checkedAt:Date.now(),
+        routingPolicy:{revision:wanState.revision,available:true}}};
+    },
     standby:r=>{
       if (r!=='list') {
         if (r.previous!==backup || ![null,'wan1'].includes(r.backup)) return {error:'invalid'};
@@ -391,6 +399,12 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   page.once('dialog',dialog=>dialog.accept());
   await page.click('#standbyApply');
   await page.waitForSelector('#standbyStatus:text("Selected WAN: wan1")');
+  await page.waitForSelector('#wanPolicySave:enabled');
+  await page.selectOption('#wanPolicyScope',mac);
+  await page.click('#wanPolicySave');
+  await page.waitForSelector('#wanPolicyRows td:text("Backup")');
+  await page.click('#wanPolicyRows button:text("Remove")');
+  await page.waitForSelector('#wanPolicyStatus:text("No preferences")');
   page.once('dialog',dialog=>dialog.accept());
   await page.click('#standbyApply');
   await page.waitForSelector('#standbyStatus:text("Off.")');
@@ -973,4 +987,19 @@ test('standby management requires login and rejects stale or malformed selection
   assert.equal((await request(path,body)).status,409);
   assert.equal((await (await request(path)).json()).backup,'wan1');
   assert.equal((await request(path,{previous:'wan1',backup:null})).status,200);
+});
+
+test('WAN preferences authenticate, validate LAN targets and reject stale requests',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/policy/routes',body={revision:0,rules:[{scope:mac,wan:'backup'}]};
+  for (const input of [undefined,body]) assert.equal((await request(path,input)).status,401);
+  await login();
+  assert.equal((await request(path,body)).status,409);
+  await request('/v1/standby',{previous:null,backup:'wan1'});
+  for (const scope of ['02:00:00:00:00:99','vlan:100','tag:99','wan0']) {
+    assert.equal((await request(path,{revision:0,rules:[{scope,wan:'primary'}]})).status,400);
+  }
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
+  assert.deepEqual((await (await request(path)).json()).state.rules,body.rules);
 });

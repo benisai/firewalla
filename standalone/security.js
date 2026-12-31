@@ -124,6 +124,8 @@ function main() {
     run('systemctl','is-active','--quiet','firewalla-standby.service');
     const status=JSON.parse(fs.readFileSync('/run/firewalla-network/wan-health.json','utf8'));
     requireState(status.name===backup && Date.now()-status.checkedAt<60000,'Standby probes stale');
+    if (fs.existsSync('/etc/firewalla/wan-policies.json'))
+      require('./policy-routing').audit(JSON.parse(read('wan-policies.json')),status,run);
   }
   firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup);
   listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);

@@ -32,7 +32,7 @@ const RT_MAIN = "main";
 
 const RT_TYPE_VC = "RT_TYPE_VC";
 const RT_TYPE_REG = "RT_TYPE_REG";
-const MASK_REG = "0x1ff";
+const {MASK_REG,_policyRuleArgs} = require('./policy_rule');
 const MASK_VC = "0xfc00";
 const MASK_ALL = "0xffff";
 
@@ -140,27 +140,6 @@ async function createCustomizedRoutingTable(tableName, type = RT_TYPE_REG) {
         resolve(ret);
     });
   });
-}
-
-// argv, never a shell string: table names are built from interface names in the network config
-function _policyRuleArgs(from, iif, tableName, priority, fwmark) {
-  const args = ["from", String(from || "all")];
-  if (fwmark) {
-    if (_.isString(fwmark) && fwmark.includes("/")) {
-      const mark = Number(fwmark.split("/")[0]).toString(16);
-      const mask = Number(fwmark.split("/")[1]).toString(16);
-      args.push("fwmark", `0x${mark}/0x${mask}`);
-    } else {
-      const mark = Number(fwmark).toString(16);
-      args.push("fwmark", `0x${mark}`);
-    }
-  }
-  if (iif && iif !== "")
-    args.push("iif", String(iif));
-  args.push("lookup", String(tableName));
-  if (priority)
-    args.push("priority", String(priority));
-  return args;
 }
 
 async function createPolicyRoutingRule(from, iif, tableName, priority, fwmark, af = 4) {

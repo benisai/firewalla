@@ -163,6 +163,9 @@ function handle(request,locked=false) {
   let next;
   try {
     next=change(current,request);
+    if (request.original && !next.items.some(v=>v.vid===request.original && routing.routed(v)) &&
+        require('./policy-routing').referenced('vlan:'+request.original))
+      throw Error('Remove the WAN preference first');
     if (!accessEdit && next.items.some(v=>v.ipv4)) {
       const {wan}=read('/run/firewalla-network/active.json');
       const old=current.items.find(v=>v.vid===request.original);

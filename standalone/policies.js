@@ -237,6 +237,8 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   } else if (grouping) {
     if (Object.keys(request).length!==1) throw Error('Invalid group request');
     groups=groupsCore.change(priorGroups,request.group,null,now);
+    if (request.group.value===null && require('./policy-routing').referenced('tag:'+request.group.uid,config))
+      throw Error('Remove the WAN preference before deleting this group');
   } else if (action==='device') {
     if (!request || (!scheduling && !changingIsolation && typeof request.blocked !== 'boolean') || !validMac(request.mac) ||
         Object.keys(request).length !== 2) throw Error('Invalid device request');
@@ -421,7 +423,9 @@ function main(action, arg) {
     setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
-  const state = Object.hasOwn(message||{},'standby') && Object.keys(message).length===1 ?
+  const state = Object.hasOwn(message||{},'wanPolicies') && Object.keys(message).length===1 ?
+    require('./policy-routing').handle(message.wanPolicies) :
+    Object.hasOwn(message||{},'standby') && Object.keys(message).length===1 ?
     require('./standby').handle(message.standby) :
     Object.hasOwn(message||{},'vlan') && Object.keys(message).length===1 ?
     require('./vlans').handle(message.vlan) :

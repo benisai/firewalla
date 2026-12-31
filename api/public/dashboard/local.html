@@ -482,6 +482,18 @@
       <p>IPv4 only. The router pings 1.1.1.1 and 8.8.8.8 on each uplink about every 10 seconds. Three failed checks trigger failover to a healthy backup. Three successful checks restore the primary. Existing sessions may disconnect.</p>
     </section>
     <section class="panel" data-pages="network">
+      <div class="bar"><h2>Policy-based routing</h2><button id="wanPolicyRefresh">Refresh</button></div>
+      <p>Prefer a WAN for IPv4 internet traffic. Device rules take priority over groups, then VLANs. The first matching group wins. Local access rules still apply.</p>
+      <form id="wanPolicyForm" class="bar">
+        <label>Device, group or VLAN <select id="wanPolicyScope" required></select></label>
+        <label>Preferred WAN <select id="wanPolicyLink"><option value="backup">Backup</option><option value="primary">Primary</option></select></label>
+        <button class="primary" id="wanPolicySave" disabled>Save preference</button>
+      </form>
+      <p id="wanPolicyStatus" role="status"></p>
+      <div class="adScroll"><table class="table"><thead><tr><th>Target</th><th>Preferred WAN</th><th>Actions</th></tr></thead><tbody id="wanPolicyRows"></tbody></table></div>
+      <p>Preferences follow failover when a WAN is unavailable. They can use metered data. Remove a preference before deleting its group or VLAN.</p>
+    </section>
+    <section class="panel" data-pages="network">
       <div class="bar"><h2>DNS over HTTPS</h2><span id="dohState" role="status"></span></div>
       <p>Encrypt upstream lookups from the LAN resolver, including devices exempt from ad blocking. If the provider goes offline, uncached lookups fail until it recovers or you switch providers.</p>
       <form id="dohForm" class="dnsTools">

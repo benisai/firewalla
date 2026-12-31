@@ -192,6 +192,29 @@ Check `sudo systemctl status firewalla-standby` and
 only when configured. Management over a failed WAN can disconnect, so keep
 LAN or console access during testing.
 
+## Policy-based routing
+
+1. Enable **Network → WAN failover** and confirm both uplinks are reachable.
+2. In **Network → Policy-based routing**, select a LAN device, group or
+   enabled routed VLAN. Choose **Backup** or **Primary** and save. Selecting
+   the same target again updates its preference. Up to 64 targets are supported.
+3. Wait for the next WAN check (usually 10–15 seconds). Start a new IPv4
+   connection from the client and verify the public address. The dashboard's
+   own speed tests run on Ubuntu and do not represent client routing.
+
+A device wins over its groups. The first matching group wins over other groups
+and the VLAN. Use **Move up** to change group priority. For example, prefer
+Backup for a Guest VLAN and Primary for one laptop on it. **Remove** lets
+the next matching rule or ordinary failover decide. Remove dependent rules
+before deleting a group or disabling, deleting or retagging a VLAN.
+
+Backup sends internet traffic through the secondary while its health check
+passes. Primary follows normal primary/standby failover and overrides broader
+Backup rules. Either preference can use the other WAN during an outage.
+Disabling failover pauses preferences. They resume when a backup is enabled.
+Changes can interrupt connections. Local routes, router-generated traffic,
+gateway DNS lookups, IPv6 policy and LAN access permissions are unchanged.
+
 ## VLANs
 
 Use **VLANs** to create a tagged interface on the confirmed LAN. Leave the

@@ -125,6 +125,9 @@ function session(active) {
     clearAlerts();
     resetVlan();
     standbyState=null;
+    wanPolicyState=null;
+    for (const id of ['wanPolicyStatus','wanPolicyScope','wanPolicyRows']) el(id).replaceChildren();
+    el('wanPolicySave').disabled=true;
     for (const id of ['standbyStatus','standbyNic','standbyPrimary']) el(id).replaceChildren();
     vlanState=null;
     for (const id of ['segmentRows','segmentFrom','segmentTo','segmentSummary']) el(id).replaceChildren();
@@ -2306,6 +2309,7 @@ async function loadStandby(change) {
     const state=await reply.json();
     if (el('dashboard').hidden || page!=='network') return;
     standbyState=state;
+    loadWanPolicies();
     const {health,backup,primary,candidates}=state;
     const old=select.value;
     select.replaceChildren();
@@ -2338,3 +2342,62 @@ el('standbyForm').onsubmit=e=>{
       'Disable failover? Connections using the backup may disconnect.')) loadStandby({previous,backup});
 };
 setInterval(()=>{if (page==='network' && !document.hidden && !el('dashboard').hidden && standbyState?.backup) loadStandby();},15000);
+
+let wanPolicyState=null,wanPolicyBusy=false;
+async function loadWanPolicies(rules) {
+  if (wanPolicyBusy || !data) return;
+  const version=generation,status=el('wanPolicyStatus'),select=el('wanPolicyScope');
+  wanPolicyBusy=true;
+  el('wanPolicySave').disabled=true;
+  try {
+    const reply=await api('/v1/policy/routes',rules?{revision:wanPolicyState.revision,rules}:undefined);
+    if (reply.status===401) return session(false);
+    if (!reply.ok) throw Error([400,409].includes(reply.status)?'Check the target and refresh before retrying.':'Routing preferences unavailable.');
+    const {state,backup,health,vlans}=await reply.json();
+    if (version!==generation || page!=='network' || el('dashboard').hidden) return;
+    wanPolicyState=state;
+    const names=ruleScopes(),old=select.value;
+    for (const {vid,name} of vlans) names.set('vlan:'+vid,'VLAN '+vid+' · '+name);
+    select.replaceChildren(new Option('Choose a target',''));
+    for (const [key,label] of names) select.add(new Option(label,key,false,key===old));
+    select.disabled=el('wanPolicyLink').disabled=el('wanPolicySave').disabled=!backup;
+    el('wanPolicyRows').replaceChildren();
+    const rank=s=>s.startsWith('vlan:')?2:s.startsWith('tag:')?1:0;
+    let priorGroup;
+    for (const r of [...state.rules].sort((a,b)=>rank(a.scope)-rank(b.scope))) {
+      const actions=row('wanPolicyRows',[names.get(r.scope)||r.scope,r.wan==='primary'?'Primary':'Backup']).insertCell();
+      if (rank(r.scope)===1) {
+        if (priorGroup && backup) {
+          const previous=priorGroup;
+          const up=document.createElement('button');
+          up.textContent='Move up';
+          up.onclick=()=>loadWanPolicies(state.rules.map(item=>item===r?previous:item===previous?r:item));
+          actions.append(up);
+        }
+        priorGroup=r;
+      }
+      const remove=document.createElement('button');
+      remove.textContent='Remove';
+      remove.onclick=()=>loadWanPolicies(state.rules.filter(item=>item!==r));
+      actions.append(remove);
+    }
+    const policy=health?.routingPolicy;
+    status.textContent=!backup?'Enable WAN failover first. Saved preferences are paused.':
+      policy?.error?'Unable to apply preferences. Check the standby journal.':
+      !state.rules.length?'No preferences. Traffic follows automatic failover.':
+      !health || Date.now()-health.checkedAt>60000?'Waiting for current WAN health.':
+      policy?.revision!==state.revision?'Saved. Waiting for the next WAN check.':
+      !policy.available?'Backup unavailable. Using automatic routing.':state.rules.length+' of 64 preferences applied.';
+  } catch(err) { status.textContent=err.message; }
+  finally { wanPolicyBusy=false; }
+}
+el('wanPolicyRefresh').onclick=()=>loadWanPolicies();
+el('wanPolicyForm').onsubmit=e=>{
+  e.preventDefault();
+  if (!wanPolicyState || wanPolicyBusy) return;
+  const scope=el('wanPolicyScope').value,wan=el('wanPolicyLink').value;
+  const rules=[...wanPolicyState.rules],i=rules.findIndex(r=>r.scope===scope);
+  if (i<0 && rules.length>=64) { el('wanPolicyStatus').textContent='Remove a preference before adding another.'; return; }
+  rules[i<0?rules.length:i]={scope,wan};
+  loadWanPolicies(rules);
+};

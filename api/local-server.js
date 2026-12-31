@@ -54,6 +54,7 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
       return {enabled:existsSync('/etc/firewalla/wan-web.enabled')};
     }
   },
+  wanPolicies: wanPolicies=>sendDevice({wanPolicies}),
   standby: standby=>sendDevice({standby}),
   vlan: vlan=>sendDevice({vlan}),
   wanWeb: enabled => sendDevice(enabled ? 'wan-web-on' : 'wan-web-off'),
@@ -473,6 +474,25 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     try { res.json((await deviceControl.quotas(input,groups.revision)).quotas); }
     catch { res.sendStatus(503); }
   });
+  async function wanPolicies(req,res) {
+    const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
+    if (!blocks || !deviceControl?.wanPolicies) return res.sendStatus(503);
+    try {
+      const current=await deviceControl.wanPolicies('list');
+      if (req.method==='GET') return res.json(current);
+      if (req.body?.revision!==current.state.revision) return res.sendStatus(409);
+      const known=new Set([...auto.approved,...devices.filter(d=>
+        interfaces.some(i=>i.type==='lan' && i.uuid===d.intf)).map(d=>d.mac)]);
+      try {
+        require('../standalone/policy-routing').change(current.state,req.body,policies.groups||groupsCore.empty,current.vlans,known);
+      } catch { return res.sendStatus(400); }
+      const result=await deviceControl.wanPolicies(req.body);
+      if (result.error) return res.sendStatus(409);
+      res.json(result);
+    } catch { res.sendStatus(503); }
+  }
+  app.get('/v1/policy/routes',wanPolicies);
+  app.post('/v1/policy/routes',wanPolicies);
   app.post('/v1/policy/qos',async (req,res)=>{
     const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
     if (!blocks || !deviceControl?.qos) return res.sendStatus(503);

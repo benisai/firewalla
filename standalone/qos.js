@@ -42,15 +42,19 @@ function change(old,next,groups,known) {
 // group owns any remaining member, even if that member has other tags.
 function classes(state,groups) {
   check(state);
+  return [{id:1,priority:'normal',members:[]},...assignMembers(state.rules,groups)
+    .map((item,i)=>({...item,id:i+2}))];
+}
+function assignMembers(rules,groups) {
   const assigned=new Set();
-  const result=[{id:1,priority:'normal',members:[]}];
-  for (const item of [...state.rules].sort((a,b)=>Number(tag(a.scope))-Number(tag(b.scope)))) {
+  const result=[];
+  for (const item of [...rules].sort((a,b)=>Number(tag(a.scope))-Number(tag(b.scope)))) {
     const macs=tag(item.scope)?groups.items.find(g=>'tag:'+g.uid===item.scope)?.members||[]:[item.scope];
     validate(macs);
     const members=macs.filter(m=>!assigned.has(m));
     if (!members.length) continue;
     members.forEach(m=>assigned.add(m));
-    result.push({...item,id:result.length+1,members});
+    result.push({...item,members});
   }
   return result;
 }
@@ -159,5 +163,5 @@ function selftest() {
     }
   } finally { m.remove(); fs.rmdirSync(runtime); }
 }
-module.exports={empty,check,change,classes,plan,manager,selftest};
+module.exports={empty,check,change,classes,assignMembers,plan,manager,selftest};
 if (require.main===module && process.argv[2]==='selftest') selftest();
