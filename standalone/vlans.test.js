@@ -19,19 +19,20 @@ function kernel() {
     if (args[1]==='add') {
       const value=key=>args[args.indexOf(key)+1];
       assert.equal(args[3],parent);
-      links.push({ifname:value('name'),ifalias:value('alias'),link:parent,flags:[],stats64:{rx:{bytes:34},tx:{bytes:20}},
+      links.push({ifname:value('name'),ifindex:links.length+2,link:parent,flags:[],stats64:{rx:{bytes:34},tx:{bytes:20}},
         linkinfo:{info_kind:'vlan',info_data:{id:Number(value('id')),protocol:'802.1q'}}});
     } else {
       assert.match(args[3],/^fwv\d+$/);
       const index=links.findIndex(i=>i.ifname===args[3]);
       assert.ok(index>=2);
       if (args[1]==='delete') links.splice(index,1);
+      else if (args[4]==='alias') links[index].ifalias=args[5];
       else if (args.at(-1)==='up') links[index].flags=['UP','LOWER_UP'];
       else if (args.at(-1)==='down') links[index].flags=[];
       else assert.deepEqual(args.slice(4),['arp','off','addrgenmode','none']);
     }
   };
-  return {links,commands,driver:manager(parent,run)};
+  return {links,commands,run,driver:manager(parent,run)};
 }
 
 test('FireRouter 802.1Q command and strict parent, tag, revision and label validation',()=>{
@@ -55,7 +56,7 @@ test('create, reapply, rename, retag, disable, restore and remove leave both phy
   assert.equal(live.carrier,true);
   save(one);
   save(change(state,{...request,revision:1,original:20,item:{...item,name:'Guest 2'}}));
-  assert.equal(commands.length,3);
+  assert.equal(commands.length,4);
   const retagged=change(state,{...request,revision:2,original:20,item:{...item,vid:4094}});
   save(retagged);
   assert.equal(links[2].ifname,'fwv4094');
@@ -67,14 +68,14 @@ test('create, reapply, rename, retag, disable, restore and remove leave both phy
 });
 
 test('foreign names, other owners and existing tags are never removed',()=>{
-  for (const replacement of [{ifalias:'external'},{ifname:'other'},{master:'br0'},{link:'enp4s0'}]) {
+  for (const replacement of [{ifalias:undefined},{ifalias:'external'},{ifname:'other'},{master:'br0'},{link:'enp4s0'}]) {
     const {driver,links,commands}=kernel();
     driver.apply(empty,one,()=>{});
     Object.assign(links[2],replacement);
     assert.throws(()=>driver.apply(empty,one,()=>{}),/in use/);
     driver.apply(one,empty,()=>{});
     assert.equal(links.length,3);
-    assert.equal(commands.length,3);
+    assert.equal(commands.length,4);
   }
 });
 
@@ -85,4 +86,23 @@ test('failure to persist a retag restores the prior interface',()=>{
   assert.throws(()=>driver.apply(one,next,()=>{throw Error('disk full');}),/disk full/);
   assert.equal(links.length,3);
   assert.equal(driver.view(one).items[0].status,'enabled');
+});
+
+test('tag only the newly created down link and verify the alias before activation',()=>{
+  const {driver,commands,links}=kernel();
+  driver.apply(empty,one,()=>{});
+  assert.ok(!commands[0].includes('alias'));
+  assert.deepEqual(commands[1],['link','set','dev','fwv20','alias','firewalla:enp5s0:20']);
+  assert.equal(links[2].ifalias,'firewalla:enp5s0:20');
+  assert.equal(commands.at(-1).at(-1),'up');
+});
+
+test('a failed alias command keeps the initial error and never deletes an unowned link',()=>{
+  const {run,commands}=kernel();
+  const driver=manager(parent,(...args)=>{
+    if (args[4]==='alias') throw Error('alias command failed');
+    return run(...args);
+  });
+  assert.throws(()=>driver.apply(empty,one,()=>assert.fail()),/alias command failed/);
+  assert.equal(commands.length,1);
 });

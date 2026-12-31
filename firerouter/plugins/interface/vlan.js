@@ -16,11 +16,11 @@
 'use strict';
 
 const {toBoundedInt,isValidIntfName}=require('../../util/validation');
-function add(intf,name,id,alias) {
+function add(intf,name,id) {
   const vid=toBoundedInt(id,1,4094);
   if (!vid || !isValidIntfName(intf) || !isValidIntfName(name) || name===intf)
     throw Error('Invalid VLAN interface or ID');
-  return ['link','add','link',intf,'name',name,...(alias?['alias',alias]:[]),
+  return ['link','add','link',intf,'name',name,
     'type','vlan','id',String(vid),'protocol','802.1Q'];
 }
 module.exports={add};

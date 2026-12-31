@@ -37,18 +37,21 @@ function change(state,request) {
 
 function manager(parent,run=ip) {
   const list=()=>JSON.parse(run('-j','-s','-d','link','show'));
-  function inspect(links,id) {
+  function inspect(links,id,justCreated=false) {
     const lower=links.find(i=>i.ifname===parent);
     const matches=links.filter(i=>i.ifname===name(id) || (lower &&
       (i.link===parent || i.link_index===lower.ifindex) && i.linkinfo?.info_kind==='vlan' && i.linkinfo.info_data?.id===id));
     if (!matches.length) return {status:'missing'};
     const i=matches[0];
-    if (matches.length!==1 || !lower || i.ifname!==name(id) || i.ifalias!==alias(parent,id) ||
+    if (matches.length!==1 || !lower || i.ifname!==name(id) ||
         (i.link!==parent && i.link_index!==lower.ifindex) || i.master ||
         i.linkinfo?.info_kind!=='vlan' || i.linkinfo.info_data?.id!==id ||
         i.linkinfo.info_data.protocol?.toLowerCase()!=='802.1q') return {status:'conflict'};
+    if (justCreated && !i.ifalias && !i.flags.includes('UP') && Number.isInteger(i.ifindex))
+      return {status:'new',index:i.ifindex};
+    if (i.ifalias!==alias(parent,id)) return {status:'conflict'};
     const stats=i.stats64||i.stats;
-    return {status:i.flags.includes('UP')?'enabled':'down',carrier:i.flags.includes('LOWER_UP'),
+    return {index:i.ifindex,status:i.flags.includes('UP')?'enabled':'down',carrier:i.flags.includes('LOWER_UP'),
       rx:stats?.rx?.bytes,tx:stats?.tx?.bytes};
   }
   function view(state) {
@@ -69,13 +72,25 @@ function manager(parent,run=ip) {
       run('link','delete','dev',name(id));
     }
     function create(id) {
-      run(...add(parent,name(id),id,alias(parent,id)));
+      run(...add(parent,name(id),id));
       try {
+        // Linux may ignore IFLA_IFALIAS on NEWLINK. Set it on the verified
+        // down link, then require normal ownership before bringing it up.
+        const created=inspect(list(),id,true);
+        if (created.status!=='new') throw Error('Unexpected VLAN after creation: '+created.status);
+        run('link','set','dev',name(id),'alias',alias(parent,id));
+        const owned=inspect(list(),id);
+        if (owned.status!=='down' || owned.index!==created.index)
+          throw Error('VLAN alias or interface index verification failed');
         // An unnumbered link must not advertise the main LAN's addresses.
         run('link','set','dev',name(id),'arp','off','addrgenmode','none');
         run('link','set','dev',name(id),'up');
         if (get(id)!=='enabled') throw Error('VLAN activation failed');
-      } catch(err) { remove(id); throw err; }
+      } catch(err) {
+        try { remove(id); }
+        catch (cleanup) { console.error('VLAN cleanup skipped or failed:',cleanup.message); }
+        throw err;
+      }
     }
     try {
       const links=list();
@@ -147,7 +162,11 @@ if (require.main===module) {
   const test=manager('testlan');
   const empty={revision:0,parent:'testlan',items:[]};
   const one={...empty,items:[{vid:20,name:'Test',enabled:true}]};
-  test.apply(empty,one,()=>{});
+  try { test.apply(empty,one,()=>{}); }
+  catch (err) {
+    console.error('Isolated VLAN test:',ip('-j','-d','link','show'));
+    throw err;
+  }
   if (JSON.parse(ip('-j','address','show','dev',name(20)))[0].addr_info?.length)
     throw Error('Unexpected address on VLAN');
   test.apply(one,empty,()=>{});

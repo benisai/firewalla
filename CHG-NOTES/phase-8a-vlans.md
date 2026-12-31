@@ -32,3 +32,16 @@ stale edits, saved-state failures, API authentication and mobile browser
 create/edit/delete. The upgrade and rollback were simulated from Phase 7D.
 Kernel namespace tests run on Ubuntu during installation. Physical tagging,
 AP support, counter accuracy and reboot persistence remain unverified.
+
+## Ubuntu installer follow-up
+
+The isolated test reported “VLAN ownership changed” during cleanup, masking
+the activation error. The helper now creates the VLAN down, checks its
+parent, name, tag, protocol and index, then explicitly sets the ownership
+alias with a separate link command. It rechecks ownership and index before
+activation. Existing unlabelled interfaces remain off limits.
+
+Cleanup preserves the primary exception. On a failed namespace test, the
+installer prints the isolated link metadata for diagnosis. Regression tests
+cover missing aliases and failed alias assignment. Retry with the updated
+installer and `--vlans` to verify the Ubuntu kernel path.
