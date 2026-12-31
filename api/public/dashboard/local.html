@@ -25,6 +25,7 @@
     <a href="#/quotas" aria-label="Quotas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a9 9 0 1 0 11 11H10zM14 2v8h8a9 9 0 0 0-8-8Z"/></svg>Quotas</a>
     <a href="#/qos" aria-label="Smart Queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h12m4 0h2"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Smart Queue</a>
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
+    <a href="#/ipv6" aria-label="IPv6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7zM15 8h-3a3 3 0 0 0-3 3v3a3 3 0 1 0 3-3H9"/></svg>IPv6</a>
     <a href="#/nat" aria-label="NAT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18l-5-5M21 17H3l5 5"/></svg>NAT</a>
     <a href="#/addressing" aria-label="Addressing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3zM3 14h18v6H3zM6 7h2m-2 10h2M12 10v4"/></svg>Addressing</a>
     <a href="#/vlans" aria-label="VLANs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v5H8zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"/></svg>VLANs</a>
@@ -58,6 +59,42 @@
     <p>Latest 500 events on this firewall. Notifications appear here while you’re signed in.</p>
     <p id="alertStatus" role="status"></p>
     <div id="alertRows"></div>
+  </section>
+  <section class="panel" data-pages="ipv6" hidden>
+    <div class="bar"><h2>IPv6 routing</h2><button id="v6Refresh">Refresh</button></div>
+    <p id="v6Status" role="status"></p>
+    <div id="v6Networks"></div>
+    <p>Use a delegated prefix from the primary WAN or a separate prefix routed to this firewall. Each LAN gets a /64. DNS uses IPv4 by default. Optional IPv6 DNS uses the LAN resolver without per-device ad blocking overrides. Devices with family, SafeSearch, domain, app or country blocks stay on IPv4.</p>
+    <form id="ipv6Form">
+      <div class="bar">
+        <label>Mode <select id="v6Mode"><option value="off">Off</option><option value="auto">DHCPv6 prefix delegation</option><option value="static">Static routed prefix</option></select></label>
+        <label id="v6HintLabel">Requested length <input type="number" id="v6Hint" min="32" max="64" value="56" required></label>
+        <label id="v6PrefixLabel">Routed prefix <input id="v6Prefix" maxlength="43" placeholder="2001:db8:1200::/56"></label>
+      </div>
+      <div id="v6WanFields" class="bar">
+        <label>WAN IPv6 with prefix <input id="v6WanAddress" maxlength="43" placeholder="Automatic via RA"></label>
+        <label>WAN gateway <input id="v6WanGateway" maxlength="39" placeholder="Automatic via RA"></label>
+      </div>
+      <label><input id="v6Dns" type="checkbox"> Advertise local IPv6 DNS</label>
+      <p>Main LAN uses subnet 0. Enter a unique subnet number for each VLAN you want to enable. Leave others blank.</p>
+      <div class="bar" id="v6Vlans"></div>
+      <button class="primary" id="v6Save" disabled>Save for reboot</button>
+    </form>
+  </section>
+  <section class="panel" data-pages="ipv6" hidden>
+    <h2>IPv6 firewall</h2>
+    <p>Unsolicited inbound traffic is blocked. An inbound rule exposes a device directly at its IPv6 address. Leave the remote prefix blank for any source or destination. Rules apply immediately.</p>
+    <form class="bar" id="v6RuleForm">
+      <label>Action <select id="v6Direction"><option value="out">Block outbound</option><option value="in">Allow inbound</option></select></label>
+      <label>Network <select id="v6Lan" required></select></label>
+      <label>Device IPv6 <input id="v6Host" required maxlength="39" placeholder="2001:db8::50"></label>
+      <label>Remote prefix <input id="v6Remote" maxlength="43" placeholder="Any"></label>
+      <label>Protocol <select id="v6Protocol"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+      <label>Destination port <input id="v6Port" type="number" min="1" max="65535" required></label>
+      <button id="v6Add" disabled>Add rule</button>
+    </form>
+    <p id="v6Error" role="alert"></p>
+    <div class="adScroll"><table class="table"><thead><tr><th>Action</th><th>Device</th><th>Remote</th><th>Service</th><th>Actions</th></tr></thead><tbody id="v6Rules"></tbody></table></div>
   </section>
   <section class="panel" data-pages="nat" hidden>
     <div class="bar"><h2>Port forwarding</h2><button id="natRefresh">Refresh</button></div>

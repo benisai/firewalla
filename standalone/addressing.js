@@ -44,7 +44,9 @@ function hostText(state,p) {
 }
 function prepare(p) {
   save(hosts(p),hostText(read(file,empty),p),0o644);
-  return p.dnsmasq+directive(p)+'\n';
+  const v6=read(dir+'ipv6-boot.json',null);
+  const dynamic=v6?.dns&&(!p.vid||v6.vlans.some(v=>v.vid===p.vid));
+  return (dynamic?p.dnsmasq.replace('bind-interfaces','bind-dynamic'):p.dnsmasq)+directive(p)+'\n';
 }
 function occupied(r,leases,neighbors,now=Date.now()/1000) {
   const held=leases.split('\n').map(s=>s.trim().split(/\s+/)).filter(([expiry,,ip])=>

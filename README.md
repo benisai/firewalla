@@ -5,14 +5,14 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
 For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding and NAT exceptions (8A–8G). Running without flags selects observation only.
+It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions and optional dual-stack IPv6 routing (8A–8H). Running without flags selects observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-8g) tracks live
-hardware checks separately. **Current phase — 8G. Next proposed phase — 8H.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-8h) tracks live
+hardware checks separately. **Current phase — 8H. Next proposed phase — 8I.**
 
 ### Phase 1 — Repository audit
 
@@ -102,7 +102,7 @@ hardware checks separately. **Current phase — 8G. Next proposed phase — 8H.*
 - [x] 8E — [Policy-based routing for devices, groups and VLANs](CHG-NOTES/phase-8e-policy-routing.md)
 - [x] 8F — [Static routes and DHCP reservations](CHG-NOTES/phase-8f-addressing.md)
 - [x] 8G — [Port forwarding and NAT management](CHG-NOTES/phase-8g-nat.md)
-- [ ] 8H — Full IPv6 routing and firewall support
+- [x] 8H — [IPv6 routing and firewall support](CHG-NOTES/phase-8h-ipv6.md)
 - [ ] 8I — Local DNS records and custom DNS servers
 
 ### Phase 9 — VPN services

@@ -56,6 +56,7 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   },
   wanPolicies: wanPolicies=>sendDevice({wanPolicies}),
   standby: standby=>sendDevice({standby}),
+  ipv6: ipv6=>sendDevice({ipv6}),
   nat: nat=>sendDevice({nat}),
   addressing: addressing=>sendDevice({addressing}),
   vlan: vlan=>sendDevice({vlan}),
@@ -184,11 +185,11 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
   }
   app.get('/v1/standby',standby);
   app.post('/v1/standby',standby);
-  for (const feature of ['addressing','nat']) {
+  for (const feature of ['addressing','nat','ipv6']) {
     async function editNetwork(req,res) {
       const input=req.method==='GET'?'list':req.body;
       if (req.method==='POST' && (!Number.isSafeInteger(input?.revision) ||
-          Buffer.byteLength(JSON.stringify(input))>1024)) return res.sendStatus(400);
+          Buffer.byteLength(JSON.stringify(input))>(feature==='ipv6'?12000:1024))) return res.sendStatus(400);
       try {
         const result=await deviceControl[feature](input);
         if (result.error) return res.status(409).json({error:result.error});

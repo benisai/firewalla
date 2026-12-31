@@ -70,6 +70,7 @@ async function check() {
   require('./vlans');
   require('./addressing');
   require('./nat');
+  require('./ipv6');
   require('./standby');
   require('./policy-routing');
   require('./main');

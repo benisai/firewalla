@@ -35,17 +35,22 @@ function rules(state,main,online=()=>true) {
   const networks=new Map([[0,main]]);
   for (const v of state.items) if (v.enabled && v.ipv4 && online(v.vid))
     networks.set(v.vid,plan(v,'uplink'));
+  return accessRules(networks,state.access);
+}
+
+function accessRules(networks,access,ipv6=false) {
   const rows=[];
-  for (const {from,to,protocol,port} of state.access||[]) {
+  for (const {from,to,protocol,port} of access||[]) {
     if (!networks.has(from) || !networks.has(to)) continue;
     for (const reply of [false,true]) {
       const src=networks.get(reply?to:from),dst=networks.get(reply?from:to);
-      const rule=new Rule().chn('FIREWALLA_FWD').iif(src.lan).oif(dst.lan).src(src.network).dst(dst.network);
-      if (protocol!=='all') rule.pro(protocol);
+      const rule=new Rule().fam(ipv6?6:4).chn(ipv6?'FW6_ROUTE':'FIREWALLA_FWD').iif(src.lan).oif(dst.lan).src(src.network).dst(dst.network);
+      if (protocol!=='all') rule.pro(ipv6&&protocol==='icmp'?'ipv6-icmp':protocol);
       if (port) rule[reply?'sport':'dport'](String(port));
-      if (protocol==='icmp') rule.mdl('icmp','--icmp-type '+(reply?'0':'8'));
+      if (protocol==='icmp'&&ipv6) rule.mdl('icmp6','--icmpv6-type '+(reply?'129':'128'));
+      else if (protocol==='icmp') rule.mdl('icmp','--icmp-type '+(reply?'0':'8'));
       rule.mdl('conntrack',reply?'--ctstate ESTABLISHED --ctdir REPLY':'--ctstate NEW,ESTABLISHED --ctdir ORIGINAL');
-      if (!reply) rows.push(rule.jmp('FIREWALLA_POLICY').essential().split(' '));
+      if (!reply) rows.push(rule.jmp(ipv6?'FW6_POLICY':'FIREWALLA_POLICY').essential().split(' '));
       rows.push(rule.jmp('ACCEPT').essential().split(' '));
     }
   }
@@ -83,4 +88,4 @@ function locked(script,args,input) {
   return execFileSync('/usr/bin/flock',['-w','5','/run/firewalla-network/segments.lock',
     process.execPath,'--no-addons',script,...args,'locked'],{input,encoding:'utf8',timeout:20000});
 }
-module.exports={validate,rules,incident,edit,locked};
+module.exports={accessRules,validate,rules,incident,edit,locked};

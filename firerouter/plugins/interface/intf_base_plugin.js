@@ -402,16 +402,9 @@ class InterfaceBasePlugin extends require('./link')(Plugin) {
   }
 
   _calculateSubPrefix(parentPrefix, subId) {
-    const length = parentPrefix.split('/')[1];
-    if (length > 64 || subId >= (1 << (64 - length))) {
-      this.log.error(`Sub id ${subId} is too large to accomodate in sub prefix ${parentPrefix} for ${this.name}`);
-      return null;
-    }
-    const prefixAddr6 = new Address6(parentPrefix);
-    const subIdHex = Number(subId).toString(16);
-    const subIdAddr6 = new Address6(`0000:0000:0000:${subIdHex}::/64`);
-    const subPrefix = Address6.fromBigInteger(prefixAddr6.bigInteger().add(subIdAddr6.bigInteger()));
-    return `${subPrefix.correctForm()}/64`;
+    const prefix=require('./sub_prefix')(parentPrefix,subId);
+    if (!prefix) this.log.error('Invalid sub prefix',parentPrefix,subId,this.name);
+    return prefix;
   }
 
   async _findSubPrefix(fromIface, prefixes) {

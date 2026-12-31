@@ -285,7 +285,10 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   if (replaceFirewall) {
     try {
       geography.prepare(wanted);
-      install(plan);
+      const dual=install===apply && fs.existsSync(runtime+'ipv6.json');
+      if (dual) require('./ipv6').sync(undefined,plan.input,next);
+      try { install(plan); }
+      catch(err) { if (dual) require('./ipv6').sync(); throw err; }
     } catch (err) {
       geography.prune(priorSets);
       throw err;
@@ -322,6 +325,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
       fs.writeFileSync(file + '.new', JSON.stringify(prior), {mode:0o600});
       fs.renameSync(file + '.new', file);
     }
+    if (install===apply && fs.existsSync(runtime+'ipv6.json')) require('./ipv6').sync();
     geography.prune(priorSets);
     throw err;
   }
@@ -390,6 +394,10 @@ function main(action, arg) {
     return;
   }
   if (action==='cleanup' || action==='init') {
+    if (action==='init' && fs.existsSync('/run/firewalla-network/ipv6-boot.json')) {
+      try { execFileSync('/usr/bin/systemctl',['--no-block','start','firewalla-ipv6.service']); }
+      catch (err) { console.error('IPv6 startup:',err.message); }
+    }
     if (action==='init' && fs.existsSync('/etc/firewalla/standby.json')) {
       try { execFileSync('/usr/bin/systemctl',['--no-block','start','firewalla-standby.service']); }
       catch (err) { console.error('Standby startup:',err.message); }
@@ -429,7 +437,9 @@ function main(action, arg) {
     setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
-  const state = Object.hasOwn(message||{},'nat') && Object.keys(message).length===1 ?
+  const state = Object.hasOwn(message||{},'ipv6') && Object.keys(message).length===1 ?
+    require('./ipv6').handle(message.ipv6) :
+    Object.hasOwn(message||{},'nat') && Object.keys(message).length===1 ?
     require('./nat').handle(message.nat) :
     Object.hasOwn(message||{},'addressing') && Object.keys(message).length===1 ?
     require('./addressing').handle(message.addressing) :

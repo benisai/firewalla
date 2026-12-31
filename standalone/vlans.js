@@ -99,7 +99,9 @@ function manager(parent,run=ip) {
         if (owned.status!=='down' || owned.index!==created.index)
           throw Error('VLAN alias or interface index verification failed');
         // An unnumbered link must not advertise the main LAN's addresses.
-        run('link','set','dev',name(id),'arp','off','addrgenmode','none');
+        const boot='/run/firewalla-network/ipv6-boot.json';
+        const dual=run===ip&&fs.existsSync(boot)&&read(boot).vlans.some(v=>v.vid===id);
+        run('link','set','dev',name(id),'arp','off','addrgenmode',dual?'eui64':'none');
         run('link','set','dev',name(id),'up');
         if (get(id)!=='enabled') throw Error('VLAN activation failed');
       } catch(err) {
@@ -163,6 +165,9 @@ function handle(request,locked=false) {
   let next;
   try {
     next=change(current,request);
+    if (request.original && require('./ipv6').referenced(request.original) &&
+        !next.items.some(v=>v.vid===request.original && routing.routed(v)))
+      throw Error('Remove the IPv6 subnet and reboot before changing this VLAN');
     if (request.original && require('./nat').referenced(name(request.original)) &&
         !next.items.some(v=>v.vid===request.original && routing.routed(v) &&
           JSON.stringify(v.ipv4)===JSON.stringify(current.items.find(old=>old.vid===request.original).ipv4)))
@@ -244,6 +249,7 @@ if (require.main===module) {
   check(state,'testlan');
   p.filter.push(...segments.rules(state,{lan:'testlan',network:'10.10.0.0/24'}));
   require('./nat').selftest();
+  require('./ipv6').selftest();
   const addressing=require('./addressing');
   const route={lan:p.lan,dst:'192.0.2.0/24',via:'10.20.0.2'};
   const hosts=addressing.hostText({reservations:[{lan:p.lan,mac:'02:00:00:00:00:01',ip:'10.20.0.8'}]},p);

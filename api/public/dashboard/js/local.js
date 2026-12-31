@@ -75,6 +75,7 @@ function refreshPage() {
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
+  if (page==='ipv6' && !v6State) loadIPv6();
   if (page==='nat' && !natState) loadNat();
   if (page==='addressing' && !addressState) loadAddressing();
   if (page === 'groups') renderGroups();
@@ -95,6 +96,7 @@ function route() {
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = link.hash.slice(2);
+  if (page==='ipv6') v6State=null;
   if (page==='nat') natState=null;
   if (page==='addressing') addressState=null;
   if (page==='vlans') refreshVlans();
@@ -130,6 +132,7 @@ function session(active) {
     resetVlan();
     addressState=null;
     natState=null;
+    v6State=null;
     for (const id of ['reservationRows','staticRows','reservationDevice','reservationLan','staticLan','reservationStatus','staticStatus'])
       el(id).replaceChildren();
     el('reservationForm').reset();
@@ -2549,4 +2552,98 @@ el('bypassForm').onsubmit=e=>{
   e.preventDefault();
   if (natState) loadNat({revision:natState.revision,index:null,item:{type:'bypass',enabled:false,
     lan:el('natFrom').value,wan:el('natWan').value,dst:el('natDst').value.trim()}});
+};
+
+let v6State=null,v6Busy=false;
+function v6Fields() {
+  const mode=el('v6Mode').value;
+  el('v6HintLabel').hidden=el('v6Hint').disabled=mode!=='auto';
+  el('v6PrefixLabel').hidden=el('v6Prefix').disabled=mode!=='static';
+  el('v6Prefix').required=mode==='static';
+  el('v6WanFields').hidden=mode!=='static';
+  el('v6Vlans').hidden=mode==='off';
+}
+function drawIPv6({settings:s,pending,running,networks,available,upstream}) {
+  el('v6Mode').value=s.mode;
+  el('v6Dns').checked=s.dns;
+  el('v6Hint').value=s.hint;
+  el('v6Prefix').value=s.prefix;
+  el('v6WanAddress').value=s.wanAddress;
+  el('v6WanGateway').value=s.wanGateway;
+  v6Fields();
+  el('v6Status').textContent=pending?'Saved. Reboot to apply addressing. IPv6 forwarding is off until then.':
+    !running?s.mode==='off'?'IPv6 forwarding is off.':'IPv6 service inactive. Check the service journal.':
+    !upstream?'Waiting for an IPv6 default route on the primary WAN.':
+    !networks.length?'Waiting for a routed IPv6 prefix.':'IPv6 routing is active.';
+  const nets=el('v6Networks'),links=el('v6Lan'),vlans=el('v6Vlans');
+  nets.replaceChildren();
+  links.replaceChildren();
+  vlans.replaceChildren();
+  for (const p of networks) {
+    const label=p.vid?'VLAN '+p.vid:'Main LAN';
+    const line=document.createElement('p');
+    line.textContent=label+' · '+p.network+' · Gateway '+p.gateway;
+    nets.append(line);
+    links.add(new Option(label,p.vid));
+  }
+  for (const v of available) {
+    const label=document.createElement('label'),slot=document.createElement('input');
+    slot.type='number'; slot.min=1; slot.max=65535; slot.dataset.vid=v.vid;
+    slot.value=s.vlans.find(x=>x.vid===v.vid)?.slot??'';
+    label.append(v.name+' · VLAN '+v.vid+' ',slot);
+    vlans.append(label);
+  }
+  el('v6Rules').replaceChildren();
+  s.rules.forEach((r,index)=>{
+    const tr=el('v6Rules').insertRow(),button=document.createElement('button');
+    for (const value of [r.direction==='in'?'Allow inbound':'Block outbound',r.host,r.remote||'Any',r.protocol.toUpperCase()+' '+r.port])
+      tr.insertCell().textContent=value;
+    button.textContent='Remove';
+    button.onclick=()=>{if (confirm('Remove this IPv6 rule?')) loadIPv6({...s,rules:s.rules.filter((_,i)=>i!==index)});};
+    tr.insertCell().append(button);
+  });
+}
+async function loadIPv6(edit) {
+  if (v6Busy) return;
+  v6Busy=true;
+  el('v6Add').disabled=el('v6Save').disabled=true;
+  el('v6Error').textContent='';
+  try {
+    const reply=await api('/v1/ipv6',edit);
+    if (reply.status===401) return session(false);
+    if (page!=='ipv6'||el('dashboard').hidden) return;
+    if (reply.status===409) {el('v6Error').textContent=(await reply.json()).error;return;}
+    if (!reply.ok) throw Error();
+    v6State=await reply.json();
+    if (edit) el('v6RuleForm').reset();
+    drawIPv6(v6State);
+  } catch { el('v6Error').textContent='IPv6 update failed. Check the network service and refresh.'; }
+  finally {
+    v6Busy=false;
+    el('v6Save').disabled=!v6State;
+    el('v6Add').disabled=!v6State?.networks.length||v6State.pending;
+  }
+}
+el('v6Refresh').onclick=()=>loadIPv6();
+el('v6Mode').onchange=v6Fields;
+el('ipv6Form').onsubmit=e=>{
+  e.preventDefault();
+  if (!v6State) return;
+  const mode=el('v6Mode').value,s=v6State.settings;
+  if (!confirm('Save IPv6 addressing for reboot? Changes stop current IPv6 forwarding immediately.')) return;
+  const vlans=mode==='off'?[]:[...el('v6Vlans').querySelectorAll('input')].filter(i=>i.value)
+    .map(i=>({vid:Number(i.dataset.vid),slot:Number(i.value)}));
+  loadIPv6({...s,mode,dns:mode!=='off'&&el('v6Dns').checked,prefix:mode==='static'?el('v6Prefix').value.trim():'',
+    wanAddress:mode==='static'?el('v6WanAddress').value.trim():'',
+    wanGateway:mode==='static'?el('v6WanGateway').value.trim():'',
+    hint:mode==='auto'?Number(el('v6Hint').value):s.hint,vlans});
+};
+el('v6RuleForm').onsubmit=e=>{
+  e.preventDefault();
+  if (!v6State) return;
+  const s=v6State.settings,rule={direction:el('v6Direction').value,vid:Number(el('v6Lan').value),
+    host:el('v6Host').value.trim().toLowerCase(),remote:el('v6Remote').value.trim(),
+    protocol:el('v6Protocol').value,port:Number(el('v6Port').value)};
+  if (rule.direction==='in'&&!confirm('Allow '+(rule.remote||'any WAN source')+' to reach '+rule.host+' on '+rule.protocol+' '+rule.port+'?')) return;
+  loadIPv6({...s,rules:[...s.rules,rule]});
 };

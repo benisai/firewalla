@@ -1,0 +1,19 @@
+[Unit]
+Description=FireRouter IPv6 forwarding and prefix tracking
+BindsTo=firewalla-network.service firewalla-hardening.service
+After=firewalla-network.service firewalla-hardening.service
+ConditionPathExists=/run/firewalla-network/ipv6-boot.json
+ConditionPathExists=!/etc/firewalla/safeguard-checkpoint
+
+[Service]
+Type=exec
+Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
+ExecStart=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/ipv6.js watch
+ExecStopPost=/usr/bin/flock -w 35 /run/firewalla-policy.lock /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/ipv6.js stop
+Restart=on-failure
+RestartSec=10
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW

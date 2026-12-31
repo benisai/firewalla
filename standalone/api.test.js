@@ -49,7 +49,18 @@ async function fixture(t) {
   let natState=nat.empty;
   const natLinks=[{...links[0],range:{from:'10.0.0.100',to:'10.0.0.249'}},
     {lan:'wan0',label:'Primary WAN',gateway:'192.0.2.1',wanOnly:true}];
+  const v6=require('./ipv6');
+  let ipv6Settings=require('../firerouter/core/ipv6').empty;
   const deviceControl = {
+    ipv6:input=>{
+      const networks=[{vid:0,network:'2001:db8::/64',gateway:'2001:db8::1'}];
+      if (input!=='list') {
+        try { ipv6Settings=v6.change(ipv6Settings,input,[20],networks); }
+        catch(err) { return {error:err.message}; }
+      }
+      const running=ipv6Settings.mode!=='off';
+      return {settings:ipv6Settings,available:[{vid:20,name:'Guest'}],pending:false,running,upstream:running,networks:running?networks:[]};
+    },
     nat:input=>{
       if (input!=='list') {
         try { natState=nat.change(natState,input,{links:natLinks,ssh:22,reservations:[]}); }
@@ -282,6 +293,23 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
   await page.waitForSelector('#alertBanner');
+  await visit('IPv6');
+  await page.waitForSelector('#v6Save:enabled');
+  await page.selectOption('#v6Mode','static');
+  await page.fill('#v6Prefix','2001:db8::/56');
+  await page.fill('#v6Vlans input','2');
+  page.once('dialog',d=>d.accept());
+  await page.click('#v6Save');
+  await page.waitForSelector('#v6Add:enabled');
+  await page.selectOption('#v6Direction','in');
+  await page.fill('#v6Host','2001:db8::5');
+  await page.fill('#v6Port','443');
+  page.once('dialog',d=>d.accept());
+  await page.click('#v6Add');
+  await page.waitForSelector('#v6Rules td:text("2001:db8::5")');
+  page.once('dialog',d=>d.accept());
+  await page.click('#v6Rules button');
+  await page.waitForSelector('#v6Rules tr',{state:'detached'});
   await visit('NAT');
   await page.waitForSelector('#natSave:enabled');
   await page.fill('#natPort','8443');
@@ -1079,4 +1107,16 @@ test('NAT requires login and rejects malformed, enabled or stale additions',asyn
   assert.equal((await request(path,body)).status,200);
   assert.equal((await request(path,body)).status,409);
   assert.deepEqual((await (await request(path)).json()).items,[body.item]);
+});
+
+test('IPv6 settings require authentication, validate prefixes and reject stale writes',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/ipv6',body={...require('../firerouter/core/ipv6').empty,mode:'auto'};
+  for (const input of [undefined,body]) assert.equal((await request(path,input)).status,401);
+  await login();
+  assert.equal((await request(path,{...body,revision:'0'})).status,400);
+  assert.equal((await request(path,{...body,hint:65})).status,409);
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
+  assert.equal((await (await request(path)).json()).settings.mode,'auto');
 });

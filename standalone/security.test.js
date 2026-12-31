@@ -62,14 +62,23 @@ test('read-only firewall audit checks approved rules, hook order, exceptions and
     const [c,...args]=hook.split(' ');
     fixture[c].unshift(args.join(' '));
   }
-  const check=(tables,remote=null,vlans=[],access=[],backup=null,staticRows=[],nat=false)=>firewall(JSON.stringify(profile),settings,plan,remote,(tool,w,timeout,op,c,...args)=>{
+  const check=(tables,remote=null,vlans=[],access=[],backup=null,staticRows=[],nat=false,ipv6=false)=>firewall(JSON.stringify(profile),settings,plan,remote,(tool,w,timeout,op,c,...args)=>{
     assert.equal(w,'-w');
     if(op==='-t') {assert.equal(c,'nat');assert.equal(args[0],'-C');return;}
     if(op==='-C') {assert.ok(tables[c].includes(args.join(' ')));return;}
     assert.equal(op,'-S');
     return tables[c].map(line=>'-A '+c+' '+(tool==='ip6tables'?line.replace('FIREWALLA_','FIREWALLA6_'):line)).join('\n');
-  },vlans,access,backup,staticRows,nat);
+  },vlans,access,backup,staticRows,nat,ipv6);
   check(fixture);
+  const dualStack=structuredClone(fixture);
+  for (const line of require('./ipv6').hooks) {
+    const [chain,...rest]=line.split(' ');
+    dualStack[chain].unshift(rest.join(' '));
+  }
+  const check6=()=>check(dualStack,null,[],[],null,[],false,true);
+  check6();
+  dualStack.FIREWALLA6_FWD.unshift('-j ACCEPT');
+  assert.throws(check6,/IPv6 hook/);
   const translated=structuredClone(fixture);
   const checkNat=()=>check(translated,null,[],[],null,[],true);
   const jump=require('./nat').hook.split(' ').slice(1).join(' ');

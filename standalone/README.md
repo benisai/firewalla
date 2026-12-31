@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 8G
+## Project checklist through Phase 8H
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -35,6 +35,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 8E. [Policy-based routing](../CHG-NOTES/phase-8e-policy-routing.md).
 - [x] 8F. [Static routes and DHCP reservations](../CHG-NOTES/phase-8f-addressing.md).
 - [x] 8G. [Port forwarding and NAT management](../CHG-NOTES/phase-8g-nat.md).
+- [x] 8H. [IPv6 routing and firewall support](../CHG-NOTES/phase-8h-ipv6.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -279,7 +280,7 @@ See the [Phase 4G change note](../CHG-NOTES/2026-12-28-phase-4G-interfaces.md).
 
 - [x] Reuse FireRouter input rules and FireMain's Rule builder. Keep existing IPv4 forwarding, policies and NAT.
 - [x] Restrict new SSH to the upstream administrator IPv4 and port. Scope DNS and DHCP by interface.
-- [x] Drop IPv6 forwarding and unsolicited host traffic while retaining WAN IPv6 control traffic.
+- [x] By default, drop IPv6 forwarding and unsolicited host traffic while retaining WAN IPv6 control traffic.
 - [x] Add an isolated kernel check, 180-second trial, second SSH confirmation and boot dependency.
 - [x] Verify SSH after reboot, all eight services active, forwarding enabled, AP lease and Pixel internet with cellular off.
 - [ ] Exercise timeout recovery, DHCP renewal, direct DNS queries and IPv6 drops separately.
@@ -855,3 +856,18 @@ The interactive installer includes this page. Upgrading does not open any ports.
 - [x] Restore rules at startup, check firewall hooks and exercise rule transactions in the installer namespace.
 - [ ] Test allowed and denied clients, loopback, device blocks, disable during a connection and reboot on Ubuntu.
 - [ ] Verify source preservation with an upstream return route and run `sudo bash install-firewalla-ubuntu.sh --security`.
+
+### Phase 8H — IPv6 routing and firewall support
+
+On a confirmed two-port Ubuntu router with device controls through 6Z or later,
+run `sudo bash install-firewalla-ubuntu.sh --ipv6`. Sign in and open
+[IPv6](DASHBOARD.md#ipv6). Clean interactive installs include the same
+controls. IPv6 forwarding remains off until configured and rebooted.
+
+- [x] Support primary WAN DHCPv6 prefix delegation, static routed prefixes and optional static WAN addressing.
+- [x] Allocate a /64 per selected LAN, advertise SLAAC and optionally advertise local IPv6 DNS.
+- [x] Apply stateful filtering, explicit service exceptions, device policies and directional inter-LAN grants.
+- [x] Check chain placement, verify rules in an isolated installer namespace and monitor for renumbering.
+- [ ] On Ubuntu, verify automatic delegation, WAN renewal, removal of obsolete prefixes, VLAN addressing and DNS.
+- [ ] Test a separately routed static prefix, inbound denial and exception removal from another network, client blocks, ICMPv6 path MTU, cross-VLAN isolation and reboot.
+- [ ] Run `sudo bash install-firewalla-ubuntu.sh --security` after startup and after disabling IPv6 and rebooting.

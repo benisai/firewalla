@@ -108,6 +108,7 @@ function rollback(actions, execute, restore) {
 }
 
 function down() {
+  if (fs.existsSync(dir+'/ipv6-files.json')) require('../../standalone/ipv6').cleanup();
   if (fs.existsSync(dir+'/nat.json')) {
     try { require('../../standalone/nat').lifecycle(false); }
     catch (err) { console.error('NAT cleanup failed:',err.message); }
@@ -149,6 +150,11 @@ async function main(action) {
     const text = read(profile);
     const actions = [];
     const confirmed='/etc/firewalla/confirmed', backup='/etc/firewalla/standby.json';
+    if (fs.existsSync('/etc/firewalla/ipv6.json') && fs.existsSync(confirmed) &&
+        read(confirmed).trim()===createHash('sha256').update(text).digest('hex')) {
+      try { require('../../standalone/ipv6').prepare(); }
+      catch (err) { console.error('IPv6 inactive:',err.message); }
+    }
     const active = apply(JSON.parse(text), {
       standby:fs.existsSync(backup) && fs.existsSync(confirmed) &&
         read(confirmed).trim()===createHash('sha256').update(text).digest('hex') ? JSON.parse(read(backup)) : null,

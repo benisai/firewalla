@@ -618,3 +618,44 @@ WAN and routed destination. Add a return route upstream before enabling.
 Existing connections can keep their previous translation. Test with a new
 connection. Disable a rule to keep it for later or remove it before changing
 the associated VLAN, reservation or backup WAN. Up to 64 rules can be saved.
+
+## IPv6
+
+The **IPv6** page manages dual-stack routing on the primary WAN. Keep IPv4
+working for management and rollback. The current IPv4-only configuration is
+the default. Upgrading alone leaves IPv6 forwarding off.
+
+1. Choose **DHCPv6 prefix delegation** if the upstream router delegates a
+   prefix to this router. A WAN IPv6 address alone does not establish delegation.
+   A /56 request is a hint. A /64 allocation leaves room only for the main LAN.
+2. Alternatively choose **Static routed prefix** for a network your upstream
+   router routes to this firewall. Leave both WAN fields empty for router
+   advertisements, or set the WAN address with its prefix length and an on-link
+   gateway. Keep the WAN network separate from the LAN allocation.
+3. Main LAN takes subnet 0. Set a unique positive decimal subnet number on
+   each participating routed VLAN. For example, a /60 allows numbers 1–15.
+   Blank leaves the VLAN IPv4 only. Clients configure addresses using SLAAC.
+4. Leave DNS on IPv4 for per-device overrides. Optional IPv6 DNS advertises
+   the router's link-local address and uses that LAN's dnsmasq configuration.
+   Direct forwarded DNS and DNS over TLS on ports 53 and 853 are blocked.
+5. Save and reboot. Addressing changes stop current IPv6 forwarding immediately.
+   Router advertisements can continue until restart. Refresh to see the WAN
+   default route status, active /64 networks and gateway addresses.
+6. Add TCP or UDP rules with a canonical device IPv6 address, destination
+   port and optional remote prefix. An inbound exception exposes the service
+   directly without NAT. Outbound blocks apply to that address only. Rules
+   take effect immediately. Review them when a device changes privacy address
+   or the ISP renumbers a prefix. Addresses outside the active subnet do not
+   match and saved rules can resume if the old prefix returns.
+
+Device pauses, schedules, enforced quota blocks and compatible service rules
+apply to IPv6. Clients with Family Protect, SafeSearch, domain, app or country
+blocks use IPv4 to retain filtering. Inter-LAN grants on the VLAN page also
+apply to participating IPv6 networks. WAN failover, WAN preferences and
+IPv4 threat address lists remain IPv4-specific.
+
+Check `systemctl status firewalla-ipv6`, `ip -6 route` and
+`sudo ip6tables -S FW6_ROUTE` after enabling. To turn routing off, remove
+VLAN-specific rules before deselecting their networks, choose **Off**, save
+and reboot. If dashboard access is unavailable, move
+`/etc/firewalla/ipv6.json` aside from the local console and reboot.
