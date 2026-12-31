@@ -14,3 +14,7 @@ Open **VPN Routing → VPN kill switch**. To protect just one device, set **Norm
 Protection stays on after a reboot or manual disconnect. Without a tunnel, protected devices lose forwarded internet access. With a split tunnel, only destinations reached through the VPN are available. Forwarded IPv6, routed access to other LANs and replies through WAN port forwards are blocked for those devices.
 
 Same-LAN traffic and local gateway services remain available. The router’s own DNS queries can still use WAN. VLAN clients and devices assigned to Normal WAN are outside the switch. As with other MAC-based policies, a randomized MAC can change which rule applies.
+
+## Installer correction
+
+Running wireguard.js directly started its namespace test before publishing the routing mark and client interface. That produced an undefined nftables mark even with both VPNs disabled. The CLI now publishes both values before dispatch, and routing rejects an invalid mark before submitting rules. A regression test runs the CLI with Linux commands stubbed and checks all four combinations of routing default and kill switch. The Ubuntu installer still tests the actual nftables rules in a private namespace.

@@ -465,6 +465,9 @@ function importClient(path) {
     throw err;
   }
 }
+// The CLI self-test loads vpn-routing, which needs our mark and client interface.
+module.exports={bit,configure,configDir,context,network,overlap,endpoint,rules,ip,ipt,table,auditRoutes,client,changeClient,checkClient,clientPlan,layout,parseProfile,server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};
+
 if (require.main===module&&process.argv[2]==='import-client') {
   try {
     if (process.getuid()!==0||process.argv.length!==4) throw Error();
@@ -479,4 +482,3 @@ if (require.main===module&&process.argv[2]==='import-client') {
   }
 }
 if (require.main===module && process.argv[2]==='selftest') selftest();
-module.exports={bit,configure,configDir,context,network,overlap,endpoint,rules,ip,ipt,table,auditRoutes,client,changeClient,checkClient,clientPlan,layout,parseProfile,server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};

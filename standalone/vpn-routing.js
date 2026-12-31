@@ -11,6 +11,8 @@ const {exact,save}=require('./addressing');
 const {classifier,validateTargets,nft}=require('./policy-routing');
 const {render:router}=require('../firerouter/core/ubuntu');
 const bit=require('./wireguard').bit;
+if (!/^0x[0-9a-f]{1,8}$/i.test(bit)||!Number(bit)||(Number(bit)&(Number(bit)-1))!==0)
+  throw Error('Expected a single VPN routing mark bit');
 const base='/etc/firewalla/',runtime='/run/firewalla-network/';
 const filename='vpn-routes.json',table='firewalla_vpn_routes';
 const marker=runtime+'vpn-routes-owner',digest=runtime+'vpn-routes-digest';

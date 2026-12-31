@@ -114,3 +114,30 @@ test('migrate only the owned classifier in a checked, atomic batch',t=>{
   install(null);
   assert.equal(calls.at(-1)[1],'delete table inet '+table+'\n');
 });
+
+test('installer entry point renders all four nft batches before creating a tunnel',()=>{
+  // Run the actual CLI in a fresh module cache. Stub Linux operations only.
+  const setup=String.raw`
+    import fs from 'node:fs';
+    import os from 'node:os';
+    import child from 'node:child_process';
+    const {readlinkSync,mkdtempSync}=fs;
+    fs.readlinkSync=(path,...args)=>/^\/proc\/(self|1)\/ns\/net$/.test(path)?path:readlinkSync(path,...args);
+    fs.mkdtempSync=prefix=>mkdtempSync(os.tmpdir()+'/wg-cli-');
+    child.execFileSync=(cmd,args,options)=>{
+      if (cmd==='/usr/bin/wg'&&args[0]==='genkey') throw Error('end of nft test');
+      if (cmd==='/usr/sbin/nft'&&args[0]==='-f') console.log(options.input);
+      return '';
+    };
+    process.on('uncaughtException',err=>{
+      if (err.message!=='end of nft test') {console.error(err.message);process.exitCode=1;}
+    });
+  `;
+  const output=require('node:child_process').execFileSync(process.execPath,
+    ['--no-addons','--import','data:text/javascript,'+encodeURIComponent(setup),require.resolve('./wireguard'),'selftest'],
+    {encoding:'utf8'});
+  assert.doesNotMatch(output,/undefined|0xffffffff/);
+  assert.equal(output.match(/meta mark & 0x40000000 != 0 ether/g)?.length,4);
+  assert.equal(output.match(/meta mark set meta mark & 0xbfffffff/g)?.length,4);
+  assert.equal(output.match(/oifname { "fwgc0", "tun_fwclient" }/g)?.length,2);
+});
