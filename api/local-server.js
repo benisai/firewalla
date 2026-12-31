@@ -5,7 +5,33 @@ const express = require('express');
 const {readFileSync,existsSync} = require('node:fs');
 const {join} = require('node:path');
 const {once} = require('node:events');
-const {networkInterfaces} = require('node:os');
+const {networkInterfaces,cpus,totalmem,freemem,loadavg} = require('node:os');
+
+// Measure aggregate busy time between readings. Load also includes queued tasks.
+function resourceMonitor() {
+  function ticks() {
+    const cores=cpus();
+    let idle=0,total=0;
+    for (const {times} of cores) {
+      idle+=times.idle;
+      total+=Object.values(times).reduce((a,b)=>a+b,0);
+    }
+    return {idle,total,count:cores.length};
+  }
+  let previous=ticks(),cpuUsagePercent=null;
+  return ()=>{
+    const current=ticks(),elapsed=current.total-previous.total;
+    if (current.count!==previous.count||elapsed<0) cpuUsagePercent=null;
+    else if (elapsed>0) cpuUsagePercent=Math.round(100*(1-(current.idle-previous.idle)/elapsed));
+    previous=current;
+    let memoryFree=freemem();
+    if (process.platform==='linux') {
+      const available=readFileSync('/proc/meminfo','utf8').match(/^MemAvailable:\s+(\d+) kB/m);
+      if (available) memoryFree=Number(available[1])*1024;
+    }
+    return {cpuUsagePercent,cpuCoreCount:current.count,load:loadavg(),memoryTotal:totalmem(),memoryFree};
+  };
+}
 const {createHash, randomBytes, timingSafeEqual} = require('node:crypto');
 const {identify}=require('../standalone/identity');
 const {getPreferredName} = require('../util/hostNames');
@@ -54,6 +80,7 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
       return {enabled:existsSync('/etc/firewalla/wan-web.enabled')};
     }
   },
+  systemReboot: ()=>sendDevice("system-reboot"),
   vpnRoutes: vpnRoutes=>sendDevice({vpnRoutes}),
   wanPolicies: wanPolicies=>sendDevice({wanPolicies}),
   standby: standby=>sendDevice({standby}),
@@ -418,6 +445,18 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     res.json({...page,checkedAt:live?.checkedAt,live:!!live,addresses:live?.addresses,records:live?.records});
   });
   app.get('/v1/host/all', (req,res) => res.json({hosts:res.locals.snapshot.devices}));
+  const resources=resourceMonitor();
+  app.get('/v1/system/resources',(req,res)=>{
+    try { res.json(resources()); } catch { res.sendStatus(503); }
+  });
+  app.post('/v1/system/reboot',async (req,res)=>{
+    if (req.body?.confirm!==true||Object.keys(req.body).length!==1) return res.sendStatus(400);
+    try {
+      const result=await deviceControl?.systemReboot?.();
+      if (!result?.rebooting) return res.sendStatus(503);
+      res.status(202).json({rebooting:true});
+    } catch { res.sendStatus(503); }
+  });
   app.get('/v1/system/status', (req,res) => {
     const {observedAt,interfaces,links,policies,zeek,errors} = res.locals.snapshot;
     res.json({observedAt,interfaces,links,policies,zeek,errors});

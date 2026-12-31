@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 9F
+## Project checklist through Phase 10A
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -44,6 +44,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 9E. [VPN kill switch](../CHG-NOTES/phase-9e-vpn-kill-switch.md).
 - [x] 9F. [WireGuard site-to-site VPN](../CHG-NOTES/phase-9f-site-to-site.md).
 - [ ] Verify two Ubuntu sites, traffic in both directions, prefix isolation, peer outage and reboot recovery.
+- [x] 10A. [Openwalla dashboard redesign](../CHG-NOTES/phase-10a-dashboard.md). Upgrade a confirmed router with `sudo bash install-firewalla-ubuntu.sh --dashboard`.
+- [ ] Verify resource gauges and a confirmed reboot on the Ubuntu router during a maintenance window.
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -346,7 +348,7 @@ See [device controls](POLICIES.md) and the [change note](../CHG-NOTES/2026-12-29
 ## Dashboard navigation
 
 - [x] Split the overview, devices, network, flows, rules, quality and speed tests into linked pages.
-- [x] Add desktop sidebar, mobile menu, pending approval shortcut and paginated device results.
+- [x] Add a navigation drawer, pending approval count and paginated device results.
 - [x] Test navigation, browser history, search, cross-page drafts, reloading and logout in Chrome.
 
 See [navigation](DASHBOARD.md#navigation) and the [change note](../CHG-NOTES/2026-12-29-dashboard-navigation.md).

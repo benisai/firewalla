@@ -8,28 +8,32 @@ async function api(path, body) {
 }
 const narrow = matchMedia('(max-width: 900px)');
 const navLinks = [...el('navigation').querySelectorAll('a')];
+const bottomLinks = [...document.querySelectorAll('#bottomNav a')];
 const panels = [...document.querySelectorAll('[data-pages]')];
 let page = '', deviceScroll = 0;
 history.scrollRestoration = 'manual';
 
 function menu(open = false) {
   const signedIn = !el('dashboard').hidden;
-  el('menuToggle').hidden = !signedIn || !narrow.matches;
-  el('navigation').hidden = !signedIn || (narrow.matches && !open);
+  el('menuToggle').hidden = !signedIn;
+  el('navigation').hidden = !signedIn || !open;
   el('menuToggle').setAttribute('aria-expanded',String(open && signedIn));
 }
 el('menuToggle').onclick = () => menu(el('navigation').hidden);
 narrow.addEventListener('change',()=>menu());
 document.addEventListener('keydown',event=>{
-  if (event.key === 'Escape' && narrow.matches && !el('navigation').hidden) {
+  if (event.key === 'Escape' && !el('navigation').hidden) {
     menu();
     el('menuToggle').focus();
   }
 });
 document.addEventListener('click',event=>{
-  if (narrow.matches && !event.target.closest('header')) menu();
+  if (!el('navigation').hidden && !event.target.closest('header,#bottomNav')) menu();
 });
 el('navigation').onclick = event=>{
+  if (event.target.closest('a')) menu();
+};
+el('bottomNav').onclick = event=>{
   if (event.target.closest('a')) menu();
 };
 
@@ -73,6 +77,7 @@ function refreshPage() {
   if (page === 'adblock') refreshAds();
   if (page === 'network') { wanWeb(); refreshDoh(); loadStandby(); }
   if (page === 'dashboard' || page === 'network') refreshTraffic();
+  if (page === 'dashboard') refreshDashboardOverview();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
   if (page==='vpn-routing' && !vpnState) loadVpnRoutes();
@@ -116,11 +121,18 @@ function route() {
     if (a === link) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
   }
+  for (const a of bottomLinks) {
+    if (a.getAttribute('href') === link.getAttribute('href')) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  }
   for (const panel of panels) panel.hidden = !panel.dataset.pages.split(' ').includes(page);
   if (page === 'rules') el('editor').open = true;
+  if (page === 'settings') el('alertBanner').hidden = true;
+  el('refresh').hidden = page === 'settings';
+  el('status').hidden = page === 'settings';
   const title = link.getAttribute('aria-label');
   el('pageTitle').textContent = title;
-  document.title = title+' · Firewalla';
+  document.title = title+' · Openwalla';
   menu();
   if (data && !el('snapshot').hidden) refreshPage();
   el('pageTitle').focus({preventScroll:true});
@@ -137,7 +149,7 @@ function session(active) {
     menu();
     page = '';
     deviceScroll = 0;
-    document.title = 'Firewalla · Local firewall';
+    document.title = 'Openwalla · Local firewall';
     clearAlerts();
     resetVlan();
     addressState=null;
@@ -181,6 +193,11 @@ function session(active) {
     el('identityDialog').close();
     for (const id of ['identityName','identityNote','identityFields']) el(id).replaceChildren();
     el('quotaDialog').close();
+    if (el('rebootDialog').open) el('rebootDialog').close();
+    rebootBusy = false;
+    el('rebootRouter').disabled = false;
+    el('rebootRouter').textContent = 'Reboot';
+    el('rebootStatus').textContent = '';
     el('quotaForm').reset();
     for (const id of ['quotaRows','quotaStatus','quotaScope','quotaError','quotaResult']) el(id).replaceChildren();
     idsRevision=null;
@@ -211,6 +228,13 @@ function session(active) {
     el('scheduleName').textContent='';
     delete editor.dataset.mac;
     clearQuality();
+    dashboardOverviewSeq++;
+    el('dashboardLatency').textContent = '—';
+    el('dashboardPerfStatus').textContent = 'Waiting for quality monitor…';
+    el('dashboardPerfBar').replaceChildren();
+    el('dashboardPerfLabels').replaceChildren();
+    for (const id of ['dashboardCpu','dashboardMem','dashboardLoad']) el(id).textContent = '—';
+    for (const id of ['gaugeCpu','gaugeMem','gaugeLoad']) el(id).style.setProperty('--pct','0');
     trafficSeq++;
     el('trafficChart').width = 1;
     for (const id of ['trafficNic','received','sent','scale','trafficInfo']) el(id).replaceChildren();
@@ -707,11 +731,17 @@ function render() {
   const pending = data.auto?.pending?.length ?? 0;
   el('pendingCount').hidden = !pending;
   el('pendingCount').textContent = pending;
-  for (const [label,value,target,filter] of [
-    ['Devices',data.devices.length,'devices','allAccess'],
-    ['Pending approval',pending,'devices','pendingAccess'],
-    ['Local rules',data.policies?.rules ?? '—','rules']
-  ]) {
+  const cards = [
+    {label:'Devices', value:data.devices.length, target:'devices', filter:'allAccess', id:'cardDevicesValue'},
+    {label:'Notifications', value:Array.isArray(alerts) ? alerts.length : '—', target:'alerts', id:'cardNotificationsValue'},
+    {label:'Rules', value:data.policies?.rules ?? '—', target:'rules', id:'cardRulesValue'},
+  ];
+  const cardIcons = {
+    Devices: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M10.5 18.5h3"/></svg>',
+    Notifications: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z"/><path d="M10 20q2 2.5 4 0"/></svg>',
+    Rules: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
+  };
+  for (const {label,value,target,filter,id:valueId} of cards) {
     const card = document.createElement('a');
     card.href = '#/'+target;
     if (filter) card.onclick = () => {
@@ -720,16 +750,16 @@ function render() {
       el('search').value = '';
       deviceScroll = 0;
     };
-    for (const [tag,text] of [['span',label],['strong',value]]) {
-      const node = document.createElement(tag);
-      node.textContent = text;
-      card.append(node);
-    }
-    if (filter === 'allAccess') {
-      const recent = document.createElement('small');
-      recent.textContent = data.devices.filter(d=>d.status==='recent').length+' recent';
-      card.append(recent);
-    }
+    const icon = document.createElement('span');
+    icon.className = 'cardIcon';
+    icon.innerHTML = cardIcons[label] || '';
+    const number = document.createElement('strong');
+    number.id = valueId;
+    number.textContent = value;
+    const caption = document.createElement('span');
+    caption.className = 'cardLabel';
+    caption.textContent = label;
+    card.append(icon, number, caption);
     el('cards').append(card);
   }
   const select = el('flowTarget'), selected = select.value;
@@ -792,6 +822,33 @@ el('logout').onclick = async () => {
   const res = await api('/v1/session/logout',{}).catch(()=>null);
   if (res?.ok || res?.status===401) session(false);
   else alert('Sign-out failed. Close this browser session.');
+};
+let rebootBusy = false;
+el('rebootRouter').onclick = () => {
+  if (rebootBusy) return;
+  el('rebootDialog').showModal();
+};
+el('rebootCancel').onclick = () => el('rebootDialog').close();
+el('rebootConfirm').onclick = async () => {
+  if (rebootBusy) return;
+  el('rebootDialog').close();
+  rebootBusy = true;
+  el('rebootRouter').disabled = true;
+  el('rebootRouter').textContent = 'Rebooting…';
+  el('rebootStatus').textContent = 'Sending reboot request…';
+  try {
+    const res = await api('/v1/system/reboot',{confirm:true});
+    if (res.status === 401) return session(false);
+    if (!res.ok) throw Error();
+    el('rebootStatus').textContent = 'Reboot requested. Sign in again when the router comes back online.';
+    el('rebootRouter').textContent = 'Reboot requested';
+  } catch (_) {
+    el('rebootStatus').textContent = 'Unable to reboot the router. Check the connection and try again.';
+    el('rebootRouter').disabled = false;
+    el('rebootRouter').textContent = 'Reboot';
+  } finally {
+    rebootBusy = false;
+  }
 };
 async function rename(d) {
   const name = prompt('Device name (clear to reset)',d.name);
@@ -1147,7 +1204,7 @@ function plot(id,samples,field,top,color,now) {
   canvas.height = 160;
   const ctx = canvas.getContext('2d');
   ctx.scale(2,2);
-  ctx.fillStyle = '#dce6eb';
+  ctx.fillStyle = '#2a374b';
   for (let i=1;i<8;i++) ctx.fillRect(width*i/8,0,1,80);
   // Draw individual readings so paused periods and errors remain blank.
   ctx.fillStyle = color;
@@ -1205,11 +1262,11 @@ async function refreshQuality() {
     (last.dnsMs === null ? 'failed' : last.dnsMs+' ms')+' ('+(5-last.dnsFailures)+'/5 replies)';
   const dnsTop = Math.max(10,Math.ceil(Math.max(...samples.map(s=>s.dnsMs || 0))/10)*10);
   el('dnsScale').textContent = '0–'+dnsTop+' ms';
-  plot('dnsChart',samples,'dnsMs',dnsTop,'#3863a2',info.now);
+  plot('dnsChart',samples,'dnsMs',dnsTop,'#8b7cf6',info.now);
   const top = Math.max(10,Math.ceil(Math.max(...samples.map(s=>s.latency || 0))/10)*10);
   el('latencyScale').textContent = '0–'+top+' ms';
-  plot('latencyChart',samples,'latency',top,'#087868',info.now);
-  plot('lossChart',samples,'loss',100,'#b65129',info.now);
+  plot('latencyChart',samples,'latency',top,'#2f9cff',info.now);
+  plot('lossChart',samples,'loss',100,'#ff6b6b',info.now);
   const events = el('qualityEvents');
   events.replaceChildren();
   for (const s of [...samples].reverse()) {
@@ -1373,6 +1430,112 @@ async function refreshLan(create=false) {
 }
 el('runLan').onclick = ()=>refreshLan(true);
 
+let dashboardOverviewSeq = 0;
+function setDashboardGauge(id, label, value) {
+  const ring = el(id), out = el(label);
+  const pct = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+  ring.style.setProperty('--pct', String(pct));
+  out.textContent = Number.isFinite(value) ? Math.round(pct) + '%' : '—';
+}
+function dashboardHourLabel(ms) {
+  const date = new Date(ms);
+  let hour = date.getHours();
+  const suffix = hour >= 12 ? 'PM' : 'AM';
+  hour = hour % 12 || 12;
+  return hour + ' ' + suffix;
+}
+function renderDashboardTimeline(samples, nowMs) {
+  const hours = 12, start = nowMs - hours * 3600000;
+  const segments = Array.from({length:hours}, (_, i) => ({
+    start: start + i * 3600000,
+    end: start + (i + 1) * 3600000,
+    latencies: [],
+    losses: [],
+    error: false,
+  }));
+  for (const sample of samples || []) {
+    const at = Number(sample?.at);
+    if (!Number.isFinite(at)) continue;
+    let index = Math.floor((at - start) / 3600000);
+    if (index < 0) index = 0;
+    if (index >= hours) index = hours - 1;
+    if (at < start || at > nowMs) continue;
+    const segment = segments[index];
+    if (sample.error || sample.routeError) segment.error = true;
+    if (Number.isFinite(sample.latency)) segment.latencies.push(Number(sample.latency));
+    if (Number.isFinite(sample.loss)) segment.losses.push(Number(sample.loss));
+  }
+  const bar = el('dashboardPerfBar'), labels = el('dashboardPerfLabels');
+  bar.replaceChildren();
+  labels.replaceChildren();
+  for (const segment of segments) {
+    const maxLatency = segment.latencies.length ? Math.max(...segment.latencies) : null;
+    const maxLoss = segment.losses.length ? Math.max(...segment.losses) : 0;
+    let kind = 'empty';
+    if (segment.error || maxLoss >= 20) kind = 'bad';
+    else if (maxLoss > 0 || (maxLatency !== null && maxLatency >= 125)) kind = 'warn';
+    else if (maxLatency !== null) kind = maxLatency >= 75 ? 'ok' : 'good';
+    const piece = document.createElement('i');
+    piece.className = 'timelineSegment tl-' + kind;
+    const title = dashboardHourLabel(segment.start) + ' · ' +
+      (maxLatency === null ? 'No samples' : maxLatency.toFixed(1) + 'ms latency') +
+      (maxLoss > 0 ? ' · ' + maxLoss + '% loss' : '') +
+      (segment.error ? ' · probe issue' : '');
+    piece.title = title;
+    piece.setAttribute('aria-label', title);
+    bar.append(piece);
+    const label = document.createElement('span');
+    label.textContent = dashboardHourLabel(segment.start);
+    labels.append(label);
+  }
+  const now = document.createElement('span');
+  now.textContent = 'Now';
+  labels.append(now);
+}
+async function refreshDashboardOverview() {
+  const seq = ++dashboardOverviewSeq;
+  const [resourcesRes, qualityRes] = await Promise.all([
+    api('/v1/system/resources').catch(() => null),
+    api('/v1/quality').catch(() => null),
+  ]);
+  if (seq !== dashboardOverviewSeq || el('dashboard').hidden) return;
+  if (resourcesRes?.status === 401 || qualityRes?.status === 401) return session(false);
+  const r=resourcesRes?.ok ? await resourcesRes.json().catch(()=>null) : null;
+  if (seq!==dashboardOverviewSeq) return;
+  const memory=r?.memoryTotal>0 ? 100*(1-r.memoryFree/r.memoryTotal) : null;
+  const load=r?.cpuCoreCount>0 ? 100*r.load[0]/r.cpuCoreCount : null;
+  setDashboardGauge('gaugeCpu','dashboardCpu',r?.cpuUsagePercent);
+  setDashboardGauge('gaugeMem','dashboardMem',memory);
+  setDashboardGauge('gaugeLoad','dashboardLoad',load);
+  try {
+    if (qualityRes?.ok) {
+      const q = await qualityRes.json();
+      if (seq!==dashboardOverviewSeq) return;
+      const samples = Array.isArray(q.samples) ? q.samples : [];
+      const nowMs = Number.isFinite(q.now) ? q.now : Date.now();
+      const last = samples.at(-1);
+      renderDashboardTimeline(samples, nowMs);
+      if (!last || !q.config?.enabled) {
+        el('dashboardLatency').textContent = '—';
+        el('dashboardPerfStatus').textContent = q.config?.enabled
+          ? 'Waiting for the next ping sample…'
+          : 'Quality monitoring is off. Open Test Options to enable it.';
+        return;
+      }
+      const loss = Number(last.loss || 0);
+      el('dashboardLatency').textContent = Number.isFinite(last.latency) ? last.latency.toFixed(1) : '—';
+      const detail = !q.online ? 'Monitor offline' : last.error || last.routeError ? 'Probe issue'
+        : loss > 0 ? loss + '% packet loss' : 'Latest probe';
+      el('dashboardPerfStatus').textContent = detail + ' · ' +
+        new Date(last.at).toLocaleTimeString() + ' · ' + (q.config?.target || '1.1.1.1');
+    } else {
+      renderDashboardTimeline([], Date.now());
+      el('dashboardLatency').textContent = '—';
+      el('dashboardPerfStatus').textContent = 'Ping data unavailable.';
+    }
+  } catch (_) {}
+}
+
 let trafficSeq = 0;
 async function refreshTraffic() {
   const seq = ++trafficSeq, name = el('trafficNic').value;
@@ -1407,9 +1570,9 @@ async function refreshTraffic() {
   const top = Math.max(0.01,Math.ceil(mbps(peak)*100)/100);
   el('scale').textContent = '0–'+top+' Mbps';
   el('trafficInfo').textContent = new Date(start).toLocaleTimeString()+(current ? '' : ' · Readings paused');
-  ctx.fillStyle = '#dce6eb';
+  ctx.fillStyle = '#2a374b';
   for (let i=1;i<8;i++) ctx.fillRect(width*i/8,0,1,140);
-  for (const [field,color] of [['rx','#087868'],['tx','#4056a1']]) {
+  for (const [field,color] of [['rx','#2f9cff'],['tx','#f59e0b']]) {
     ctx.strokeStyle = ctx.fillStyle = color;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1904,12 +2067,13 @@ async function refreshAlerts(change) {
     alerts=list;
     const latest=list.find(a=>!a.read);
     if (!latest) el('alertBanner').hidden=true;
-    else if (page!=='alerts' && (newest===null || latest.aid>newest)) {
+    else if (page!=='alerts' && page!=='settings' && (newest===null || latest.aid>newest)) {
       el('alertMessage').textContent=describeAlert(latest)+' · View alerts';
       el('alertBanner').hidden=false;
     }
     newest=list[0]?.aid || 0;
     drawAlerts();
+    if (el('cardNotificationsValue')) el('cardNotificationsValue').textContent = list.length;
   } catch {
     if (seq===alertSeq) el('alertStatus').textContent='Alerts unavailable. Retrying automatically.';
   }

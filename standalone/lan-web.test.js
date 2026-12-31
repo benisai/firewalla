@@ -130,6 +130,7 @@ if (process.env.FIREWALLA_BROWSER_TEST==='1') test('Chrome signs into dashboard 
   await page.fill('#key',key);
   await page.click('#login button');
   await page.waitForSelector('#cards a');
+  await page.click('#menuToggle');
   await page.click('a[href="#/network"][aria-label="Network"]');
   await page.waitForSelector('#wanWeb:not([disabled])[aria-checked=false]');
   page.once('dialog',dialog=>dialog.accept());
@@ -138,6 +139,7 @@ if (process.env.FIREWALLA_BROWSER_TEST==='1') test('Chrome signs into dashboard 
   assert.match(await page.textContent('#wanWebStatus'),/10\.0\.5\.252/);
   await page.click('#wanWeb');
   await page.waitForSelector('#wanWeb[aria-checked=false]');
+  await page.click('#menuToggle');
   await page.click('#logout');
   await page.waitForSelector('#key');
 });

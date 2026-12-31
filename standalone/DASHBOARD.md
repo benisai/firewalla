@@ -86,6 +86,8 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 
 | Authenticated request | Result |
 |---|---|
+| GET /v1/system/resources | CPU busy time between readings, memory and load averages |
+| POST /v1/system/reboot | Requires an authenticated administrator, explicit confirmation and a confirmed router outside setup |
 | GET /dashboard/json/stats.json | Snapshot, device names and activity |
 | GET /v1/host/all | Local hosts |
 | GET /v1/system/status | Interfaces, byte counters, rule counts and errors |
@@ -107,13 +109,14 @@ commands are exposed by this API.
 
 ## Navigation
 
-Use the fixed sidebar on a desktop or the menu button on a phone. Page links
+Use the menu button to open the drawer on desktop or mobile. Sign out at the bottom of the drawer. The fixed bottom bar switches between Dashboard and Settings. Page links
 such as `/dashboard/#/devices` can be bookmarked. All pages share the same
 local sign-in.
 
 | Page | Contents |
 |---|---|
-| Dashboard | Device counts, pending approvals, local rule count, traffic and link summary |
+| Dashboard | Devices, notifications, rules, 12-hour performance timeline, CPU, memory, load, traffic and link summary |
+| Settings | Confirm a router reboot. Network access stops briefly. Sign back in after startup. |
 | Devices | Search, filters, approvals, quarantine and blocking, 12 devices per page |
 | Network | Interface traffic, roles, addresses, link state and counters |
 | Flows | Connections by device, history and pagination |

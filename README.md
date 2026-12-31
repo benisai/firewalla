@@ -5,14 +5,14 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
 For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). Running without flags selects observation only.
+It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). The Openwalla dashboard (10A) includes a 12-hour network timeline and system resource gauges. Running without flags selects observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-9f) tracks live
-hardware checks separately. **Current phase — 9F. Next proposed phase — 10A.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-10a) tracks live
+hardware checks separately. **Current phase — 10A. Next proposed phase — 10B.**
 
 ### Phase 1 — Repository audit
 
@@ -116,7 +116,7 @@ hardware checks separately. **Current phase — 9F. Next proposed phase — 10A.
 
 ### Phase 10 — Dashboard and reporting
 
-- [ ] 10A — Dashboard redesign
+- [x] 10A — [Openwalla dashboard redesign](CHG-NOTES/phase-10a-dashboard.md)
 - [ ] 10B — Historical traffic charts
 - [ ] 10C — Application usage reports
 - [ ] 10D — Security event timeline

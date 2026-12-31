@@ -449,6 +449,12 @@ function main(action, arg) {
   if (size > 12288) throw Error('Oversized device request');
   execFileSync('/usr/bin/systemctl',['is-active','--quiet','firewalla-network.service']);
   const message = JSON.parse(buffer.toString('utf8',0,size));
+  if (message === 'system-reboot') {
+    if (!fs.existsSync('/etc/firewalla/confirmed')||fs.existsSync('/etc/firewalla/safeguard-checkpoint'))
+      throw Error('Finish router setup before rebooting');
+    execFileSync('/usr/bin/systemctl',['--no-block','reboot'],{timeout:8000,stdio:'ignore'});
+    return fs.writeSync(1,JSON.stringify({rebooting:true}));
+  }
   if (message === 'wan-web-on' || message === 'wan-web-off') {
     // Fixed unit and verbs only. A WAN client may be closing its own connection.
     const enable = message === 'wan-web-on';

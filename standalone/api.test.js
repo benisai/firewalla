@@ -60,6 +60,7 @@ async function fixture(t) {
   ovState.client.remote='provider.example:1194';
   let siteState=wg.site.empty,serverState=wg.server.empty,clientState=wg.client.empty;
   const deviceControl = {
+    systemReboot:async()=>({rebooting:true}),
     openvpn:input=>{
       if (input!=='list') {
         try {ovState=ov.change(ovState,input,{networks:[],ports:[]},false);}
@@ -313,6 +314,19 @@ test('local aliases, preview, stale data and idle expiry', async t => {
   assert.equal((await request('/v1/system/status')).status,401);
 });
 
+test('system resources and confirmed reboot require an authenticated administrator',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/system/reboot',metrics='/v1/system/resources';
+  assert.equal((await request(metrics)).status,401);
+  assert.equal((await request(path,{confirm:true})).status,401);
+  await login();
+  const sample=await (await request(metrics)).json();
+  assert.ok(sample.memoryTotal>0&&sample.cpuCoreCount>0&&sample.load.length===3);
+  for (const value of [{},{confirm:false},{confirm:true,action:'other'}])
+    assert.equal((await request(path,value)).status,400);
+  assert.equal((await request(path,{confirm:true})).status,202);
+});
+
 test('login throttling expires after a minute', async t => {
   const {request,advance,login} = await fixture(t);
   for(let i=0;i<5;i++) assert.equal((await request('/v1/session',{key:'wrong'})).status,401);
@@ -333,7 +347,7 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#login button');
   async function visit(name) {
     if (await page.isVisible('#menuToggle')) await page.click('#menuToggle');
-    await page.getByRole('link',{name,exact:true}).click();
+    await page.locator('#navigation').getByRole('link',{name,exact:true}).click();
     await page.waitForSelector('#pageTitle:text("'+name+'")');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,name);
   }
@@ -343,6 +357,16 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
   await page.waitForSelector('#alertBanner');
+  await page.waitForSelector('#dashboardMem:text("%")');
+  assert.equal(await page.locator('.timelineSegment').count(),12);
+  await page.click('#bottomNav a[href="#/settings"]');
+  await page.click('#rebootRouter');
+  await page.click('#rebootCancel');
+  assert.ok(!await page.isVisible('#rebootDialog'));
+  await page.click('#rebootRouter');
+  await page.click('#rebootConfirm');
+  await page.waitForSelector('#rebootStatus:text("Reboot requested")');
+  await page.click('#bottomNav a[href="#/dashboard"]');
   await visit('VPN Routing');
   await page.waitForSelector('#vpnRouteSave:enabled');
   await page.selectOption('#vpnDefault','wan');
@@ -650,6 +674,10 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#qualityHistory:not([hidden])');
   assert.match(await page.locator('#qualityStats').textContent(),/112 ms median.*DNS 13 ms/);
   assert.match(await page.locator('#eventSummary').textContent(),/events .1./);
+  await visit('Dashboard');
+  await page.waitForSelector('#dashboardLatency:text("112.0")');
+  await page.waitForSelector('#dashboardPerfBar .tl-warn');
+  await visit('Internet quality');
   await page.click('#qualityStop');
   await page.waitForSelector('#qualityState:text("Paused")');
   await visit('Devices');
@@ -792,10 +820,12 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#download:enabled');
   assert.equal(new URL(page.url()).hash,'#/rules');
   await page.setViewportSize({width:1366,height:768});
-  await page.waitForSelector('#navigation');
   await visit('Dashboard');
   await page.click('#cards a:nth-child(2)');
-  await page.waitForSelector('#pendingAccess[aria-pressed=true]');
+  await page.waitForSelector('#pageTitle:text("Alerts")');
+  await visit('Dashboard');
+  await page.click('#cards a:first-child');
+  await page.waitForSelector('#allAccess[aria-pressed=true]');
   snapshot.devices.push(...Array.from({length:12},(_,i)=>({...snapshot.devices[0],
     mac:'02:AA:00:00:00:'+String(i).padStart(2,'0'),bname:'Tablet '+i})));
   await page.click('#allAccess');
@@ -811,6 +841,7 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.reload();
   await page.waitForSelector('#draft');
   assert.equal(await page.locator('#navigation [aria-current=page]').textContent(),'Rules');
+  await page.click('#menuToggle');
   await page.click('#logout');
   await page.waitForSelector('#key');
   assert.ok(!await page.isVisible('#navigation'));
