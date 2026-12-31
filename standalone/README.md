@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 10G
+## Project checklist through Phase 10H
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -51,6 +51,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 10E. [Device detail pages](../CHG-NOTES/phase-10e-device-details.md) with network identity, controls and device reports.
 - [x] 10F. [Network Map](../CHG-NOTES/phase-10f-network-map.md) with WAN, LAN and VLAN branches, device search and detail links.
 - [x] 10G. [Mobile interface](../CHG-NOTES/phase-10g-mobile.md) with five quick links, page search, touch controls and responsive tables.
+- [x] 10H. [System diagnostics and logs](../CHG-NOTES/phase-10h-diagnostics.md) with service history, health metrics and local JSON export.
+- [ ] On Ubuntu, compare Diagnostics with systemctl for FireMain, FireRouter and Zeek. Verify restart counts, link state, log export and history after reboot.
 - [ ] On a Pixel and an iPhone, verify login, keyboard and safe-area spacing, rotation, device details, flow cards and rule selection against the live router.
 - [ ] On Ubuntu, check both network ports against FireRouter, confirm LAN and VLAN clients appear under their own interface and compare offline clients with Devices.
 - [ ] On Ubuntu, compare the Pixel and access point pages with their leases, traffic and alarms. Check a saved offline client and verify controls on a test device.
@@ -1047,3 +1049,9 @@ The [map](DASHBOARD.md#network-map) reads the same authenticated snapshot as Dev
 Run `sudo bash install-firewalla-ubuntu.sh --mobile` on a managed router and sign back in with your phone. The installer restarts only FireApi on Phase 10A and later. Earlier supported versions use the cumulative network upgrade. Interactive setup includes the responsive layout.
 
 [Mobile navigation](DASHBOARD.md#mobile-navigation) uses the existing dashboard URL, administrator session, device data and FireRouter network information. No separate app or external service is required.
+
+### Phase 10H — System diagnostics and logs
+
+Run `sudo bash install-firewalla-ubuntu.sh --diagnostics` on a managed router. Sign in again and open [Diagnostics](DASHBOARD.md#diagnostics). Phase 10A and later restart only FireApi. Earlier supported installations use the cumulative network upgrade. Interactive installs include the page.
+
+FireApi samples a fixed set of systemd units every 30 seconds. Service state and automatic restart count changes persist in alerts.sqlite for up to seven days or 1,000 records. The installer leaves watchdog activation and firewall policy unchanged. No journal group membership, extra listener or cloud access is required.

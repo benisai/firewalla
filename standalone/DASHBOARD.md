@@ -89,6 +89,7 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 | GET /v1/security-events | Authenticated timeline with hours, kind, priority, q and before filters |
 | GET /v1/app-usage/:hours/:device | Use 1, 24, 168 or 720 hours and all or an active or saved MAC address |
 | GET /v1/traffic/:hours/:kind/:name | Use 1, 24, 168 or 720 hours with interface/name or device/MAC |
+| GET /v1/system/diagnostics | Read-only host metrics, service states, FireRouter links and recent system events |
 | GET /v1/system/resources | CPU busy time between readings, memory and load averages |
 | POST /v1/system/reboot | Requires an authenticated administrator, explicit confirmation and a confirmed router outside setup |
 | GET /dashboard/json/stats.json | Snapshot, device names and activity |
@@ -118,6 +119,7 @@ local sign-in.
 
 | Page | Contents |
 |---|---|
+| [Diagnostics](#diagnostics) | Service health, network links and a searchable system log |
 | Dashboard | Devices, notifications, rules, 12-hour performance timeline, CPU, memory, load, traffic and link summary |
 | Settings | Confirm a router reboot. Network access stops briefly. Sign back in after startup. |
 | Devices | Search, filters, approvals, quarantine and blocking, 12 devices per page and [device details](#device-details) |
@@ -828,3 +830,11 @@ At widths up to 900 CSS pixels, the bottom bar opens Dashboard, Devices, Flows, 
 Open the menu and type in **Find a page** to filter destinations. Press Enter for the first match or tap a page. Close the drawer with ×, Escape or a tap on the shaded background. Sign out at the bottom of the drawer.
 
 At widths up to 700 CSS pixels, wide tables use cards with labels from their column headings. The same buttons, confirmations and selections remain in place when rotating the phone.
+
+### Diagnostics
+
+Open **Diagnostics** from the menu or Settings. The page reports uptime, CPU, memory, disk, Redis connectivity, FireMain observation age, Zeek capture status and FireRouter link states. If observations expire, link data disappears. Service history remains available while FireApi and its local database are running.
+
+**Local services** shows systemd states and automatic restart counts. An active unit can still have application errors. Optional units may be absent or stopped. The dashboard refreshes every 15 seconds and the service sampler runs every 30 seconds. Brief changes between samples may be missed.
+
+**System log** includes the initial service sample after FireApi starts, subsequent changes, and up to 25 recent FireMain and Zeek outage or recovery alarms. Search by service or state, select **Failures only**, or save all matching rows as JSON. Timestamps in the download are Unix milliseconds. The export excludes raw journal messages, credentials, device records and packet data. For detailed service messages use Ubuntu locally, for example `sudo journalctl -u firewalla@main -n 50 --no-pager`.

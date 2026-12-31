@@ -229,6 +229,8 @@ async function fixture(t) {
   alerts.collect({...snapshot,devices:[]},now);
   alerts.collect(snapshot,now);
   const app = createApp({digest,deviceControl,now:()=>now,readFlows:async()=>batch,store:{alerts,
+    systemUnits:async()=>[{name:'firewalla@router.service',state:'active',restarts:0},
+      {name:'firewalla@speed.service',state:'failed',restarts:2}],
     lan:{read:async()=>({nic:{name:'lan0',ip:'10.0.0.1',cidr:'10.0.0.1/24'},last:{peer:'10.0.0.8',name:'lan0',at:now,download:420,upload:275,latency:2,loss:0}}),
       queue:async peer=>peer==='10.0.0.8' ? 202 : 400},
     speed:{read:async()=>({online:true,results}),queue:async()=>{
@@ -314,6 +316,26 @@ test('local aliases, preview, stale data and idle expiry', async t => {
   assert.equal((await request('/v1/system/status')).status,401);
 });
 
+test('diagnostics require login, omit private fields and survive stale FireMain',async t=>{
+  const {request,login,advance,snapshot}=await fixture(t);
+  const path='/v1/system/diagnostics';
+  assert.equal((await request(path)).status,401);
+  await login();
+  snapshot.errors=['private-test-token'];
+  snapshot.links=[{name:'lan0',state:'UP'}];
+  const report=await (await request(path)).json();
+  assert.equal(report.links[0].state,'UP');
+  assert.equal(report.errors,1);
+  assert.equal(report.logs.length,2);
+  assert.ok(!JSON.stringify(report).includes('private-test-token'));
+  assert.ok(!JSON.stringify(report).includes(mac));
+  advance(50000);
+  const stale=await (await request(path)).json();
+  assert.equal(stale.fresh,false);
+  assert.deepEqual(stale.links,[]);
+  assert.equal(stale.logs.length,2);
+});
+
 test('system resources and confirmed reboot require an authenticated administrator',async t=>{
   const {request,login}=await fixture(t);
   const path='/v1/system/reboot',metrics='/v1/system/resources';
@@ -385,6 +407,18 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#rebootConfirm');
   await page.waitForSelector('#rebootStatus:text("Reboot requested")');
   await page.click('#bottomNav a[href="#/dashboard"]');
+  await visit('Diagnostics');
+  await page.waitForSelector('#diagServices .diagFailed');
+  await page.check('#diagIssues');
+  assert.equal(await page.locator('#diagLog li').count(),1);
+  assert.match(await page.textContent('#diagLog'),/speed.service/);
+  const download=page.waitForEvent('download');
+  await page.click('#diagDownload');
+  assert.equal((await download).suggestedFilename(),'openwalla-system-log.json');
+  await page.fill('#diagSearch','router');
+  assert.ok(await page.isDisabled('#diagDownload'));
+  await page.uncheck('#diagIssues');
+  assert.match(await page.textContent('#diagLog'),/router.service/);
   await visit('VPN Routing');
   await page.waitForSelector('#vpnRouteSave:enabled');
   await page.selectOption('#vpnDefault','wan');
@@ -978,6 +1012,7 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.ok(!await page.isVisible('#navigation'));
   assert.equal(await page.locator('#devices tr').count(),0);
   assert.equal(await page.locator('#mapTree a').count(),0);
+  assert.equal(await page.locator('#diagLog li').count(),0);
   assert.equal(await page.locator('#flows tr').count(),0);
   assert.equal(await page.locator('#usageRows details').count(),0);
   assert.equal(await page.locator('#eventRows details').count(),0);

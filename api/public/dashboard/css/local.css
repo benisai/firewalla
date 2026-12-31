@@ -740,3 +740,19 @@ fieldset,.bar>label,.bar>div{min-width:0;max-width:100%}
   #mytable td:last-child button{flex:1 1 110px;margin:0}
   .panel,fieldset,dialog{min-width:0}
 }
+
+/* Local diagnostics */
+#diagMetrics,#diagLinks,#diagServices{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+#diagMetrics>div,#diagLinks>div,#diagServices>div,#diagLog li{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;padding:12px;border-radius:12px;background:var(--card2);overflow-wrap:anywhere;font-size:14px}
+#diagMetrics>div{align-content:start}
+#diagMetrics span{width:100%;color:var(--muted)}
+#diagMetrics strong{font-size:20px}
+#diagLinks strong,#diagServices strong,#diagLog strong{margin-left:auto}
+#diagLog{padding:0;display:grid;gap:7px}
+#diagLog span{color:var(--text)}
+#diagLog small,#systemDiagnostics small{width:100%}
+#diagCount,#diagStatus{margin:12px 0;font-size:13px}
+#diagSearch{flex:1 1 200px}
+.diagFailed{color:#ff929b}
+#systemDiagnostics .bar h3{margin:16px 0}
+@media(max-width:540px){#diagMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}#diagMetrics strong{font-size:17px}}

@@ -153,6 +153,41 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     res.locals.sid = sid;
     next();
   });
+  const resources=resourceMonitor();
+  const sampleServices=require('../standalone/system-log').monitor(store.alerts?.services,store.systemUnits,now);
+  app.locals.sampleServices=sampleServices;
+  // This report stays available without the FireMain snapshot middleware.
+  app.get('/v1/system/diagnostics',async (req,res)=>{
+    try {
+      const services=await sampleServices();
+      const at=now();
+      let snapshot,redis=false,metrics=null,disk=null,logs=null;
+      try {
+        const raw=await store.snapshot();
+        redis=true;
+        snapshot=JSON.parse(raw);
+      } catch {}
+      const fresh=Number.isFinite(snapshot?.observedAt) && Math.abs(at-snapshot.observedAt)<=45000;
+      const links=fresh && Array.isArray(snapshot.interfaces)?snapshot.interfaces.map(i=>{
+        const state=snapshot.links?.find(l=>l.name===i.name)?.state;
+        return {name:i.name,type:i.type,state:['UP','DOWN','LOWERLAYERDOWN','DORMANT'].includes(state)?state:'unknown'};
+      }):[];
+      const capture=snapshot?.zeek?.state;
+      const zeek=fresh && ['running','waiting','unavailable','stale'].includes(capture)?capture:'unknown';
+      try { metrics=resources(); } catch {}
+      try { disk=history.storage().disk; } catch {}
+      try {
+        const entries=store.alerts.services.list(at);
+        const alarms=store.alerts.timeline({hours:'168',kind:'monitor'},at).events;
+        for (const a of alarms) entries.push({at:a.at,name:a.device==='Zeek monitoring'?'Zeek monitoring':'FireMain observations',
+          state:a.type==='LOCAL_RECOVERY'?'recovered':'unavailable'});
+        logs=entries.sort((a,b)=>b.at-a.at);
+      } catch {}
+      res.json({at,services,logs,redis,metrics,disk,links,zeek,uptime:Math.floor(require('node:os').uptime()),
+        observedAt:Number.isFinite(snapshot?.observedAt)?snapshot.observedAt:null,
+        fresh,errors:fresh?snapshot.errors?.length||0:null,flowError:fresh && !!snapshot.zeek?.flowError});
+    } catch { res.sendStatus(503); }
+  });
   // Read and acknowledge independently of FireMain so an outage remains visible.
   app.get('/v1/storage',async (req,res)=>{
     try {
@@ -481,7 +516,6 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     res.json({...page,checkedAt:live?.checkedAt,live:!!live,addresses:live?.addresses,records:live?.records});
   });
   app.get('/v1/host/all', (req,res) => res.json({hosts:res.locals.snapshot.devices}));
-  const resources=resourceMonitor();
   app.get('/v1/system/resources',(req,res)=>{
     try { res.json(resources()); } catch { res.sendStatus(503); }
   });
@@ -739,6 +773,9 @@ async function start() {
     finally { reading=false; }
   }
   pollAlerts();
+  app.locals.sampleServices();
+  const serviceTimer=setInterval(app.locals.sampleServices,30000);
+  server.once('close',()=>clearInterval(serviceTimer));
   const maintenance=setInterval(()=>{
     try { history.maintain(Date.now()); }
     catch (err) { console.error('Storage maintenance:',err.message); }

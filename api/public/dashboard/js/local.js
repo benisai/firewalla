@@ -154,6 +154,7 @@ function route() {
   if (page==='addressing') addressState=null;
   if (page==='vlans') refreshVlans();
   if (page==='storage') refreshStorage();
+  if (page==='diagnostics') refreshDiagnostics();
   if (page==='security-timeline') {
     el('alertBanner').hidden=true;
     loadEvents();
@@ -198,6 +199,7 @@ function session(active) {
     mapClosed.clear();
     clearDetail();
     document.title = 'Openwalla · Local firewall';
+    clearDiagnostics();
     clearAlerts();
     clearEvents();
     resetVlan();
@@ -865,6 +867,7 @@ async function refresh() {
     if (request !== generation) return;
     if (res.status === 401) return session(false);
     if (!res.ok && res.status !== 503) throw Error();
+    if (page==='diagnostics') refreshDiagnostics();
     const updateEvents=page==='security-timeline';
     session(true);
     if (updateEvents) loadEvents();
@@ -3920,3 +3923,87 @@ function mobileCards() {
 }
 compactTables.addEventListener('change',mobileCards);
 mobileCards();
+
+let diagSeq=0,diagEntries=null,diagLimit=25;
+const failedState=state=>['failed','unavailable','maintenance','stale','DOWN','LOWERLAYERDOWN'].includes(state);
+function clearDiagnostics() {
+  diagSeq++;
+  diagEntries=null;
+  diagLimit=25;
+  el('diagSearch').value='';
+  el('diagIssues').checked=false;
+  el('diagDownload').disabled=el('diagMore').hidden=true;
+  for (const id of ['diagStatus','diagMetrics','diagLinks','diagServices','diagServiceStatus','diagLog','diagCount'])
+    el(id).replaceChildren();
+}
+function diagnosticItem(parent,label,value,note) {
+  const item=document.createElement(parent.id==='diagLog'?'li':'div');
+  const name=document.createElement('span'),state=document.createElement('strong');
+  name.textContent=label;
+  state.textContent=value;
+  if (failedState(value)) state.className='diagFailed';
+  if (['UP','active','running','current','connected','recovered'].includes(value)) state.className='recent';
+  item.append(name,state);
+  if (note) {
+    const detail=document.createElement('small');
+    detail.textContent=note;
+    item.append(detail);
+  }
+  parent.append(item);
+}
+function filteredDiagnostics() {
+  const q=el('diagSearch').value.trim().toLowerCase();
+  return (diagEntries||[]).filter(r=>(!el('diagIssues').checked||failedState(r.state))&&
+    (r.name+' '+r.state).toLowerCase().includes(q));
+}
+function drawDiagnosticLog() {
+  const rows=filteredDiagnostics(),log=el('diagLog');
+  log.replaceChildren();
+  el('diagCount').textContent=!diagEntries?'Log storage unavailable.':
+    rows.length?'Showing '+Math.min(rows.length,diagLimit)+' of '+rows.length+' entries · Newest first':'No matching entries.';
+  for (const r of rows.slice(0,diagLimit))
+    diagnosticItem(log,r.name,r.state,new Date(r.at).toLocaleString()+(r.restarts!=null?' · Automatic restarts '+r.restarts:''));
+  el('diagDownload').disabled=!rows.length;
+  el('diagMore').hidden=rows.length<=diagLimit;
+}
+el('diagSearch').oninput=el('diagIssues').onchange=()=>{diagLimit=25;drawDiagnosticLog();};
+el('diagMore').onclick=()=>{diagLimit+=25;drawDiagnosticLog();};
+el('diagDownload').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(filteredDiagnostics(),null,2)],{type:'application/json'}));
+  a.download='openwalla-system-log.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+async function refreshDiagnostics() {
+  const seq=++diagSeq;
+  if (!diagEntries) el('diagStatus').textContent='Checking system health…';
+  const res=await api('/v1/system/diagnostics').catch(()=>null);
+  const info=res?.ok?await res.json().catch(()=>null):null;
+  if (seq!==diagSeq||page!=='diagnostics'||el('dashboard').hidden) return;
+  if (res?.status===401) return session(false);
+  if (!info) {
+    clearDiagnostics();
+    el('diagStatus').textContent='Diagnostics unavailable. Try refreshing.';
+    return;
+  }
+  const {services,metrics,disk,uptime}=info;
+  const cards=el('diagMetrics'),links=el('diagLinks'),units=el('diagServices');
+  for (const group of [cards,links,units]) group.replaceChildren();
+  el('diagStatus').textContent='Uptime '+Math.floor(uptime/86400)+'d '+Math.floor(uptime/3600%24)+'h '+Math.floor(uptime/60%60)+'m · Updated '+new Date(info.at).toLocaleTimeString();
+  diagnosticItem(cards,'Redis',info.redis?'connected':'unavailable');
+  diagnosticItem(cards,'FireMain',info.fresh?'current':info.observedAt?'stale':'unavailable',
+    info.fresh?info.errors+' observation errors':info.observedAt?new Date(info.observedAt).toLocaleString():'');
+  diagnosticItem(cards,'Zeek',info.zeek,info.flowError?'Flow processing error':'');
+  diagnosticItem(cards,'CPU',metrics?.cpuUsagePercent!=null?metrics.cpuUsagePercent+'%':'—',
+    metrics?metrics.cpuCoreCount+' cores · Load '+metrics.load[0].toFixed(2):'');
+  diagnosticItem(cards,'Memory available',metrics?bytes(metrics.memoryFree):'—',metrics?'of '+bytes(metrics.memoryTotal):'');
+  diagnosticItem(cards,'Disk available',disk?bytes(disk.available):'—',disk?.low?'Low disk space':'');
+  for (const i of info.links) diagnosticItem(links,interfaceRole(i)+' · '+i.name,i.state);
+  if (!info.links.length) links.textContent='No current FireRouter observations.';
+  el('diagServiceStatus').textContent=(services.rows.length?'Sampled '+new Date(services.at).toLocaleTimeString()+' · 30-second interval':'Service manager unavailable.')+
+    (services.writeError?' Could not save the service log.':'');
+  for (const r of services.rows) diagnosticItem(units,r.name,r.state,r.restarts?'Automatic restarts '+r.restarts:'');
+  diagEntries=info.logs;
+  drawDiagnosticLog();
+}

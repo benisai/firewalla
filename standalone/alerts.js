@@ -180,6 +180,6 @@ function openAlerts(file) {
   function mark(id,through) {
     db.prepare(through?'UPDATE alerts SET seen=1 WHERE id<=?':'UPDATE alerts SET seen=1 WHERE id=?').run(id);
   }
-  return {collect,list,mark,timeline,close:()=>db.close()};
+  return {collect,list,mark,timeline,services:require('./system-log').serviceLog(db),close:()=>db.close()};
 }
 module.exports={observe,openAlerts};

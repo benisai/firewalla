@@ -5,14 +5,14 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
 For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). The Openwalla dashboard (10A–10G) includes a 12-hour network timeline, system resource gauges, traffic and application usage reports, a searchable security timeline, device detail pages, a logical network map, and mobile navigation. Running without flags selects observation only.
+It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). The Openwalla dashboard (10A–10H) includes a 12-hour network timeline, system resource gauges, traffic and application usage reports, a searchable security timeline, device detail pages, a logical network map, mobile navigation, and system diagnostics with searchable service logs. Running without flags selects observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-10g) tracks live
-hardware checks separately. **Current phase — 10G. Next proposed phase — 10H.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-10h) tracks live
+hardware checks separately. **Current phase — 10H. Next proposed phase — 11A.**
 
 ### Phase 1 — Repository audit
 
@@ -123,7 +123,7 @@ hardware checks separately. **Current phase — 10G. Next proposed phase — 10H
 - [x] 10E — [Device detail pages](CHG-NOTES/phase-10e-device-details.md)
 - [x] 10F — [Network topology map](CHG-NOTES/phase-10f-network-map.md)
 - [x] 10G — [Mobile-friendly interface](CHG-NOTES/phase-10g-mobile.md)
-- [ ] 10H — System diagnostics and logs
+- [x] 10H — [System diagnostics and logs](CHG-NOTES/phase-10h-diagnostics.md)
 
 ### Phase 11 — Production readiness
 

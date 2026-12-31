@@ -56,6 +56,7 @@
     <div class="navLabel">Monitoring</div>
     <a href="#/quality" aria-label="Internet quality"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Internet quality</a>
     <a href="#/speed" aria-label="Speed tests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18a10 10 0 1 1 18 0Z M12 15l5-6M6 12h1m5-6v1"/></svg>Speed tests</a>
+    <a href="#/diagnostics" aria-label="Diagnostics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Diagnostics</a>
     <a href="#/storage" aria-label="Storage"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 4 18 4 18 0V5M3 12c0 4 18 4 18 0"/></svg>Storage</a>
     <a href="#/settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.98 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.62 15 1.7 1.7 0 0 0 3.06 14H3v-4h.06A1.7 1.7 0 0 0 4.62 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.62 1.7 1.7 0 0 0 10 3.06V3h4v.06A1.7 1.7 0 0 0 15 4.62a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.36 9 1.7 1.7 0 0 0 20.94 10H21v4h-.06A1.7 1.7 0 0 0 19.4 15Z"/></svg>Settings</a>
     <button id="logout" hidden>Sign out</button>
@@ -368,6 +369,28 @@
     </form>
     <p id="segmentSummary"></p>
     <div class="adScroll"><table class="table"><thead><tr><th>From</th><th>To</th><th>Service</th><th>Status</th><th>Actions</th></tr></thead><tbody id="segmentRows"></tbody></table></div>
+  </section>
+  <section class="panel" data-pages="diagnostics" id="systemDiagnostics" hidden>
+    <div class="bar"><h2>System health</h2><a href="#/storage">Storage →</a></div>
+    <p id="diagStatus" role="status"></p>
+    <div id="diagMetrics"></div>
+    <div class="bar"><h3>Network links</h3><a href="#/topology">Network map →</a></div>
+    <div id="diagLinks"></div>
+    <h3>Local services</h3>
+    <p id="diagServiceStatus"></p>
+    <div id="diagServices"></div>
+  </section>
+  <section class="panel" data-pages="diagnostics" hidden>
+    <div class="bar"><h2>System log</h2><a href="#/security-timeline">Security timeline →</a></div>
+    <p>Initial service states, changes and monitor alarms over the last seven days. Optional services may be inactive.</p>
+    <div class="bar">
+      <input type="search" id="diagSearch" aria-label="Search system log" placeholder="Service or state">
+      <label><input type="checkbox" id="diagIssues"> Failures only</label>
+      <button id="diagDownload" disabled>Save filtered log</button>
+    </div>
+    <p id="diagCount" role="status"></p>
+    <ol id="diagLog"></ol>
+    <button id="diagMore" hidden>Show more</button>
   </section>
   <section class="panel" data-pages="storage" hidden>
     <div class="bar"><h2>Local storage</h2><button id="storageReload">Refresh usage</button></div>
@@ -965,7 +988,7 @@
     <pre id="output" aria-live="polite"></pre>
   </details>
   <section class="panel" data-pages="settings" hidden id="settingsPanel">
-    <div class="bar"><h2>Settings</h2><span class="settingsHint">System controls</span></div>
+    <div class="bar"><h2>Settings</h2><a href="#/diagnostics">Diagnostics and logs →</a></div>
     <div class="settingsList">
       <div class="settingsRow">
         <div class="settingsRowIcon">
