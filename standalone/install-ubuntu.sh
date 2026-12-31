@@ -6,6 +6,7 @@ base=$(dirname "$self")
 payload='' # replaced by --bundle
 work=
 adModules=(extension/dnscrypt/{config.js,defaultServers.json,dnscrypt.template.toml,LICENSE} standalone/{bypass.js,family.js,firewalla-family.service,firewalla-family.timer,install-doh.sh,doh.js,doh.conf,firewalla-doh@.service,public-address.js,subscriptions.js,dns-history.js,native-build.sh,native-dns.js,firewalla-dns-native.service,adblock-ui.js,adblock-stats.js,firewalla-adblock-ui.socket,firewalla-adblock-ui.service,dns-policy.js,lan-web.js,firewalla-dns-policy.service,firewalla-dns-plain.service} sensor/{adblockCore,dnsAuditCore,familyCore}.js sensor/safe-search.json util/domainRules.js standalone/{adblock.js,adblock.sh,adblock.conf,firewalla-adblock.service,firewalla-adblock.timer})
+lanModules=(firerouter/core/{forwarding,vlan_lan}.js standalone/{routed-lan.js,firewalla-vlan@.service})
 flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{fingerprints,flows,history}.js)
 hostModules=(standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
@@ -32,7 +33,7 @@ sources() {
   fi
   local pin
   # Also check assets used only by the clean path, not just incremental updates.
-  for f in firerouter/plugins/interface/vlan.js standalone/{vlans.js,watchdog.js,firewalla-watchdog.service,firewalla-watchdog.timer,audit.sh,bundle-integrity.js,security.js,admin.js,start.sh,firewalla@.service,firewalla-network.service,firewalla-api.conf,monitor.conf,speed.conf,speed.js,main.js,sensors.js,policies.js,policies.example.json} \
+  for f in "${lanModules[@]}" firerouter/plugins/interface/vlan.js standalone/{vlans.js,watchdog.js,firewalla-watchdog.service,firewalla-watchdog.timer,audit.sh,bundle-integrity.js,security.js,admin.js,start.sh,firewalla@.service,firewalla-network.service,firewalla-api.conf,monitor.conf,speed.conf,speed.js,main.js,sensors.js,policies.js,policies.example.json} \
     api/{app-local.js,local-server.js,routes/dashboard.js,public/dashboard/local.html,public/dashboard/js/local.js,public/dashboard/css/{bootstrap.min,local}.css} \
     alarm/PolicyCore.js sensor/{leaseHost,speedResults}.js net2/{Constants,Iptables,isMacAddress,networkInfo}.js util/hostNames.js \
     firerouter/{core/ubuntu-network.js,plugins/dhcp/render.js,plugins/nat/masquerade.js,etc/dnsmasq.dns.conf.template,network/ubuntu.example.json} \
@@ -101,6 +102,7 @@ launch_trial() {
 }
 interactive=0
 zeek_interface=
+if [[ ${1:-} == --lans ]]; then shift; set -- --vlans "$@"; fi
 case ${1:-} in
   --bundle|--check|--preflight)
     work=$(mktemp -d "${TMPDIR:-/tmp}/firewalla.XXXXXXXX")
@@ -178,7 +180,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -391,6 +393,26 @@ if [[ ${1:-} == --adblock || ${1:-} == --dns-policy ]]; then
   "$app/standalone/adblock.sh" status
   exit 0
 fi
+check_vlan_unit() {
+  local unit=firewalla-vlan@.service
+  if [[ -e $units/$unit || -L $units/$unit ]]; then
+    [[ ! -L $units/$unit ]] && cmp -s "$work/app/standalone/$unit" "$units/$unit" || die "Unexpected $unit"
+  else
+    touch "$work/new-vlan-unit"
+  fi
+}
+install_vlan_unit() {
+  if [[ -f $work/new-vlan-unit ]]; then
+    install -m 0644 "$work/app/standalone/firewalla-vlan@.service" "$units/"
+    systemctl daemon-reload
+  fi
+}
+rollback_vlan_unit() {
+  if [[ -f $work/new-vlan-unit ]]; then
+    rm -f "$units/firewalla-vlan@.service"
+    systemctl daemon-reload
+  fi
+}
 if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:-} == --firerouter || ${1:-} == --devices || ${1:-} == --flows ]]; then
   [[ ! -L $app && -f $app/.firewalla-managed ]] || die 'Managed Firewalla installation required'
   [[ ! -e /etc/firewalla/safeguard-checkpoint ]] || die 'Finish router setup first'
@@ -412,13 +434,16 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       [[ -f /etc/firewalla/confirmed && -f $units/firewalla-network.service.d/quarantine.conf ]] || die 'Confirm the router and install device controls first'
       modprobe 8021q || die 'Missing kernel 8021q support'
       unshare --net "$app/bin/node" --no-addons "$work/app/standalone/vlans.js" selftest
-      panel=vlanForm
+      workers=(firewalla@{router,main,api}.service)
+      for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc" || die "Start $svc first"; done
+      check_vlan_unit
+      panel=vlanSettings
       endpoint=vlans
       feature=VLANs
     fi
     changes=(sensor/retentionCore.js standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html})
     if [[ $1 == --vlans ]]; then
-      changes+=(firerouter/plugins/interface/vlan.js standalone/{vlans,policies}.js)
+      changes+=("${lanModules[@]}" firerouter/core/standalone.js firerouter/plugins/interface/vlan.js standalone/{vlans,policies,sensors,security}.js)
     fi
   else
     workers=(firewalla@{router,main,api,monitor,speed}.service)
@@ -444,7 +469,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     if [[ $(redis-cli --raw exists host:active:mac) == 1 && $(redis-cli --raw get firewalla:standalone:host-index) != v1 ]]; then
       die 'Existing Firewalla host index. Use a dedicated Redis database. No files changed.'
     fi
-    changes=(standalone/vlans.js firerouter/plugins/interface/vlan.js sensor/retentionCore.js "${flowModules[@]}" "${hostModules[@]}" platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
+    changes=("${lanModules[@]}" standalone/vlans.js firerouter/plugins/interface/vlan.js sensor/retentionCore.js "${flowModules[@]}" "${hostModules[@]}" platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
       net2/{InterfaceView,SysManager,Firewalla}.js standalone/{runtime,system,bundle-integrity,check-runtime,sensors,main,monitor,speed}.js
       "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js alarm/AlarmCore.js standalone/alerts.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
   fi
@@ -457,6 +482,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
   rollback_foundation() {
     trap - EXIT
     set +e
+    rollback_vlan_unit
     for ((i=${#changes[@]}-1; i>=0; i--)); do
       f=${changes[i]}
       if [[ -f $work/old/$f ]]; then mv -f "$work/old/$f" "$app/$f"
@@ -467,6 +493,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     die "${feature:-Foundation} upgrade failed. Check application service journals."
   }
   trap rollback_foundation EXIT
+  install_vlan_unit
   for f in "${changes[@]}"; do
     install -D -m 0644 "$work/app/$f" "$work/new/$f"
     install -d -m 0755 "$app/${f%/*}"
@@ -479,6 +506,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       if systemctl is-active --quiet firewalla@api &&
         curl -q --noproxy '*' -fs --max-time 3 http://127.0.0.1:8838/dashboard/ 2>/dev/null | grep -F "id=\"$panel\"" >/dev/null &&
         [[ $(curl -q --noproxy '*' --max-time 3 -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8838/v1/$endpoint") == 401 ]]; then
+        for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc"; done
         trap cleanup EXIT
         echo "$feature ready. Sign back in and open $feature. Routing unchanged."
         exit 0
@@ -605,7 +633,7 @@ if [[ ${1:-} == --device-controls ]]; then
       fi
     done
   fi
-  changes=(standalone/vlans.js firerouter/plugins/interface/vlan.js sensor/retentionCore.js standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js standalone/firewalla-schedule.service standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json alarm/AlarmCore.js standalone/alerts.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
+  changes=("${lanModules[@]}" standalone/vlans.js firerouter/plugins/interface/vlan.js sensor/retentionCore.js standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js standalone/firewalla-schedule.service standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json alarm/AlarmCore.js standalone/alerts.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
            api/public/dashboard/local.html api/public/dashboard/css/local.css)
   # The API also imports flow history. Older routers lack the shared 6D modules.
   flow_changed=0
@@ -624,7 +652,7 @@ if [[ ${1:-} == --device-controls ]]; then
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
     if [[ ! -e $app/$f ]]; then
       case "$f" in
-        standalone/vlans.js|firerouter/plugins/interface/vlan.js|sensor/retentionCore.js|standalone/identity.js|sensor/detectionCore.js|util/WlanVendorInfo.js|standalone/zeek/fingerprints.js|standalone/firewalla-schedule.service|standalone/diagnostics.js|alarm/PolicyMatch.js|standalone/intrusion.js|standalone/protect.js|standalone/public-address.js|alarm/ActiveProtectCore.js|standalone/quotas.js|sensor/dataPlanCore.js|standalone/geo.js|control/CountryCore.js|vendor_lib/geoip-lite/countryRecord.js|extension/country/data/geoip-country.dat|extension/countryCodes/en.json|alarm/AlarmCore.js|standalone/alerts.js|net2/QoSCore.js|standalone/qos.js|alarm/CategoryDomain.js|standalone/apps.js|standalone/app-domains.json|net2/DomainLookup.js|standalone/custom-rules.js|net2/TagCore.js|standalone/groups.js|alarm/ScheduleCore.js|standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
+        standalone/routed-lan.js|standalone/firewalla-vlan@.service|firerouter/core/forwarding.js|firerouter/core/vlan_lan.js|standalone/vlans.js|firerouter/plugins/interface/vlan.js|sensor/retentionCore.js|standalone/identity.js|sensor/detectionCore.js|util/WlanVendorInfo.js|standalone/zeek/fingerprints.js|standalone/firewalla-schedule.service|standalone/diagnostics.js|alarm/PolicyMatch.js|standalone/intrusion.js|standalone/protect.js|standalone/public-address.js|alarm/ActiveProtectCore.js|standalone/quotas.js|sensor/dataPlanCore.js|standalone/geo.js|control/CountryCore.js|vendor_lib/geoip-lite/countryRecord.js|extension/country/data/geoip-country.dat|extension/countryCodes/en.json|alarm/AlarmCore.js|standalone/alerts.js|net2/QoSCore.js|standalone/qos.js|alarm/CategoryDomain.js|standalone/apps.js|standalone/app-domains.json|net2/DomainLookup.js|standalone/custom-rules.js|net2/TagCore.js|standalone/groups.js|alarm/ScheduleCore.js|standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
       esac
     fi
     [[ -f $app/$f && ! -L $app/$f ]] || die "Missing managed $f"
@@ -660,9 +688,11 @@ if [[ ${1:-} == --device-controls ]]; then
   fi
   if ! getent group firewalla-device >/dev/null; then groupadd --system firewalla-device; fi
   [[ -z $(getent group firewalla-device | cut -d: -f4) ]] || die 'Expected a dedicated empty firewalla-device group'
+  check_vlan_unit
   rollback_devices() {
     trap - EXIT
     set +e
+    rollback_vlan_unit
     if [[ ! -f $work/existing-firewalla-schedule.timer ]]; then systemctl disable --now firewalla-schedule.timer; fi
     for unit in firewalla-schedule.timer firewalla-schedule.service; do
       if [[ -f $work/old-$unit ]]; then install -m 0644 "$work/old-$unit" "$units/$unit"
@@ -694,6 +724,7 @@ if [[ ${1:-} == --device-controls ]]; then
   if [[ -f $units/$drop ]]; then touch "$work/existing"; fi
   if [[ -f $units/$qdrop ]]; then touch "$work/qexisting"; fi
   trap rollback_devices EXIT
+  install_vlan_unit
   install -D -m 0644 "$work/app/standalone/quarantine.conf" "$units/$qdrop"
   install -m 0644 "$work/app/standalone/"firewalla-device{.socket,@.service} "$units/"
   install -m 0644 "$work/app/standalone/"firewalla-schedule.{service,timer} "$units/"
@@ -836,7 +867,7 @@ if (( interactive )); then
   for file in /etc/firewalla/{network.json,confirmed,hardening.json,safeguard-checkpoint} /run/firewalla-setup; do
     [[ ! -e $file && ! -L $file ]] || die "Existing router state at $file. Clean setup only."
   done
-  for file in firewalla-hardening.service firewalla-recover.service firewalla-watchdog.{service,timer}; do
+  for file in firewalla-vlan@.service firewalla-hardening.service firewalla-recover.service firewalla-watchdog.{service,timer}; do
     if [[ -e $units/$file || -L $units/$file ]]; then
       [[ ! -L $units/$file ]] && cmp -s "$units/$file" "$work/app/standalone/$file" || die "Unexpected existing $file"
     fi

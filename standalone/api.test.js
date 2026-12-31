@@ -248,9 +248,15 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#vlanSave:enabled');
   await page.fill('#vlanId','20');
   await page.fill('#vlanName','Guest');
+  await page.check('#vlanRoute');
+  await page.fill('#vlanGateway','10.20.0.1');
+  await page.locator('#vlanGateway').blur();
+  assert.equal(await page.inputValue('#vlanFrom'),'10.20.0.100');
+  assert.equal(await page.inputValue('#vlanTo'),'10.20.0.249');
   await page.click('#vlanSave');
   await page.waitForSelector('#vlanRows td:text("fwv20")');
   await page.click('#vlanRows button:text("Edit")');
+  assert.equal(await page.inputValue('#vlanGateway'),'10.20.0.1');
   await page.uncheck('#vlanEnabled');
   await page.click('#vlanSave');
   await page.waitForSelector('#vlanRows td:text("disabled")');

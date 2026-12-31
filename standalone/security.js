@@ -29,7 +29,7 @@ function inputRules(lines,{network,gateway,lan},warn=console.warn) {
   return unique;
 }
 
-function firewall(text,settings,lan,wan,exec=run) {
+function firewall(text,settings,lan,wan,exec=run,vlans=[]) {
   const profile = JSON.parse(text);
   const plan = render(profile);
   const guards = Object.fromEntries(['ip6tables','iptables'].map(t=>[t,rules(profile,settings.connection,t)]));
@@ -39,6 +39,11 @@ function firewall(text,settings,lan,wan,exec=run) {
   const v4 = guards.iptables.map(line=>line.slice(3).split(' '));
   v4.push(...hooks.filter.hooks.map(h=>h.split(' ')),
     ...forwarding(plan).map(args=>['FIREWALLA_FWD',...args]),['FIREWALLA_IN',...web.rule(lan)]);
+  for (const v of vlans) {
+    const p=require('../firerouter/core/vlan_lan').plan(v,plan.wan);
+    v4.push(...p.filter);
+    exec('iptables','-w','5','-t','nat','-C','POSTROUTING',...p.nat);
+  }
   if (wan) v4.push(['FIREWALLA_IN',...web.rule(wan)]);
   for (const [tool,stem,expected] of [
     ['iptables','FIREWALLA',v4],
@@ -93,7 +98,13 @@ function main() {
   const lan = web.profile();
   const wan = fs.existsSync('/etc/firewalla/wan-web.enabled') ? web.profile(true) : null;
   if (wan) console.warn('WARNING: WAN HTTP enabled for all reachable sources. Disable under Network after testing.');
-  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan);
+  const vlans=fs.existsSync('/etc/firewalla/vlans.json') ?
+    require('./vlans').handle('list').items.filter(v=>v.enabled && v.ipv4):[];
+  for (const v of vlans) {
+    requireState(v.online && v.status==='enabled','VLAN '+v.vid+' routing unavailable');
+    run('systemctl','is-active','--quiet','firewalla-vlan@'+v.vid+'.service');
+  }
+  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans);
   listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
   requireState(run('redis-cli','-h','127.0.0.1','--raw','CONFIG','GET','protected-mode')==='protected-mode\nyes',
     'Redis protected mode unavailable');

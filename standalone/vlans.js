@@ -16,13 +16,14 @@ function check(state,parent) {
       !Array.isArray(state.items) || state.items.length>32) throw Error('Invalid VLAN profile');
   const ids=new Set(),labels=new Set();
   for (const v of state.items) {
-    if (!exact(v,['vid','name','enabled']) || !Number.isInteger(v.vid) || typeof v.enabled!=='boolean' ||
+    if (!exact(v,['vid','name','enabled',...(v?.ipv4?['ipv4']:[])]) || !Number.isInteger(v.vid) || typeof v.enabled!=='boolean' ||
       typeof v.name!=='string' || !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}$/.test(v.name) ||
       v.name.trim()!==v.name || ids.has(v.vid) || labels.has(v.name.toLowerCase())) throw Error('Invalid or duplicate VLAN');
     add(parent,name(v.vid),v.vid);
     ids.add(v.vid);
     labels.add(v.name.toLowerCase());
   }
+  if (state.items.some(v=>v.ipv4)) require('./routed-lan').validate(state,'uplink',[]);
   return state;
 }
 function change(state,request) {
@@ -129,17 +130,32 @@ function manager(parent,run=ip) {
 }
 
 function handle(request) {
-  const {lan}=require('./lan-web').profile();
+  const {lan,network}=require('./lan-web').profile();
   const current=check(fs.existsSync(file)?read(file):{revision:0,parent:lan,items:[]},lan);
   const driver=manager(lan);
-  if (request==='list') return driver.view(current);
+  const routing=require('./routed-lan');
+  function status(result) {
+    for (const v of result.items) if (routing.routed(v))
+      v.online=fs.existsSync('/run/firewalla-network/vlan-'+v.vid+'.ready');
+    return result;
+  }
+  if (request==='list') return status(driver.view(current));
   if (fs.existsSync('/etc/firewalla/safeguard-checkpoint')) throw Error('Network trial pending');
   let next;
-  try { next=change(current,request); } catch { return {error:'invalid'}; }
-  return driver.apply(current,next,data=>{
+  try {
+    next=change(current,request);
+    if (next.items.some(v=>v.ipv4)) {
+      const {wan}=read('/run/firewalla-network/active.json');
+      const old=current.items.find(v=>v.vid===request.original);
+      const routes=routing.routes().filter(r=>!(routing.routed(old) && r.dev===name(old.vid) &&
+        r.protocol==='kernel' && r.prefsrc===old.ipv4.gateway));
+      routing.validate(next,wan,[...routes,{dst:network}]);
+    }
+  } catch { return {error:'invalid'}; }
+  return status(routing.transition(current,next,request.original,request.item,driver.apply,data=>{
     fs.writeFileSync(file+'.new',JSON.stringify(data)+'\n',{mode:0o600,flush:true});
     fs.renameSync(file+'.new',file);
-  });
+  }));
 }
 function lifecycle(action) {
   if (!fs.existsSync(file)) return;
@@ -152,6 +168,8 @@ function lifecycle(action) {
   if (state.parent!==pending.lan || pending.id!==fs.readFileSync('/etc/firewalla/confirmed','utf8').trim())
     throw Error('VLAN parent differs from confirmed LAN');
   driver.apply(empty,state,()=>{});
+  const routing=require('./routed-lan');
+  for (const v of state.items.filter(routing.routed)) routing.start(v,true);
 }
 module.exports={check,change,manager,handle,lifecycle};
 if (require.main===module) {
@@ -169,6 +187,20 @@ if (require.main===module) {
   }
   if (JSON.parse(ip('-j','address','show','dev',name(20)))[0].addr_info?.length)
     throw Error('Unexpected address on VLAN');
+  const routing=require('./routed-lan');
+  const p=require('../firerouter/core/vlan_lan').plan({vid:20,ipv4:{
+    gateway:'10.20.0.1',from:'10.20.0.100',to:'10.20.0.249'}},'testwan');
+  ip('link','set','dev',p.lan,'arp','on');
+  ip('address','add',p.gateway+'/24','dev',p.lan);
+  execFileSync('/usr/sbin/dnsmasq',['--test','--conf-file=-'],{input:p.dnsmasq});
+  const ipt=(...args)=>execFileSync('/usr/sbin/iptables',args);
+  for (const chain of ['FIREWALLA_IN','FIREWALLA_FWD','FIREWALLA_POLICY']) ipt('-N',chain);
+  for (let i=0;i<3;i++) ipt('-A','FIREWALLA_FWD','-j','DROP');
+  routing.nat(p,'-A');
+  routing.filter(p,true);
+  for (const rule of p.filter) ipt('-C',...rule);
+  routing.filter(p,false);
+  routing.nat(p,'-D');
   test.apply(one,empty,()=>{});
   if (test.view(one).items[0].status!=='missing') throw Error('Test VLAN removal failed');
 }

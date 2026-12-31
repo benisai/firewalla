@@ -11,7 +11,11 @@ const {once} = require('node:events');
 function activeRoles() {
   try {
     const platform = require('../platform/PlatformLoader').getPlatform();
-    return JSON.parse(fs.readFileSync(platform.getNetworkStatePath(), 'utf8'));
+    const file=platform.getNetworkStatePath();
+    const roles=JSON.parse(fs.readFileSync(file,'utf8'));
+    roles.tagged=fs.readdirSync(require('node:path').dirname(file))
+      .flatMap(f=>/^vlan-([1-9]\d{0,3})\.ready$/.test(f)?['fwv'+f.slice(5,-6)]:[]);
+    return roles;
   } catch (err) {
     if (err.code === 'ENOENT') return {};
     throw err;
@@ -27,7 +31,7 @@ function interfaces(source = os.networkInterfaces(), roles = {}) {
     const ip4s = addresses('IPv4');
     const id = createHash('sha256').update('firewalla-interface/' + name).digest('hex').slice(0, 32);
     const uuid = id.replace(/^(........)(....).(...).(...)(.+)$/, '$1-$2-8$3-8$4-$5');
-    const type = name === roles.wan ? 'wan' : name === roles.lan ? 'lan' : 'unassigned';
+    const type = name === roles.wan ? 'wan' : (name === roles.lan || roles.tagged?.includes(name)) ? 'lan' : 'unassigned';
     result[name] = {
       config: {meta: {name, intfName: name, uuid, type}},
       state: {gateway: type === 'wan' ? roles.gateway : undefined, mac: external[0].mac, ip4: ip4s[0] || null, ip4s, ip6: addresses('IPv6')}

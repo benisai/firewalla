@@ -170,10 +170,27 @@ Use **Refresh** to read carrier status and counters since link creation.
 definition and managed link. Retagging or disabling interrupts that tagged
 interface. A conflict indicates another link is using the name or tag.
 
-A matching tagged port is needed on the connected switch or AP. An up link
-does not prove the peer is configured. This phase provides Ethernet tagging
-only. Keep management and client traffic on the existing LAN until routed
-networks and isolation policies are configured in later phases.
+### Route a VLAN
+
+1. Keep your management connection on the existing network. Configure the
+   switch or AP uplink to carry the chosen VLAN tagged alongside the untagged LAN.
+2. In **VLANs**, edit Guest (ID 30), select **Route IPv4** and enter a unique
+   gateway such as `10.30.0.1`. Leaving the field suggests `10.30.0.100`
+   through `10.30.0.249`. Change either address as needed. The gateway must
+   be outside the pool. Leave **Enabled** checked and save.
+3. Refresh and look for **Routed**. Assign a test SSID or access port to VLAN
+   30 and renew the client's lease. Verify a `10.30.0.x` address, gateway and DNS
+   `10.30.0.1`, then test name resolution and internet access without cellular data.
+4. Repeat with another private /24 for additional LANs. Clearing **Route IPv4**
+   removes routing and DHCP while keeping the tag. Changing an active LAN
+   restarts its resolver and may require clients to renew their leases.
+
+A carrier signal alone does not verify the switch or AP configuration.
+Each routed VLAN uses its own DNS cache forwarding to Ubuntu's local resolver.
+Main-LAN DNS filtering, DoH selection and Zeek attribution are not extended
+to these networks. The main dashboard listener stays on its existing address.
+New forwarding permissions are limited to the WAN and established return
+traffic. Clients on the same VLAN can still communicate at layer 2.
 
 ## Storage
 

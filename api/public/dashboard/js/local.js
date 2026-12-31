@@ -2160,9 +2160,21 @@ el('compactStorage').onclick=()=>{
 };
 
 let vlanState=null,vlanOriginal=null,vlanBusy=false;
+function vlanFields() {
+  el('vlanSettings').hidden=el('vlanSettings').disabled=!el('vlanRoute').checked;
+}
+el('vlanRoute').onchange=vlanFields;
+el('vlanGateway').onchange=()=>{
+  const parts=el('vlanGateway').value.trim().split('.');
+  if (parts.length!==4) return;
+  const prefix=parts.slice(0,3).join('.')+'.';
+  for (const [id,end] of [['vlanFrom',100],['vlanTo',249]])
+    if (!el(id).value || !el(id).value.startsWith(prefix)) el(id).value=prefix+end;
+};
 function resetVlan() {
   vlanOriginal=null;
   el('vlanForm').reset();
+  vlanFields();
   el('vlanCancel').hidden=true;
   el('vlanSave').textContent='Add VLAN';
 }
@@ -2172,6 +2184,11 @@ function vlanEdit(v) {
   el('vlanName').value=v.name;
   el('vlanId').value=v.vid;
   el('vlanEnabled').checked=v.enabled;
+  el('vlanRoute').checked=!!v.ipv4;
+  el('vlanGateway').value=v.ipv4?.gateway||'';
+  el('vlanFrom').value=v.ipv4?.from||'';
+  el('vlanTo').value=v.ipv4?.to||'';
+  vlanFields();
   el('vlanSave').textContent='Save VLAN';
   el('vlanCancel').hidden=false;
   el('vlanName').focus();
@@ -2186,7 +2203,7 @@ async function refreshVlans(change) {
     const reply=await api('/v1/vlans',change);
     if (reply.status===401) return session(false);
     if (reply.status===409) {
-      status.textContent='Check the VLAN ID and name for duplicates, or refresh if settings changed.';
+      status.textContent='Check the ID, name, private subnet and DHCP range. Avoid overlapping routes. Refresh after other edits.';
       return;
     }
     if (!reply.ok) throw Error();
@@ -2198,7 +2215,9 @@ async function refreshVlans(change) {
     el('vlanRows').replaceChildren();
     for (const v of state.items.sort((a,b)=>a.vid-b.vid)) {
       const label=v.status==='enabled'?(v.carrier?'Up':'No carrier'):v.status;
-      const actions=row('vlanRows',[v.name,v.vid,v.interface,label,bytes(v.rx),bytes(v.tx)]).insertCell();
+      const pool=v.ipv4?v.ipv4.from+' – '+v.ipv4.to:'—';
+      const route=v.ipv4 && v.enabled?(v.online?' · Routed':' · Routing unavailable'):'';
+      const actions=row('vlanRows',[v.name,v.vid,v.interface,v.ipv4?.gateway,pool,label+route,bytes(v.rx),bytes(v.tx)]).insertCell();
       const edit=document.createElement('button'),remove=document.createElement('button');
       edit.textContent='Edit';
       edit.onclick=()=>vlanEdit(v);
@@ -2219,5 +2238,7 @@ el('vlanForm').onsubmit=event=>{
   event.preventDefault();
   if (!vlanState) return;
   const item={name:el('vlanName').value.trim(),vid:Number(el('vlanId').value),enabled:el('vlanEnabled').checked};
+  if (el('vlanRoute').checked) item.ipv4={gateway:el('vlanGateway').value.trim(),
+    from:el('vlanFrom').value.trim(),to:el('vlanTo').value.trim()};
   refreshVlans({revision:vlanState.revision,parent:vlanState.parent,original:vlanOriginal,item});
 };

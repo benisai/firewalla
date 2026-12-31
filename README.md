@@ -5,14 +5,14 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
 For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes the features through 7D plus VLAN management (8A). Running without flags selects observation only.
+It includes the features through 7D plus tagged interfaces and routed VLANs (8A–8B). Running without flags selects observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-8a) tracks live
-hardware checks separately. **Current phase — 8A. Next proposed phase — 8B.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-8b) tracks live
+hardware checks separately. **Current phase — 8B. Next proposed phase — 8C.**
 
 ### Phase 1 — Repository audit
 
@@ -96,7 +96,7 @@ hardware checks separately. **Current phase — 8A. Next proposed phase — 8B.*
 ### Phase 8 — Advanced networking
 
 - [x] 8A — [802.1Q VLAN interface management](CHG-NOTES/phase-8a-vlans.md)
-- [ ] 8B — Multiple LAN networks
+- [x] 8B — [Routed VLANs, DHCP, DNS and WAN NAT](CHG-NOTES/phase-8b-lans.md)
 - [ ] 8C — Network segmentation and isolation
 - [ ] 8D — Multi-WAN and failover
 - [ ] 8E — Policy-based routing

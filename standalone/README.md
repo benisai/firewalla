@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 8A
+## Project checklist through Phase 8B
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -29,6 +29,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 7D. [Flow retention, Redis cleanup and storage management](../CHG-NOTES/phase-7d-storage.md).
 - [ ] 7E–7G. On hold.
 - [x] 8A. [Tagged LAN interfaces](../CHG-NOTES/phase-8a-vlans.md).
+- [x] 8B. [Multiple IPv4 LANs on tagged interfaces](../CHG-NOTES/phase-8b-lans.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -751,7 +752,7 @@ interactive installations include the same controls.
 On a confirmed router with device controls and Phase 6Z or later, use
 `sudo bash install-firewalla-ubuntu.sh --vlans`. The installer tests a
 temporary tagged interface in a private Linux network namespace before
-upgrading. The API restarts. Sign in again and open [VLANs](DASHBOARD.md#vlans).
+upgrading. The current bundle also includes 8B and restarts the router, main and API workers. Sign in again and open [VLANs](DASHBOARD.md#vlans).
 Fresh interactive installs include the same check and start with no VLANs.
 
 - [x] Share FireRouter's VLAN creation arguments and ID validation.
@@ -759,4 +760,21 @@ Fresh interactive installs include the same check and start with no VLANs.
 - [x] Verify ownership and reject stale changes. Roll back link operations on errors.
 - [x] Save settings, restore on router startup and verify saved links during `--audit`.
 - [ ] Verify tagged traffic, link counters, carrier status and reboot on the physical router.
-- [ ] 8B and 8C. Additional LAN subnets, DHCP, DNS, routing and isolation policies.
+- [ ] 8C. Configurable network segmentation and isolation policies.
+
+### Phase 8B — Multiple LAN networks
+
+Run `sudo bash install-firewalla-ubuntu.sh --lans` on an existing confirmed
+router with device controls. The current `--vlans` option runs the same upgrade.
+New interactive installs include 8B. No VLAN is created automatically.
+
+- [x] Keep existing tags unnumbered until routing is selected.
+- [x] Validate private /24 gateways, DHCP ranges and route overlap before enabling IPv4.
+- [x] Render separate dnsmasq configurations, lease files and gateway DNS for each LAN.
+- [x] Check host and forwarding guards, WAN NAT, device policy order and return traffic.
+- [x] Include managed LANs in interface, lease and neighbor discovery.
+- [x] Test browser editing, independent DNS configurations, rollback and repeated installation.
+- [ ] Confirm two tagged clients receive the right leases, resolve DNS and reach the WAN on Ubuntu.
+- [ ] Verify main LAN connectivity, lack of inter-LAN forwarding, cleanup and reboot restoration.
+
+See [VLAN setup](DASHBOARD.md#vlans) for the first client test.

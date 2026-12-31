@@ -84,7 +84,7 @@ function attachIPv6(lan, devices, text) {
 }
 
 async function collect(interfaces, previous = [], monitored = interfaces) {
-  const lan = monitored.find(i => i.type === 'lan' && i.subnet);
+  const lans = monitored.filter(i => i.type === 'lan' && i.subnet);
   if (process.platform !== 'linux') return {devices:[], links:[], policies:null, errors:[]};
   const errors = [];
   async function sensor(name, fn, fallback) {
@@ -92,22 +92,36 @@ async function collect(interfaces, previous = [], monitored = interfaces) {
     catch (err) { errors.push(name + ': ' + err.message); return fallback; }
   }
   const ip = async args => JSON.parse((await exec('ip', ['-j', ...args], {timeout:3000})).stdout);
-  async function neighbors4() {
-    try { return await ip(['-4','neigh','show','dev',lan.name]); }
-    catch {
-      const table = arpTable(await readFile('/proc/net/arp','utf8'),lan.name);
-      return Object.values(table).map(h=>({dst:h.ipv4Addr,lladdr:h.mac,state:['STALE']}));
-    }
-  }
-  const [leases, neighbors, links, policies, ipv6] = await Promise.all([
-    lan ? sensor('leases', () => readFile('/run/firewalla-network/leases','utf8'), '') : '',
-    lan ? sensor('neighbors', neighbors4, []) : [],
+  const [neighbors, links, policies, ipv6] = await Promise.all([
+    lans.length ? sensor('neighbors',async()=>{
+      try { return await ip(['-4','neigh','show']); }
+      catch {
+        const table=await readFile('/proc/net/arp','utf8');
+        return lans.flatMap(lan=>Object.values(arpTable(table,lan.name)).map(h=>
+          ({dev:lan.name,dst:h.ipv4Addr,lladdr:h.mac,state:['STALE']})));
+      }
+    },[]) : [],
     sensor('links', () => ip(['-s','link','show']), []),
-    lan ? sensor('policies', async () => JSON.parse(await readFile('/run/firewalla-network/policies.json','utf8')), null) : null,
-    lan ? sensor('IPv6 neighbors', async ()=>(await exec('ip',['-6','-s','neigh','show'],{timeout:3000})).stdout, null) : null
+    lans.length ? sensor('policies', async () => JSON.parse(await readFile('/run/firewalla-network/policies.json','utf8')), null) : null,
+    lans.length ? sensor('IPv6 neighbors', async ()=>(await exec('ip',['-6','-s','neigh','show'],{timeout:3000})).stdout, null) : null
   ]);
-  const devices = lan ? discover(lan, leases, neighbors, previous.filter(d => d.intf === lan.uuid), Math.floor(Date.now()/1000)) : [];
-  if (lan && ipv6 !== null) attachIPv6(lan,devices,ipv6);
+  const now=Math.floor(Date.now()/1000);
+  const groups=await Promise.all(lans.map(async lan=>{
+    const tag=/^fwv([1-9]\d{0,3})$/.exec(lan.name);
+    const file=tag?'vlan-'+tag[1]+'.leases':'leases';
+    const leases=await sensor('leases '+lan.name,()=>readFile('/run/firewalla-network/'+file,'utf8'),'');
+    const hosts=discover(lan,leases,neighbors,previous.filter(d=>d.intf===lan.uuid),now);
+    if (ipv6!==null) attachIPv6(lan,hosts,ipv6);
+    return hosts;
+  }));
+  // The Redis device index is keyed by MAC. Prefer the most recent observation
+  // when an old lease remains on another LAN after a client moves.
+  const byMac=new Map();
+  for (const d of groups.flat()) {
+    const prior=byMac.get(d.mac);
+    if (!prior || (d.lastActiveTimestamp||0)>(prior.lastActiveTimestamp||0)) byMac.set(d.mac,d);
+  }
+  const devices=[...byMac.values()];
   return {devices, links:linkCounters(interfaces,links), policies, errors};
 }
 

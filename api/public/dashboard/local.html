@@ -58,19 +58,29 @@
     <div id="alertRows"></div>
   </section>
   <section class="panel" data-pages="vlans" hidden>
-    <div class="bar"><h2>Tagged interfaces</h2><button id="vlanRefresh">Refresh</button></div>
+    <div class="bar"><h2>LAN networks and tagged interfaces</h2><button id="vlanRefresh">Refresh</button></div>
     <p>The main LAN stays untagged. Configure matching 802.1Q tags on your switch or access point.
-      These interfaces have no IP address, DHCP, DNS or internet routing yet.</p>
+      Enable IPv4 routing for a private /24 with DHCP, gateway DNS and WAN access. Other LANs remain unreachable through the router.</p>
     <form id="vlanForm" class="bar">
       <label>Parent LAN <output id="vlanParent"></output></label>
       <label>Name <input id="vlanName" required maxlength="32" placeholder="Guest" size="14"></label>
       <label>VLAN ID <input type="number" id="vlanId" min="1" max="4094" required placeholder="20"></label>
       <label><input type="checkbox" id="vlanEnabled" checked> Enabled</label>
+      <label><input type="checkbox" id="vlanRoute"> Route IPv4</label>
+      <fieldset id="vlanSettings" hidden disabled>
+        <legend>LAN settings</legend>
+        <div class="bar">
+          <label>Gateway /24 <input id="vlanGateway" placeholder="10.20.0.1" required size="14"></label>
+          <label>DHCP start <input id="vlanFrom" placeholder="10.20.0.100" required size="14"></label>
+          <label>DHCP end <input id="vlanTo" placeholder="10.20.0.249" required size="14"></label>
+        </div>
+        <p>24-hour leases. DNS uses the gateway and Ubuntu’s resolver. Per-device DNS filtering applies only on the main LAN.</p>
+      </fieldset>
       <button class="primary" id="vlanSave" disabled>Add VLAN</button>
       <button type="button" id="vlanCancel" hidden>Cancel</button>
     </form>
     <p id="vlanStatus" role="status"></p>
-    <div class="adScroll"><table class="table"><thead><tr><th>Name</th><th>ID</th><th>Interface</th><th>Status</th><th>Received</th><th>Sent</th><th>Actions</th></tr></thead><tbody id="vlanRows"></tbody></table></div>
+    <div class="adScroll"><table class="table"><thead><tr><th>Name</th><th>ID</th><th>Interface</th><th>Gateway / DNS</th><th>DHCP range</th><th>Status</th><th>Received</th><th>Sent</th><th>Actions</th></tr></thead><tbody id="vlanRows"></tbody></table></div>
   </section>
   <section class="panel" data-pages="storage" hidden>
     <div class="bar"><h2>Local storage</h2><button id="storageReload">Refresh usage</button></div>

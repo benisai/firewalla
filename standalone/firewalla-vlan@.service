@@ -1,0 +1,26 @@
+[Unit]
+Description=Firewalla tagged LAN %i DHCP, DNS and IPv4 routing
+BindsTo=firewalla-network.service firewalla-hardening.service
+After=firewalla-network.service firewalla-hardening.service
+ConditionPathExists=/etc/firewalla/confirmed
+ConditionPathExists=/run/firewalla-network/vlan-%i.json
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=forking
+Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
+ExecStartPre=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/routed-lan.js prepare %i
+ExecStart=/usr/sbin/dnsmasq --conf-file=/run/firewalla-network/vlan-%i.conf
+PIDFile=/run/firewalla-network/vlan-%i.pid
+ExecStartPost=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/routed-lan.js open %i
+ExecStopPost=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/routed-lan.js close %i
+TimeoutStartSec=12
+TimeoutStopSec=10
+Restart=on-abnormal
+RestartSec=5
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+NoNewPrivileges=yes
