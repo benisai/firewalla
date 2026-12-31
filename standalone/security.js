@@ -29,7 +29,7 @@ function inputRules(lines,{network,gateway,lan},warn=console.warn) {
   return unique;
 }
 
-function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null,staticRows=[]) {
+function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null,staticRows=[],nat=false) {
   const profile = JSON.parse(text);
   const plan = render(profile);
   const guards = Object.fromEntries(['ip6tables','iptables'].map(t=>[t,rules(profile,settings.connection,t)]));
@@ -63,6 +63,11 @@ function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null,
       const chain = stem+suffix;
       requireState(list(base)[0]==='-A '+base+' -j '+chain,tool+' first hook changed on '+base);
       const raw = list(chain);
+      if (nat && chain==='FIREWALLA_FWD') {
+        const index=raw.indexOf('-A '+require('./nat').hook);
+        requireState(index===0||index===1,'Missing or misplaced DNAT guard');
+        raw.splice(index,1);
+      }
       const lines = chain==='FIREWALLA_IN' ? inputRules(raw,plan) : raw;
       requireState(raw.at(-1)==='-A '+chain+' -j DROP',chain+' missing terminal drop');
       const count=expected.filter(([c])=>c===chain).length;
@@ -128,7 +133,7 @@ function main() {
     if (fs.existsSync('/etc/firewalla/wan-policies.json'))
       require('./policy-routing').audit(JSON.parse(read('wan-policies.json')),status,run);
   }
-  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup,require('./addressing').audit());
+  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup,require('./addressing').audit(),require('./nat').audit());
   listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
   requireState(run('redis-cli','-h','127.0.0.1','--raw','CONFIG','GET','protected-mode')==='protected-mode\nyes',
     'Redis protected mode unavailable');

@@ -45,7 +45,18 @@ async function fixture(t) {
   const addressing=require('./addressing');
   let addressState=addressing.empty;
   const links=[{lan:'lan0',gateway:'10.0.0.1',network:'10.0.0.0/24',label:'Main LAN',online:true,ready:true}];
+  const nat=require('./nat');
+  let natState=nat.empty;
+  const natLinks=[{...links[0],range:{from:'10.0.0.100',to:'10.0.0.249'}},
+    {lan:'wan0',label:'Primary WAN',gateway:'192.0.2.1',wanOnly:true}];
   const deviceControl = {
+    nat:input=>{
+      if (input!=='list') {
+        try { natState=nat.change(natState,input,{links:natLinks,ssh:22,reservations:[]}); }
+        catch(err) { return {error:err.message}; }
+      }
+      return {...natState,links:natLinks,synced:true};
+    },
     addressing:input=>{
       if (input!=='list') {
         try { addressState=addressing.change(addressState,input,links); }
@@ -271,6 +282,23 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
   await page.waitForSelector('#alertBanner');
+  await visit('NAT');
+  await page.waitForSelector('#natSave:enabled');
+  await page.fill('#natPort','8443');
+  await page.fill('#natIp','10.0.0.8');
+  await page.fill('#natTarget','443');
+  await page.click('#natSave');
+  await page.waitForSelector('#natRows td:text("Disabled")');
+  page.once('dialog',d=>d.accept());
+  await page.click('#natRows button:text("Enable")');
+  await page.click('#natRows button:text("Disable")');
+  await page.waitForSelector('#natRows td:text("Disabled")');
+  page.once('dialog',d=>d.accept());
+  await page.click('#natRows button:text("Remove")');
+  await page.waitForSelector('#natRows tr',{state:'detached'});
+  await page.fill('#natDst','192.168.50.0/24');
+  await page.click('#natAdd');
+  await page.waitForSelector('#natRows td:text("192.168.50.0/24")');
   await visit('Addressing');
   await page.waitForSelector('#reservationSave:enabled');
   await page.selectOption('#reservationDevice',mac);
@@ -1039,4 +1067,16 @@ test('addressing requires login, rejects malformed and stale edits, and lists re
   assert.equal((await request(path,body)).status,200);
   assert.equal((await request(path,body)).status,409);
   assert.deepEqual((await (await request(path)).json()).reservations,[body.item]);
+});
+
+test('NAT requires login and rejects malformed, enabled or stale additions',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/nat',body={revision:0,index:null,item:{type:'bypass',lan:'lan0',wan:'wan0',dst:'192.168.50.0/24',enabled:false}};
+  for (const input of [undefined,body]) assert.equal((await request(path,input)).status,401);
+  await login();
+  assert.equal((await request(path,{...body,revision:'0'})).status,400);
+  assert.equal((await request(path,{...body,item:{...body.item,enabled:true}})).status,409);
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
+  assert.deepEqual((await (await request(path)).json()).items,[body.item]);
 });

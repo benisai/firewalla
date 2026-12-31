@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 8F
+## Project checklist through Phase 8G
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -34,6 +34,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 8D. [Multi-WAN and automatic failover](../CHG-NOTES/phase-8d-multi-wan.md).
 - [x] 8E. [Policy-based routing](../CHG-NOTES/phase-8e-policy-routing.md).
 - [x] 8F. [Static routes and DHCP reservations](../CHG-NOTES/phase-8f-addressing.md).
+- [x] 8G. [Port forwarding and NAT management](../CHG-NOTES/phase-8g-nat.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -841,3 +842,16 @@ processes. New interactive installs include the files from startup.
 - [x] Include addressing in the dashboard, installer namespace test and security audit.
 - [ ] Verify client lease renewal, removal and reboot persistence on the Ubuntu LAN and a tagged VLAN.
 - [ ] Verify a live downstream router, device block enforcement, return routing and removal. Repeat the security audit.
+
+### Phase 8G — Port forwarding and NAT management
+
+Run `sudo bash install-firewalla-ubuntu.sh --nat` on a confirmed router with
+device controls through 6Z or later. Sign back in and open [NAT](DASHBOARD.md#nat).
+The interactive installer includes this page. Upgrading does not open any ports.
+
+- [x] Manage IPv4 TCP and UDP forwards with optional source restrictions and same-LAN loopback.
+- [x] Protect router ports, require reservations inside DHCP pools and guard network references.
+- [x] Add destination-specific outbound NAT exceptions for the primary or backup WAN.
+- [x] Restore rules at startup, check firewall hooks and exercise rule transactions in the installer namespace.
+- [ ] Test allowed and denied clients, loopback, device blocks, disable during a connection and reboot on Ubuntu.
+- [ ] Verify source preservation with an upstream return route and run `sudo bash install-firewalla-ubuntu.sh --security`.

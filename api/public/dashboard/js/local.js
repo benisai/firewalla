@@ -75,6 +75,7 @@ function refreshPage() {
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
+  if (page==='nat' && !natState) loadNat();
   if (page==='addressing' && !addressState) loadAddressing();
   if (page === 'groups') renderGroups();
   if (page === 'intrusion') renderIntrusion();
@@ -94,6 +95,7 @@ function route() {
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = link.hash.slice(2);
+  if (page==='nat') natState=null;
   if (page==='addressing') addressState=null;
   if (page==='vlans') refreshVlans();
   if (page==='storage') refreshStorage();
@@ -127,6 +129,7 @@ function session(active) {
     clearAlerts();
     resetVlan();
     addressState=null;
+    natState=null;
     for (const id of ['reservationRows','staticRows','reservationDevice','reservationLan','staticLan','reservationStatus','staticStatus'])
       el(id).replaceChildren();
     el('reservationForm').reset();
@@ -2485,4 +2488,65 @@ el('staticForm').onsubmit=e=>{
   e.preventDefault();
   if (addressState) loadAddressing({revision:addressState.revision,kind:'routes',index:null,
     item:{lan:el('staticLan').value,dst:el('staticDst').value.trim(),via:el('staticVia').value.trim()}});
+};
+
+let natState=null,natBusy=false;
+function drawNat({items,links,revision,synced}) {
+  for (const id of ['natLan','natFrom','natWan']) {
+    const select=el(id),old=select.value;
+    select.replaceChildren();
+    for (const l of links) if (!!l.wanOnly===(id==='natWan'))
+      select.add(new Option(l.label+' · '+(l.network||l.lan),l.lan,false,l.lan===old));
+  }
+  el('natStatus').textContent=!synced?'Saved rules differ from runtime. Check the primary WAN and reapply affected rules.':
+    items.length?'':'No custom rules. Automatic masquerading is on.';
+  const rows=el('natRows');
+  rows.replaceChildren();
+  items.forEach((r,index)=>{
+    const tr=rows.insertRow(),forward=r.type==='forward';
+    const title=forward?'Primary WAN · '+r.protocol.toUpperCase()+' '+r.dport:'No NAT · '+r.wan;
+    const source=forward?(r.source||'Any WAN source')+(r.loopback?' + same LAN':''):r.lan;
+    const target=forward?r.lan+' · '+r.toIP+':'+r.toPort:r.dst;
+    for (const value of [title,source,target,r.enabled?'Enabled':'Disabled']) tr.insertCell().textContent=value;
+    const actions=tr.insertCell();
+    for (const [name,item] of [[r.enabled?'Disable':'Enable',!r.enabled],['Remove',null]]) {
+      const button=document.createElement('button');
+      button.textContent=name;
+      button.onclick=()=>{
+        if (item===false||confirm(name+' '+title+' from '+source+' to '+target+'?'))
+          loadNat({revision,index,item});
+      };
+      actions.append(button);
+    }
+  });
+}
+async function loadNat(edit) {
+  if (natBusy) return;
+  natBusy=true;
+  el('natSave').disabled=el('natAdd').disabled=true;
+  const status=el('natStatus');
+  try {
+    const reply=await api('/v1/nat',edit);
+    if (reply.status===401) return session(false);
+    if (page!=='nat'||el('dashboard').hidden) return;
+    if (reply.status===409) { status.textContent=(await reply.json()).error+'. Refresh and try again.'; return; }
+    if (!reply.ok) throw Error();
+    natState=await reply.json();
+    if (edit?.index===null) el(edit.item.type==='forward'?'natForm':'bypassForm').reset();
+    drawNat(natState);
+  } catch { status.textContent='Unable to load NAT settings. Check the network service and refresh.'; }
+  finally { natBusy=false; el('natSave').disabled=el('natAdd').disabled=!natState; }
+}
+el('natRefresh').onclick=()=>loadNat();
+el('natForm').onsubmit=e=>{
+  e.preventDefault();
+  if (natState) loadNat({revision:natState.revision,index:null,item:{type:'forward',enabled:false,
+    lan:el('natLan').value,protocol:el('natProtocol').value,dport:Number(el('natPort').value),
+    source:el('natSource').value.trim(),toIP:el('natIp').value.trim(),toPort:Number(el('natTarget').value),
+    loopback:el('natLoop').checked}});
+};
+el('bypassForm').onsubmit=e=>{
+  e.preventDefault();
+  if (natState) loadNat({revision:natState.revision,index:null,item:{type:'bypass',enabled:false,
+    lan:el('natFrom').value,wan:el('natWan').value,dst:el('natDst').value.trim()}});
 };

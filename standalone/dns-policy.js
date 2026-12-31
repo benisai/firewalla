@@ -139,8 +139,12 @@ function restore(input,test) {
 // Each table commits atomically. Validate both first, then undo the first
 // commit if the second fails. Never flush a router or administrator chain.
 function install(plan,next,old,run=restore,native=false) {
+  applyTables(next,old,state=>rules(plan,state,native),run);
+}
+
+function applyTables(next,old,render,run=restore) {
   const op = !old ? 'up' : !next ? 'down' : 'replace';
-  const specs = rules(plan,next || old,native);
+  const specs = render(next || old);
   const [first,last] = op==='down' ? ['nat','filter'] : ['filter','nat'];
   const input = key=>transaction(key,specs[key],op);
   run(input(first),true);
@@ -148,7 +152,7 @@ function install(plan,next,old,run=restore,native=false) {
   run(input(first),false);
   try { run(input(last),false); }
   catch (err) {
-    run(transaction(first,rules(plan,old || next,native)[first],!old?'down':!next?'up':'replace'),false);
+    run(transaction(first,render(old || next)[first],!old?'down':!next?'up':'replace'),false);
     throw err;
   }
 }
@@ -161,7 +165,7 @@ async function change(plan,old,args,save,commit=install) {
   return next;
 }
 
-module.exports={defaults,edit,check,rules,transaction,install,change,resolver};
+module.exports={applyTables,defaults,edit,check,rules,transaction,install,change,resolver};
 
 const read = file=>JSON.parse(fs.readFileSync(file,'utf8'));
 const run = (cmd,args)=>execFileSync(cmd,args,{encoding:'utf8',timeout:10000}).trim();

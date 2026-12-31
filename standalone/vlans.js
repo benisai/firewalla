@@ -163,6 +163,10 @@ function handle(request,locked=false) {
   let next;
   try {
     next=change(current,request);
+    if (request.original && require('./nat').referenced(name(request.original)) &&
+        !next.items.some(v=>v.vid===request.original && routing.routed(v) &&
+          JSON.stringify(v.ipv4)===JSON.stringify(current.items.find(old=>old.vid===request.original).ipv4)))
+      throw Error('Remove NAT rules for this VLAN first');
     if (request.original && require('./addressing').referenced(name(request.original)) &&
         !next.items.some(v=>v.vid===request.original && routing.routed(v) &&
           v.ipv4.gateway===current.items.find(old=>old.vid===request.original).ipv4.gateway))
@@ -239,6 +243,7 @@ if (require.main===module) {
     access:[{from:0,to:20,protocol:'tcp',port:443},{from:20,to:0,protocol:'icmp',port:null}]};
   check(state,'testlan');
   p.filter.push(...segments.rules(state,{lan:'testlan',network:'10.10.0.0/24'}));
+  require('./nat').selftest();
   const addressing=require('./addressing');
   const route={lan:p.lan,dst:'192.0.2.0/24',via:'10.20.0.2'};
   const hosts=addressing.hostText({reservations:[{lan:p.lan,mac:'02:00:00:00:00:01',ip:'10.20.0.8'}]},p);

@@ -395,6 +395,8 @@ function main(action, arg) {
       catch (err) { console.error('Standby startup:',err.message); }
     }
     if (action==='init') {
+      try { require('./nat').lifecycle(true); }
+      catch (err) { console.error('NAT startup:',err.message); }
       try { require('./addressing').lifecycle(true); }
       catch (err) { console.error('Static route startup:',err.message); }
     }
@@ -427,7 +429,9 @@ function main(action, arg) {
     setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
-  const state = Object.hasOwn(message||{},'addressing') && Object.keys(message).length===1 ?
+  const state = Object.hasOwn(message||{},'nat') && Object.keys(message).length===1 ?
+    require('./nat').handle(message.nat) :
+    Object.hasOwn(message||{},'addressing') && Object.keys(message).length===1 ?
     require('./addressing').handle(message.addressing) :
     Object.hasOwn(message||{},'wanPolicies') && Object.keys(message).length===1 ?
     require('./policy-routing').handle(message.wanPolicies) :

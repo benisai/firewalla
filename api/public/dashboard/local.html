@@ -25,6 +25,7 @@
     <a href="#/quotas" aria-label="Quotas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a9 9 0 1 0 11 11H10zM14 2v8h8a9 9 0 0 0-8-8Z"/></svg>Quotas</a>
     <a href="#/qos" aria-label="Smart Queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h12m4 0h2"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Smart Queue</a>
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
+    <a href="#/nat" aria-label="NAT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18l-5-5M21 17H3l5 5"/></svg>NAT</a>
     <a href="#/addressing" aria-label="Addressing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3zM3 14h18v6H3zM6 7h2m-2 10h2M12 10v4"/></svg>Addressing</a>
     <a href="#/vlans" aria-label="VLANs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v5H8zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"/></svg>VLANs</a>
     <a href="#/flows" aria-label="Flows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m4 4-4 4 M21 17H4l4 4m-4-4 4-4"/></svg>Flows</a>
@@ -57,6 +58,35 @@
     <p>Latest 500 events on this firewall. Notifications appear here while you’re signed in.</p>
     <p id="alertStatus" role="status"></p>
     <div id="alertRows"></div>
+  </section>
+  <section class="panel" data-pages="nat" hidden>
+    <div class="bar"><h2>Port forwarding</h2><button id="natRefresh">Refresh</button></div>
+    <p>Forward a primary WAN port to a static or reserved IPv4 address. New rules start disabled. Leave the source blank to allow any WAN client.</p>
+    <form id="natForm" class="bar">
+      <label>Protocol <select id="natProtocol"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+      <label>WAN port <input id="natPort" type="number" required min="1" max="65535"></label>
+      <label>Source CIDR <input id="natSource" size="18" maxlength="18" placeholder="Any"></label>
+      <label>LAN <select id="natLan" required></select></label>
+      <label>Device IP <input id="natIp" size="15" required maxlength="15" placeholder="10.10.0.50"></label>
+      <label>Device port <input id="natTarget" type="number" required min="1" max="65535"></label>
+      <label><input id="natLoop" type="checkbox"> Also allow same-LAN loopback</label>
+      <button id="natSave" disabled>Add forward</button>
+    </form>
+  </section>
+  <section class="panel" data-pages="nat" hidden>
+    <h2>Outbound NAT exceptions</h2>
+    <p>Keep original client addresses for a routed destination. The upstream router needs a return route to this LAN. Other destinations keep automatic masquerading.</p>
+    <form id="bypassForm" class="bar">
+      <label>LAN <select id="natFrom" required></select></label>
+      <label>WAN <select id="natWan" required></select></label>
+      <label>Destination CIDR <input id="natDst" required maxlength="18" size="18" placeholder="192.168.50.0/24"></label>
+      <button id="natAdd" disabled>Add exception</button>
+    </form>
+  </section>
+  <section class="panel" data-pages="nat" hidden>
+    <h2>NAT rules</h2>
+    <p id="natStatus" role="status"></p>
+    <div class="adScroll"><table class="table"><thead><tr><th>Rule</th><th>Source</th><th>Destination</th><th>Status</th><th>Actions</th></tr></thead><tbody id="natRows"></tbody></table></div>
   </section>
   <section class="panel" data-pages="addressing" hidden>
     <div class="bar"><h2>DHCP reservations</h2><button id="addressRefresh">Refresh</button></div>

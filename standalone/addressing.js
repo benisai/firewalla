@@ -226,6 +226,8 @@ function handle(input,locked=false) {
   try { next=change(state,input,all,existing,client()); }
   catch(err) { return {error:err.message}; }
   const r=input.item||state[input.kind][input.index];
+  if (input.kind==='reservations' && require('./nat').referenced(r.lan,r.ip))
+    return {error:'Remove the associated port forward first'};
   const p=all.find(l=>l.lan===r.lan);
   const persist=()=>save(file,JSON.stringify(next));
   if (!p) persist();
@@ -240,7 +242,7 @@ function handle(input,locked=false) {
   }
   return handle('list');
 }
-module.exports={audit,commitReservation,empty,prepare,hostText,occupied,change,args,filterRows,matches,applyRoute,lifecycle,referenced,handle};
+module.exports={links,usable,attached,destination,save,exact,audit,commitReservation,empty,prepare,hostText,occupied,change,args,filterRows,matches,applyRoute,lifecycle,referenced,handle};
 
 if (require.main===module) {
   if (process.argv[2]!=='edit' || process.argv[3]!=='locked' || process.getuid()!==0)

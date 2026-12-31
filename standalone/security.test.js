@@ -62,14 +62,25 @@ test('read-only firewall audit checks approved rules, hook order, exceptions and
     const [c,...args]=hook.split(' ');
     fixture[c].unshift(args.join(' '));
   }
-  const check=(tables,remote=null,vlans=[],access=[],backup=null,staticRows=[])=>firewall(JSON.stringify(profile),settings,plan,remote,(tool,w,timeout,op,c,...args)=>{
+  const check=(tables,remote=null,vlans=[],access=[],backup=null,staticRows=[],nat=false)=>firewall(JSON.stringify(profile),settings,plan,remote,(tool,w,timeout,op,c,...args)=>{
     assert.equal(w,'-w');
     if(op==='-t') {assert.equal(c,'nat');assert.equal(args[0],'-C');return;}
     if(op==='-C') {assert.ok(tables[c].includes(args.join(' ')));return;}
     assert.equal(op,'-S');
     return tables[c].map(line=>'-A '+c+' '+(tool==='ip6tables'?line.replace('FIREWALLA_','FIREWALLA6_'):line)).join('\n');
-  },vlans,access,backup,staticRows);
+  },vlans,access,backup,staticRows,nat);
   check(fixture);
+  const translated=structuredClone(fixture);
+  const checkNat=()=>check(translated,null,[],[],null,[],true);
+  const jump=require('./nat').hook.split(' ').slice(1).join(' ');
+  translated.FIREWALLA_FWD.unshift(jump);
+  checkNat();
+  translated.FIREWALLA_FWD.shift();
+  translated.FIREWALLA_FWD.splice(1,0,jump);
+  checkNat();
+  translated.FIREWALLA_FWD.splice(1,1);
+  translated.FIREWALLA_FWD.splice(2,0,jump);
+  assert.throws(checkNat,/DNAT guard/);
   const downstream=structuredClone(fixture);
   const staticRows=require('./addressing').filterRows({dst:'192.0.2.0/24'},plan);
   downstream.FIREWALLA_FWD.splice(2,0,...staticRows.map(r=>r.slice(1).join(' ')));

@@ -50,15 +50,15 @@ function transition(before,after,original,item,apply,persist,ops={start,stop}) {
   }
 }
 
-function transaction(p,open) {
+function transaction(p,open,position=3) {
   const rows=open?[...p.filter].reverse():p.filter;
   return ['*filter',...rows.map(([chain,...args])=>[
-    ...(open?['-I',chain,chain==='FIREWALLA_IN'?1:3]:['-D',chain]),...args
+    ...(open?['-I',chain,chain==='FIREWALLA_IN'?1:position]:['-D',chain]),...args
   ].join(' ')),'COMMIT',''].join('\n');
 }
 function filter(p,open) {
   const args=['--wait','5','--noflush'];
-  const input=transaction(p,open);
+  const input=transaction(p,open,fs.existsSync('/run/firewalla-network/nat.json')?4:3);
   run('/usr/sbin/iptables-restore',[...args,'--test'],input);
   run('/usr/sbin/iptables-restore',args,input);
 }

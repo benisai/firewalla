@@ -56,6 +56,7 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   },
   wanPolicies: wanPolicies=>sendDevice({wanPolicies}),
   standby: standby=>sendDevice({standby}),
+  nat: nat=>sendDevice({nat}),
   addressing: addressing=>sendDevice({addressing}),
   vlan: vlan=>sendDevice({vlan}),
   wanWeb: enabled => sendDevice(enabled ? 'wan-web-on' : 'wan-web-off'),
@@ -183,18 +184,20 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
   }
   app.get('/v1/standby',standby);
   app.post('/v1/standby',standby);
-  async function addressing(req,res) {
-    const input=req.method==='GET'?'list':req.body;
-    if (req.method==='POST' && (!Number.isSafeInteger(input?.revision) ||
-        Buffer.byteLength(JSON.stringify(input))>1024)) return res.sendStatus(400);
-    try {
-      const result=await deviceControl.addressing(input);
-      if (result.error) return res.status(409).json({error:result.error});
-      res.json(result);
-    } catch { res.sendStatus(503); }
+  for (const feature of ['addressing','nat']) {
+    async function editNetwork(req,res) {
+      const input=req.method==='GET'?'list':req.body;
+      if (req.method==='POST' && (!Number.isSafeInteger(input?.revision) ||
+          Buffer.byteLength(JSON.stringify(input))>1024)) return res.sendStatus(400);
+      try {
+        const result=await deviceControl[feature](input);
+        if (result.error) return res.status(409).json({error:result.error});
+        res.json(result);
+      } catch { res.sendStatus(503); }
+    }
+    app.get('/v1/'+feature,editNetwork);
+    app.post('/v1/'+feature,editNetwork);
   }
-  app.get('/v1/addressing',addressing);
-  app.post('/v1/addressing',addressing);
   app.get('/v1/vlans',async (req,res)=>{
     try { res.json(await deviceControl.vlan('list')); }
     catch { res.sendStatus(503); }

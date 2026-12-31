@@ -27,7 +27,7 @@ test('device beats groups, first group wins, VLAN is last and only managed LAN t
   const text=pbr.render(state,groups,lans);
   const lines=text.split('\n').filter(l=>l.startsWith('add rule'));
   assert.equal(lines.length,6);
-  assert.match(lines[0],/iifname "lan0" ip saddr 10.10.0.0\/24 meta mark & 0x1ff == 0 jump fw_classify/);
+  assert.match(lines[0],/ct direction original iifname "lan0" ip saddr 10.10.0.0\/24 meta mark & 0x1ff == 0 jump fw_classify/);
   assert.match(lines[1],/iifname "fwv20" ip saddr 10.20.0.0\/24/);
   assert.ok(lines[2].endsWith(a+' } meta mark set meta mark | 0x1fe return'));
   assert.ok(lines[3].endsWith(b+' } return'));

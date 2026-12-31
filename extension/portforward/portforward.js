@@ -820,19 +820,15 @@ class PortForward {
       chains = ["FW_PREROUTING_DMZ_HOST"];
 
     const operation = state ? (type === "port_forward" ? "-I" : "-A") : "-D";
-    const baseRule = new Rule('nat')
-    if (protocol) baseRule.pro(protocol);
-    if (extIP) baseRule.dst(extIP);
-    if (dstSet) baseRule.set(dstSet, 'dst');
-    if (dport) baseRule.dport(dport);
-    baseRule.opr(operation);
+    const rules = require('./rules');
+    const baseRule = rules.base({protocol,extIP,dstSet,dport,operation});
 
     const hairpinRule = new Rule('nat')
     if (protocol) hairpinRule.pro(protocol);
     hairpinRule.jmp('FW_POSTROUTING_HAIRPIN').opr(operation);
     switch (type) {
       case "port_forward": {
-        baseRule.dnat(`${toIP}:${toPort}`)
+        rules.forward(baseRule,toIP,toPort);
         hairpinRule.chn('FW_POSTROUTING_PORT_FORWARD').dst(toIP);
         hairpinRule.dport(toPort.toString().replace(/-/, ':'));
         break;

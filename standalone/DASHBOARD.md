@@ -594,3 +594,27 @@ which rule wins and which others also match. An allow returns control to
 FireRouter. A missing match leaves the decision to the rest of the firewall.
 Run the check again after a policy or DNS change. See the
 [diagnostic scope](POLICIES.md#outbound-connection-diagnostics).
+
+## NAT
+
+On a confirmed router, open **NAT**. Add a forward, review the disabled row
+and click **Enable**. For example, forward primary WAN TCP 8443 to a web
+server on LAN TCP 443. Enter a source like `192.0.2.10/32` to limit access
+to one IPv4 address. Blank allows every WAN source. CIDRs must use their
+network address and a prefix from /8 to /32. TCP 22, the management SSH port,
+TCP 80, TCP/UDP 53 and UDP 67–68 are reserved.
+
+Use a static IP outside the DHCP pool or reserve the address under **Addressing**
+and renew the lease first. Confirm the intended device owns that IP. The rule
+targets an address, so remove it before reassigning the device. Same-LAN
+loopback separately lets clients on the target LAN use the router's WAN IP.
+The server sees the LAN gateway as the source of those connections. If the
+WAN address changes, disable and re-enable loopback forwards to refresh it.
+With an upstream NAT router, forward the external port there too, to the
+Firewalla WAN IP. Test externally from a different network.
+
+Under **Outbound NAT exceptions**, select the originating LAN, outgoing
+WAN and routed destination. Add a return route upstream before enabling.
+Existing connections can keep their previous translation. Test with a new
+connection. Disable a rule to keep it for later or remove it before changing
+the associated VLAN, reservation or backup WAN. Up to 64 rules can be saved.

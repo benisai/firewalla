@@ -79,7 +79,7 @@ function render(state,groups,lans) {
   for (const {lan,network} of lans) {
     if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,14}$/.test(lan) || !isIPv4(network.split('/')[0]) ||
         !/^[0-9.]+\/([1-9]|[12]\d|30)$/.test(network)) throw Error('Invalid LAN');
-    lines.push(base+'fw_route_in iifname "'+lan+'" ip saddr '+network+' meta mark & '+MASK_REG+' == 0 jump fw_classify');
+    lines.push(base+'fw_route_in ct direction original iifname "'+lan+'" ip saddr '+network+' meta mark & '+MASK_REG+' == 0 jump fw_classify');
   }
   const action=wan=>wan==='backup'?'meta mark set meta mark | '+mark+' return':'return';
   for (const r of assignMembers(state.rules.filter(r=>!vlan(r.scope)),groups))

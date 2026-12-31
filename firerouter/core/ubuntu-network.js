@@ -108,6 +108,10 @@ function rollback(actions, execute, restore) {
 }
 
 function down() {
+  if (fs.existsSync(dir+'/nat.json')) {
+    try { require('../../standalone/nat').lifecycle(false); }
+    catch (err) { console.error('NAT cleanup failed:',err.message); }
+  }
   if (fs.existsSync('/etc/firewalla/addressing.json')) require('../../standalone/addressing').lifecycle(false);
   for (const file of ['active.json', 'pending.json', 'dnsmasq.conf', 'policies.json'])
     fs.rmSync(dir + '/' + file, {force:true});
