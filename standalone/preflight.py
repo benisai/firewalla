@@ -90,5 +90,116 @@ def main():
     print('Inventory only. No changes applied.')
 
 
+def hardware_issues(release, machine, ports, routes, installed):
+    issues = []
+    if release.get('ID') != 'ubuntu' or release.get('VERSION_ID') not in ('22.04', '24.04', '26.04', '26.10'):
+        issues.append('Ubuntu version outside installer targets')
+    if machine != 'x86_64':
+        issues.append('Installer requires amd64')
+    if len(ports) < 2:
+        issues.append('Need two independent Ethernet ports for router mode')
+    defaults = {r.get('dev') for r in routes}
+    if not defaults.intersection(ports):
+        issues.append('No default route on an eligible Ethernet port')
+    if not installed:
+        if len(defaults) != 1:
+            issues.append('Fresh setup requires a single default uplink')
+        for name in defaults.intersection(ports):
+            ips = [a for a in ports[name]['addr_info'] if a['family'] == 'inet']
+            if not ips or not all(a.get('dynamic') for a in ips):
+                issues.append('Fresh setup requires a DHCPv4 uplink')
+        if not any(name not in defaults and not any(a['family']=='inet' or a.get('scope')=='global'
+                   for a in port['addr_info']) for name, port in ports.items()):
+            issues.append('No spare unaddressed Ethernet port')
+    return issues
+
+
+def hardware():
+    import runpy
+    links = json.loads(command('ip','-j','address','show') or '[]')
+    routes = json.loads(command('ip','-j','-4','route','show','default') or '[]')
+    ports = runpy.run_path(str(Path(__file__).with_name('wizard.py')))['ethernet_ports'](links)
+    release = dict(line.split('=',1) for line in read('/etc/os-release').replace('"','').splitlines() if '=' in line)
+    installed = Path('/opt/firewalla/.firewalla-managed').exists()
+    print('Kernel', platform.release(), platform.machine(), '·', release.get('PRETTY_NAME','unknown OS'))
+    print('Eligible Ethernet ports:', len(ports))
+    for name in ports:
+        base = Path('/sys/class/net') / name
+        driver = (base/'device/driver').resolve().name if (base/'device/driver').exists() else '?'
+        print(name, 'driver='+driver, 'carrier='+read(base/'carrier'), 'Mbps='+read(base/'speed'),
+              'duplex='+read(base/'duplex'), 'MTU='+read(base/'mtu'))
+    issues = hardware_issues(release, platform.machine(), ports, routes, installed)
+    if not shutil.which('netplan') or command('systemctl','is-active','systemd-networkd') != 'active':
+        issues.append('Check Netplan and systemd-networkd')
+    if issues:
+        sys.exit('; '.join(issues))
+    print('Basic router prerequisites passed. Verify cabling and throughput separately.')
+
+
+def sample():
+    import time
+    issues, units = [], {}
+    for unit in ['firewalla@'+role for role in ('router','main','api','monitor','speed')] + [
+            'firewalla-network','firewalla-hardening','firewalla-zeek','redis-server']:
+        result = command('systemctl','show','--property=ActiveState,InvocationID,NRestarts',unit)
+        props = dict(line.split('=',1) for line in (result or '').splitlines() if '=' in line)
+        if props.get('ActiveState') != 'active' or not props.get('InvocationID'):
+            issues.append(unit)
+        units[unit] = (props.get('InvocationID'), props.get('NRestarts'))
+    ttl = command('redis-cli','--raw','ttl','firewalla:standalone:network')
+    if not ttl or not ttl.isdigit() or int(ttl) < 1:
+        issues.append('snapshot')
+    if read('/proc/sys/net/ipv4/ip_forward') != '1':
+        issues.append('forwarding')
+    for port, route, expected in [(8837,'v1/config/interfaces','200'), (8838,'v1/system/diagnostics','401')]:
+        if command('curl','-q','--noproxy','*','-s','--max-time','3','-o','/dev/null','-w','%{http_code}',
+                   f'http://127.0.0.1:{port}/{route}') != expected:
+            issues.append('FireRouter' if port == 8837 else 'FireApi')
+    try:
+        z = json.loads(read('/run/firewalla-zeek/status.json'))
+        if z['state'] != 'running' or z.get('flowError') or abs(time.time()*1000-z['checkedAt']) > 60000:
+            issues.append('Zeek capture')
+    except (KeyError, TypeError, ValueError):
+        issues.append('Zeek status')
+    disk = shutil.disk_usage('/var/lib')
+    if disk.free < max(2**30, disk.total*.05):
+        issues.append('low disk')
+    return issues, units, disk.free
+
+
+def soak(minutes, probe=sample, clock=None, sleep=None):
+    import time
+    clock, sleep = clock or time.monotonic, sleep or time.sleep
+    start = last = clock()
+    previous = {}
+    faults = 0
+    for index in range(minutes+1):
+        due = start + index*60
+        sleep(max(0,due-clock()))
+        current = clock()
+        issues, units, free = probe()
+        if current-last > 75 or current-due > 15 or clock()-current > 45:
+            issues.append('sampling gap')
+        for name in units:
+            if name in previous and units[name] != previous[name]:
+                issues.append(name+' restarted')
+        previous, last = units, current
+        faults += bool(issues)
+        print(time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), index, 'freeMiB='+str(free//2**20),
+              ', '.join(issues) if issues else 'OK', flush=True)
+    print('Samples:', minutes+1, 'failed:', faults, flush=True)
+    return int(faults > 0)
+
+
 if __name__ == '__main__':
-    main()
+    os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
+    if len(sys.argv) == 1:
+        main()
+    elif platform.system() != 'Linux':
+        sys.exit('Run on the Ubuntu router.')
+    elif sys.argv[1:] == ['--hardware']:
+        hardware()
+    elif len(sys.argv)==3 and sys.argv[1]=='--soak' and sys.argv[2].isdigit() and 1 <= int(sys.argv[2]) <= 10080:
+        sys.exit(soak(int(sys.argv[2])))
+    else:
+        sys.exit('Use --hardware or --soak MINUTES (1 to 10080).')

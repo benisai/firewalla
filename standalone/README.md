@@ -2,6 +2,8 @@
 
 ## Project checklist through Phase 10H
 
+[Phase 11 release checklist](#phase-11-release-checklist)
+
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
 - [x] Phases 1–3. Audit, Ubuntu dependencies, cloud-independent FireRouter, FireMain, local authentication and dashboard.
@@ -1056,3 +1058,11 @@ Run `sudo bash install-firewalla-ubuntu.sh --mobile` on a managed router and sig
 Run `sudo bash install-firewalla-ubuntu.sh --diagnostics` on a managed router. Sign in again and open [Diagnostics](DASHBOARD.md#diagnostics). Phase 10A and later restart only FireApi. Earlier supported installations use the cumulative network upgrade. Interactive installs include the page.
 
 FireApi samples a fixed set of systemd units every 30 seconds. Service state and automatic restart count changes persist in alerts.sqlite for up to seven days or 1,000 records. The installer leaves watchdog activation and firewall policy unchanged. No journal group membership, extra listener or cloud access is required.
+
+## Phase 11 release checklist
+
+- [x] 11A. Bypass identity and policy enrichment for bandwidth, traffic and application reports. Test fresh and expired snapshots.
+- [x] 11B. Implement hardware checks using the same wired port selection as interactive setup.
+- [ ] Run `bash install-firewalla-ubuntu.sh --hardware` on each target. Record Ubuntu/kernel, drivers, speed, DHCP, DNS, NAT, Zeek, failover where configured, and post-reboot connectivity. A port inventory alone cannot qualify a target.
+- [x] 11C. Implement read-only minute sampling and simulations of restarts and missed readings.
+- [ ] Run `bash install-firewalla-ubuntu.sh --soak 1440 > soak.log` on an installed two-port router under representative load. Check for 1,441 samples, zero failures and exit zero. Retain the log outside the repository. Check throughput and client connectivity separately.

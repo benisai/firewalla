@@ -343,12 +343,62 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     try { res.json(compile(req.body)); }
     catch (err) { res.status(400).json({error:err.message}); }
   });
+  function currentSnapshot(raw) {
+    const data = JSON.parse(raw);
+    if (!Number.isFinite(data?.observedAt) || Math.abs(now() - data.observedAt) > 45000 ||
+        !Array.isArray(data.interfaces) || !Array.isArray(data.devices)) throw Error('No recent snapshot');
+    return data;
+  }
+  // Chart endpoints need fresh interface and host membership only. Avoid the
+  // per-device identity queries, policy expansion and quota scan on every chart.
+  async function reportSnapshot(req,res,next) {
+    try {
+      const data=currentSnapshot(await store.snapshot());
+      data.offlineDevices ||= [];
+      res.locals.snapshot=data;
+    } catch { return res.status(503).json({error:'Waiting for a recent FireMain snapshot'}); }
+    next();
+  }
+  app.get('/v1/app-usage/:hours/:device',reportSnapshot,(req,res)=>{
+    const {hours,device}=req.params,range=Number(hours);
+    if (String(range)!==hours||!chartRanges.has(range)) return res.sendStatus(400);
+    const target=device==='all'?null:device.toUpperCase();
+    if (target&&!validMac(target)) return res.sendStatus(400);
+    const at=now(),saved=history.targets(at,true);
+    const {devices,offlineDevices}=res.locals.snapshot;
+    if (target&&!saved.includes(target)&&![...devices,...offlineDevices].some(d=>d.mac===target))
+      return res.sendStatus(404);
+    res.json({...history.applications(range,target,at),saved});
+  });
+  app.get('/v1/traffic/:hours/:kind/:name',reportSnapshot,(req,res)=>{
+    const {kind,name,hours}=req.params,range=Number(hours);
+    if (String(range)!==hours||!chartRanges.has(range)) return res.sendStatus(400);
+    const snapshot=res.locals.snapshot,at=now();
+    const saved=history.targets(at,true);
+    let target;
+    if (kind==='interface') {
+      const intf=snapshot.interfaces.find(i=>i.name===name);
+      if (!intf) return res.sendStatus(404);
+      history.recordLinks(snapshot,at);
+      target=interfaceTarget(intf);
+    } else if (kind==='device'&&validMac(name)) {
+      target=name.toUpperCase();
+      if (!saved.includes(target)&&![...snapshot.devices,...snapshot.offlineDevices].some(d=>d.mac===target))
+        return res.sendStatus(404);
+    } else return res.sendStatus(400);
+    res.json({...history.chart(target,range,at),saved});
+  });
+  app.get('/v1/bandwidth/:name',reportSnapshot,(req,res)=>{
+    const snapshot = res.locals.snapshot;
+    if (!snapshot.interfaces.some(i=>i.name===req.params.name)) return res.sendStatus(404);
+    const at = now();
+    history.recordLinks(snapshot,at);
+    res.json({now:at,samples:history.bandwidth(req.params.name,at)});
+  });
   app.use(async (req,res,next) => {
     try {
       const [raw,names] = await Promise.all([store.snapshot(),store.names()]);
-      const data = JSON.parse(raw);
-      if (!Number.isFinite(data?.observedAt) || Math.abs(now() - data.observedAt) > 45000 ||
-          !Array.isArray(data.interfaces) || !Array.isArray(data.devices)) throw Error('No recent snapshot');
+      const data=currentSnapshot(raw);
       function describe(d) {
         const info=identify(d,history.fingerprints(d.mac,now()));
         const name=getPreferredName({...d,...info,name:names?.[d.mac],dhcpName:d.bname}) || d.mac;
@@ -357,7 +407,8 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       const devices = data.devices.map(d=>describe({...d,macAddr:d.mac,ip:d.ipv4}));
       const offlineDevices = (data.offlineDevices || []).map(({mac,bname,lastActiveTimestamp})=>
         describe({mac,bname,lastActiveTimestamp,status:'offline',saved:true}));
-      const pastDevices = history.targets(now()).filter(mac=>!devices.some(d=>d.mac===mac));
+      const live=new Set(devices.map(d=>d.mac));
+      const pastDevices = history.targets(now()).filter(mac=>!live.has(mac));
       res.locals.snapshot = {...data,devices,offlineDevices,pastDevices,blocks:null,quarantined:null,auto:null};
       if (deviceControl && data.interfaces.some(i=>i.type === 'lan')) {
         try {
@@ -385,42 +436,6 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     } catch {
       res.status(503).json({error:'Waiting for a recent FireMain snapshot'});
     }
-  });
-  app.get('/v1/app-usage/:hours/:device',(req,res)=>{
-    const {hours,device}=req.params,range=Number(hours);
-    if (String(range)!==hours||!chartRanges.has(range)) return res.sendStatus(400);
-    const target=device==='all'?null:device.toUpperCase();
-    if (target&&!validMac(target)) return res.sendStatus(400);
-    const at=now(),saved=history.targets(at,true);
-    const {devices,offlineDevices}=res.locals.snapshot;
-    if (target&&!saved.includes(target)&&![...devices,...offlineDevices].some(d=>d.mac===target))
-      return res.sendStatus(404);
-    res.json({...history.applications(range,target,at),saved});
-  });
-  app.get('/v1/traffic/:hours/:kind/:name',(req,res)=>{
-    const {kind,name,hours}=req.params,range=Number(hours);
-    if (String(range)!==hours||!chartRanges.has(range)) return res.sendStatus(400);
-    const snapshot=res.locals.snapshot,at=now();
-    const saved=history.targets(at,true);
-    let target;
-    if (kind==='interface') {
-      const intf=snapshot.interfaces.find(i=>i.name===name);
-      if (!intf) return res.sendStatus(404);
-      history.recordLinks(snapshot,at);
-      target=interfaceTarget(intf);
-    } else if (kind==='device'&&validMac(name)) {
-      target=name.toUpperCase();
-      if (!saved.includes(target)&&![...snapshot.devices,...snapshot.offlineDevices].some(d=>d.mac===target))
-        return res.sendStatus(404);
-    } else return res.sendStatus(400);
-    res.json({...history.chart(target,range,at),saved});
-  });
-  app.get('/v1/bandwidth/:name',(req,res)=>{
-    const snapshot = res.locals.snapshot;
-    if (!snapshot.interfaces.some(i=>i.name===req.params.name)) return res.sendStatus(404);
-    const at = now();
-    history.recordLinks(snapshot,at);
-    res.json({now:at,samples:history.bandwidth(req.params.name,at)});
   });
   app.use('/dashboard',dashboard);
   // Poll even when nobody is signed in. The runtime snapshot disappears on restart.

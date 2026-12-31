@@ -55,17 +55,22 @@ def profile(wan, lan, addr):
         'dns':{lan:{'useNameserversFromWAN':True}},'nat':{'lan_wan':{'in':lan,'out':wan}}}
 
 
-def main(out, ssh):
-    routes = query('route','show')
-    links = json.loads(subprocess.check_output(['ip','-j','addr','show']))
+def ethernet_ports(links, root=Path('/sys/class/net')):
     ports = {}
     for link in links:
         name = link['ifname']
-        path = Path('/sys/class/net')/name
+        path = root/name
         if (not re.fullmatch('[a-zA-Z][a-zA-Z0-9_-]{0,14}',name) or link.get('master') or
                 link.get('link_type') != 'ether' or (path/'wireless').exists() or not (path/'device').exists()):
             continue
         ports[name] = link
+    return ports
+
+
+def main(out, ssh):
+    routes = query('route','show')
+    links = json.loads(subprocess.check_output(['ip','-j','addr','show']))
+    ports = ethernet_ports(links)
     default = {r.get('dev') for r in routes if r.get('dst')=='default'}
     if len(default)!=1 or not default.issubset(ports) or len(ports)<2:
         sys.exit('Connect a single DHCP uplink and a second Ethernet port before setup.')

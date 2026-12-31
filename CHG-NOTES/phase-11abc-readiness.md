@@ -1,0 +1,6 @@
+# Phase 11A–11C — Performance and readiness checks
+
+- 11A. Reused the existing FireMain freshness guard and FireRouter data. Traffic, application and bandwidth reads skip per-device fingerprint, quota and policy expansion. The Devices snapshot now uses a set for live MAC membership. On 512 synthetic clients with little traffic history, the median for three sequential local reads fell from 10.5 to 5.2 ms across 31 measured rounds after three warmups on the development Mac. This does not measure routed throughput. Use `--performance` for this dashboard upgrade.
+- 11B. Added `--hardware` using the wizard's Ethernet selection and preflight helpers. It checks the installer OS and architecture list, ports, route, networkd and Netplan, plus the DHCP uplink and spare port for new installations. Driver and negotiated link details are reported for review.
+- 11C. Added `--soak MINUTES` for 1–10,080 minutes. It checks service invocations, Redis snapshot lifetime, forwarding, local FireRouter and FireApi responses, Zeek and disk space. No device traffic is generated. A failed reading or sample gap fails the run. Keep the process running in a persistent terminal. A reboot or interruption invalidates a run.
+- Hardware and extended stability checks remain open on the [release checklist](../standalone/README.md#phase-11-release-checklist).

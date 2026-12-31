@@ -12,7 +12,7 @@ Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check 
 
 Checked items are implemented. Unchecked items are proposed work. The
 [verification checklist](standalone/README.md#project-checklist-through-phase-10h) tracks live
-hardware checks separately. **Current phase — 10H. Next proposed phase — 11A.**
+hardware checks separately. **Phase 11 — production readiness in progress.**
 
 ### Phase 1 — Repository audit
 
@@ -129,9 +129,9 @@ hardware checks separately. **Current phase — 10H. Next proposed phase — 11A
 
 ### Phase 11 — Production readiness
 
-- [ ] 11A — Performance optimization
-- [ ] 11B — Hardware compatibility testing
-- [ ] 11C — Extended stability testing
+- [x] 11A — [Performance optimization](CHG-NOTES/phase-11abc-readiness.md)
+- [ ] 11B — [Hardware compatibility testing](CHG-NOTES/phase-11abc-readiness.md) · checks implemented, hardware runs pending
+- [ ] 11C — [Extended stability testing](CHG-NOTES/phase-11abc-readiness.md) · sampler implemented, extended Ubuntu run pending
 - [ ] 11D — Disaster recovery
 - [ ] 11E — Documentation
 - [ ] 11F — Upstream Firewalla synchronization strategy

@@ -8,7 +8,7 @@ process.env.FIREWALLA_STANDALONE = '1';
 const {createApp} = require(process.cwd() + '/api/app-local');
 const mac = '02:00:00:00:00:01';
 
-async function fixture(t) {
+async function fixture(t,options={}) {
   const key = randomBytes(32).toString('base64url');
   const digest = createHash('sha256').update(key).digest('hex');
   const names = {};
@@ -240,7 +240,7 @@ async function fixture(t) {
     forSource(){return this.quality;},
     quality:{queue:async target=>target==='1.1.1.1' ? 202 : 400,read:async()=>({now,config,online:true,samples:config.enabled ?
       [{at:now,latency:112,variation:4,loss:10,dnsMs:13,dnsFailures:0}] : []}),update:async value=>{config=value;}},
-    snapshot:async()=>JSON.stringify(snapshot), names:async()=>names,
+    snapshot:async()=>JSON.stringify(snapshot), names:options.names|| (async()=>names),
     rename:async(mac,name)=>{names[mac]=name;}
   }});
   const server = app.listen(0,'127.0.0.1');
@@ -263,6 +263,19 @@ async function fixture(t) {
   }
   return {url, key, login, request, batch, snapshot, inspect:app.locals.inspect, syncQuotas:app.locals.syncQuotas,collect:app.locals.collectFlows, advance:ms=>{now+=ms;}};
 }
+
+test('report reads skip identity enrichment but require a fresh snapshot',async t=>{
+  let reads=0;
+  const {request,login,advance}=await fixture(t,{names:async()=>{reads++;return {};}});
+  await login();
+  const paths=['/v1/app-usage/24/'+mac,'/v1/traffic/24/device/'+mac,'/v1/bandwidth/lan0'];
+  for (const path of paths) assert.equal((await request(path)).status,200);
+  assert.equal(reads,0);
+  assert.equal((await request('/dashboard/json/stats.json')).status,200);
+  assert.equal(reads,1);
+  advance(46000);
+  for (const path of paths) assert.equal((await request(path)).status,503);
+});
 
 test('installed dashboard verification checks matching assets and authentication without login',async t=>{
   const {url}=await fixture(t);
