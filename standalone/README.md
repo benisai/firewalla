@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 10F
+## Project checklist through Phase 10G
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -50,6 +50,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 10D. [Security event timeline](../CHG-NOTES/phase-10d-security-timeline.md) with persistent history, filters and device details.
 - [x] 10E. [Device detail pages](../CHG-NOTES/phase-10e-device-details.md) with network identity, controls and device reports.
 - [x] 10F. [Network Map](../CHG-NOTES/phase-10f-network-map.md) with WAN, LAN and VLAN branches, device search and detail links.
+- [x] 10G. [Mobile interface](../CHG-NOTES/phase-10g-mobile.md) with five quick links, page search, touch controls and responsive tables.
+- [ ] On a Pixel and an iPhone, verify login, keyboard and safe-area spacing, rotation, device details, flow cards and rule selection against the live router.
 - [ ] On Ubuntu, check both network ports against FireRouter, confirm LAN and VLAN clients appear under their own interface and compare offline clients with Devices.
 - [ ] On Ubuntu, compare the Pixel and access point pages with their leases, traffic and alarms. Check a saved offline client and verify controls on a test device.
 - [ ] On Ubuntu, compare a test device access change with Alerts and verify the timeline after reboot.
@@ -1039,3 +1041,9 @@ Run `sudo bash install-firewalla-ubuntu.sh --device-details` on a managed router
 Run `sudo bash install-firewalla-ubuntu.sh --topology`, sign in again and open **Network Map**. On Phase 10A and later the installer restarts only FireApi. Earlier supported installations use the cumulative network upgrade. Interactive installs include the map.
 
 The [map](DASHBOARD.md#network-map) reads the same authenticated snapshot as Devices and Network. It adds no discovery probes, dependencies, storage or cloud services.
+
+### Phase 10G — Mobile-friendly interface
+
+Run `sudo bash install-firewalla-ubuntu.sh --mobile` on a managed router and sign back in with your phone. The installer restarts only FireApi on Phase 10A and later. Earlier supported versions use the cumulative network upgrade. Interactive setup includes the responsive layout.
+
+[Mobile navigation](DASHBOARD.md#mobile-navigation) uses the existing dashboard URL, administrator session, device data and FireRouter network information. No separate app or external service is required.

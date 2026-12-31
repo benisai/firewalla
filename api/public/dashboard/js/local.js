@@ -14,11 +14,39 @@ let detailMac, detailSeq=0;
 let page = '', deviceScroll = 0;
 history.scrollRestoration = 'manual';
 
+function searchMenu() {
+  const query=el('navSearch').value.trim().toLowerCase();
+  for (const a of navLinks) a.hidden=!a.getAttribute('aria-label').toLowerCase().includes(query);
+  for (const title of el('navigation').querySelectorAll('.navLabel')) title.hidden=!!query;
+  el('navEmpty').hidden=navLinks.some(a=>!a.hidden);
+  el('navigation').scrollTop=0;
+}
+el('navSearch').oninput=searchMenu;
+el('navSearch').onkeydown=event=>{
+  if (event.key==='Enter') {
+    event.preventDefault();
+    navLinks.find(a=>!a.hidden)?.click();
+  }
+};
+el('navClose').onclick=el('navShade').onclick=()=>{
+  menu();
+  el('menuToggle').focus();
+};
 function menu(open = false) {
   const signedIn = !el('dashboard').hidden;
+  const overlay=open && signedIn && narrow.matches;
+  el('navShade').hidden=!overlay;
+  document.querySelector('main').inert=overlay;
+  el('bottomNav').inert=overlay;
+  document.body.classList.toggle('menuOpen',overlay);
+  if (!open) {
+    el('navSearch').value='';
+    searchMenu();
+  }
   el('menuToggle').hidden = !signedIn;
   el('navigation').hidden = !signedIn || !open;
   el('menuToggle').setAttribute('aria-expanded',String(open && signedIn));
+  if (overlay) el('navClose').focus({preventScroll:true});
 }
 el('menuToggle').onclick = () => menu(el('navigation').hidden);
 narrow.addEventListener('change',()=>menu());
@@ -35,7 +63,10 @@ el('navigation').onclick = event=>{
   if (event.target.closest('a')) menu();
 };
 el('bottomNav').onclick = event=>{
-  if (event.target.closest('a')) menu();
+  const tab=event.target.closest('a');
+  if (!tab) return;
+  menu();
+  if (tab.hash===location.hash) window.scrollTo(0,0);
 };
 
 let wanBusy = false;
@@ -3855,3 +3886,37 @@ function renderTopology() {
     inventory.length+' devices · '+saved.length+' saved offline · '+unknown.length+' without a known network';
   if (focus) [...tree.querySelectorAll('[data-key]')].find(n=>n.dataset.key===focus)?.focus({preventScroll:true});
 }
+
+// Keep one set of live controls. Derive compact card labels from the table headings
+// after each render, including columns inserted by the rules and VPN editors.
+const compactTables=matchMedia('(max-width: 700px)');
+const mobileTables=[...document.querySelectorAll('main table:not(#mytable)')];
+const tableChanges=new MutationObserver(records=>{
+  const rows=new Set();
+  for (const {target,addedNodes} of records) {
+    if (target.tagName==='TBODY') {
+      for (const node of addedNodes) if (node.tagName==='TR') rows.add(node);
+    } else if (target.tagName==='TR') rows.add(target);
+  }
+  for (const row of rows) if (row.isConnected) labelCells(row);
+});
+function labelCells(row) {
+  const headers=row.closest('table').tHead?.rows[0]?.cells;
+  for (const cell of row.cells) {
+    const heading=headers?.[cell.cellIndex];
+    cell.dataset.label=heading?.textContent.trim()||heading?.querySelector('input')?.getAttribute('aria-label')||'';
+  }
+}
+function mobileCards() {
+  tableChanges.disconnect();
+  if (!compactTables.matches) return;
+  for (const table of mobileTables) {
+    table.classList.add('mobileCards');
+    for (const body of table.tBodies) {
+      for (const row of body.rows) labelCells(row);
+      tableChanges.observe(body,{childList:true,subtree:true});
+    }
+  }
+}
+compactTables.addEventListener('change',mobileCards);
+mobileCards();

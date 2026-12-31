@@ -674,3 +674,69 @@ fieldset,.bar>label,.bar>div{min-width:0;max-width:100%}
 .mapFork>.mapBranch:before{width:var(--stub,2px);height:var(--bus,24px);top:var(--joint,0);left:var(--layout-x,50%)}
 .mapWan>.mapBranch:before{top:var(--joint,auto)}
 .mapFork>.mapBranch:after{display:var(--cross,block)}
+
+/* Openwalla phone navigation and touch controls */
+#navTools{position:sticky;top:0;z-index:1;background:#182334;display:flex;gap:6px;padding:8px 0}
+#navSearch{min-width:0;flex:1;font-size:16px}
+#navClose{width:44px;font-size:24px;padding:0}
+#navEmpty{padding:14px;color:var(--muted)}
+#navigation{padding-top:0;scroll-padding-top:64px;overscroll-behavior:contain}
+#navigation a{min-height:44px}
+#bottomNav .phoneTab,.phoneSelectAll{display:none}
+:focus-visible{outline:2px solid #7dc1ff;outline-offset:2px}
+@media(max-width:900px){
+  html{scroll-padding:calc(66px + env(safe-area-inset-top)) 0 calc(78px + env(safe-area-inset-bottom))}
+  body.menuOpen{overflow:hidden}
+  header{padding-top:env(safe-area-inset-top)}
+  main,header{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+  #navigation,#navShade{top:calc(58px + env(safe-area-inset-top))}
+  #navigation{padding-left:max(10px,env(safe-area-inset-left));padding-bottom:calc(22px + env(safe-area-inset-bottom));width:min(360px,92vw)}
+  #navShade{position:fixed;left:0;right:0;bottom:0;background:rgba(2,7,16,.65)}
+  #menuToggle{width:44px;height:44px}
+  #bottomNav{gap:0;justify-content:space-evenly;padding-inline:max(4px,env(safe-area-inset-left)) max(4px,env(safe-area-inset-right))}
+  #bottomNav a,#bottomNav .phoneTab{display:flex;flex:1;max-width:130px;min-width:0;min-height:48px;padding:5px 0;color:#aebdd3}
+  #bottomNav a[aria-current]{color:#ff7b86}
+  #bottomNav a[aria-current] svg{stroke-width:2.3}
+  #bottomNav a[aria-current] span{font-weight:800}
+  #bottomNav a:active{background:var(--card2);border-radius:12px}
+  .titlebar{justify-content:space-between;flex-wrap:nowrap}
+  .titlebar h1{padding:0;text-align:left;overflow-wrap:anywhere}
+  .titlebar #refresh{position:static;transform:none;flex:none}
+  #status{text-align:left;line-height:1.6;color:var(--muted)}
+  main button,dialog button,#navigation button,main summary{min-height:44px;max-width:100%}
+  main :is(input,select,textarea):not([type=checkbox],[type=radio],[type=range]){font-size:16px!important;min-height:44px;min-width:0}
+  main :is(input[type=checkbox],input[type=radio]){height:20px;width:20px;vertical-align:middle}
+  main dialog{max-height:88dvh;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+  #devices a{display:inline-flex;align-items:center;min-height:44px}
+  #detailActions button{flex:1 1 120px}
+  .panel button,#adPanel button{white-space:normal;overflow-wrap:anywhere}
+  #adMetrics,.adGrid,#familyDefaults{grid-template-columns:1fr}
+  #adMetrics{display:flex;flex-wrap:wrap}
+  #adMetrics div{flex:1 1 106px;min-width:0;overflow-wrap:anywhere}
+}
+@media(max-width:700px){
+  .table-responsive{border:0}
+  .adScroll:has(.mobileCards),#flowTable,#flowTotals .table-responsive{max-height:none}
+  main table.mobileCards,main table.mobileCards tbody{display:block;min-width:0;width:100%;white-space:normal}
+  .mobileCards thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .mobileCards thead:has(#ruleAll){position:static;clip-path:none;display:block;width:auto;height:auto}
+  .mobileCards thead:has(#ruleAll) th:not(:first-child){display:none}
+  .phoneSelectAll{display:inline}
+  .mobileCards thead label{margin:0;display:flex;align-items:center;gap:10px;min-height:44px}
+  .mobileCards tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin:0 0 12px;padding:14px;border:1px solid var(--border2);border-radius:14px}
+  main .mobileCards>tbody>tr>td{display:block;min-width:0!important;max-width:100%;padding:0;border:none!important;white-space:normal;overflow-wrap:anywhere;font-size:14px}
+  .mobileCards td::before{content:attr(data-label);display:block;font-size:11px;font-weight:600;color:var(--muted);margin-bottom:3px}
+  .mobileCards td:is([colspan],[data-label=""])::before{display:none}
+  .mobileCards td:is([colspan],:has(button,select),[data-label="Destination"],[data-label="Domain"],[data-label="Host or query"],[data-label="Remote IP / port"]){grid-column:1/-1}
+  .mobileCards td button{margin:3px 5px 3px 0}
+  .mobileCards td select{width:100%}
+  #flowTarget,#search{width:100%}
+  #traffic .bar:has(#trafficNic) h2{width:100%}
+  #traffic .bar select{flex:1 1 100px;width:0}
+  #flowTable #flows td{max-width:none}
+  #flows td:nth-child(1),#flows td:nth-child(2){color:var(--muted)}
+  #flows td:nth-child(4){color:var(--text);font-weight:650}
+  #mytable td:last-child:not([colspan]){display:flex;flex-wrap:wrap;gap:6px}
+  #mytable td:last-child button{flex:1 1 110px;margin:0}
+  .panel,fieldset,dialog{min-width:0}
+}

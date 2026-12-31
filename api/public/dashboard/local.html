@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Openwalla · Local firewall</title>
 <link rel="stylesheet" href="/dashboard/css/bootstrap.min.css">
 <link rel="stylesheet" href="/dashboard/css/local.css">
@@ -15,16 +15,25 @@
   <svg width="30" height="34" viewBox="0 0 30 34" aria-hidden="true"><path fill="#5ce1bc" d="M15 1 29 6v10q0 10-14 17Q1 26 1 16V6Z"/><path fill="none" stroke="#102c39" stroke-width="3" d="M7 13h16M7 19h16M15 7v6m-5 0v6m10-6v6m-5 0v6"/></svg>
   <strong>Openwalla</strong>
   </div>
+  <div id="navShade" hidden></div>
   <nav id="navigation" aria-label="Main" hidden>
+    <div id="navTools">
+      <input type="search" id="navSearch" placeholder="Find a page" aria-label="Find a page" autocomplete="off">
+      <button id="navClose" aria-label="Close menu">×</button>
+    </div>
+    <span id="navEmpty" role="status" hidden>No matching pages</span>
+    <div class="navLabel">Overview</div>
     <a href="#/dashboard" aria-label="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Dashboard</a>
     <a href="#/alerts" aria-label="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20q2 3 4 0"/></svg>Alerts<span id="alertCount" hidden></span></a>
     <a href="#/security-timeline" aria-label="Security Timeline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6v12M10 4h11M10 12h8M10 20h11"/><circle cx="5" cy="4" r="2"/><circle cx="5" cy="20" r="2"/></svg>Security Timeline</a>
+    <div class="navLabel">Devices and protection</div>
     <a href="#/devices" aria-label="Devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16H3V4h14v4M8 16v4m-4 0h8 M15 10h6v11h-6z"/></svg>Devices<span id="pendingCount" hidden></span></a>
     <a href="#/groups" aria-label="Groups"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8m2 2q4 1 4 7"/></svg>Groups</a>
     <a href="#/intrusion" aria-label="Intrusion Detection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5m0 10v5M2 12h5m10 0h5M12 4a8 8 0 1 0 .1 0M12 10a2 2 0 1 0 .1 0"/></svg>Intrusion Detection</a>
     <a href="#/protect" aria-label="Active Protect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6ZM8 12l3 3 5-6"/></svg>Active Protect</a>
     <a href="#/quotas" aria-label="Quotas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a9 9 0 1 0 11 11H10zM14 2v8h8a9 9 0 0 0-8-8Z"/></svg>Quotas</a>
     <a href="#/qos" aria-label="Smart Queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h12m4 0h2"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Smart Queue</a>
+    <div class="navLabel">Network and VPN</div>
     <a href="#/topology" aria-label="Network Map"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="3"/><path d="M12 8v4M4 16v-4h16v4M12 12v4"/><circle cx="4" cy="19" r="2.5"/><circle cx="12" cy="19" r="2.5"/><circle cx="20" cy="19" r="2.5"/></svg>Network Map</a>
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
     <a href="#/ipv6" aria-label="IPv6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7zM15 8h-3a3 3 0 0 0-3 3v3a3 3 0 1 0 3-3H9"/></svg>IPv6</a>
@@ -35,6 +44,7 @@
     <a href="#/nat" aria-label="NAT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18l-5-5M21 17H3l5 5"/></svg>NAT</a>
     <a href="#/addressing" aria-label="Addressing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3zM3 14h18v6H3zM6 7h2m-2 10h2M12 10v4"/></svg>Addressing</a>
     <a href="#/vlans" aria-label="VLANs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v5H8zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"/></svg>VLANs</a>
+    <div class="navLabel">Reports and filtering</div>
     <a href="#/app-usage" aria-label="Application Usage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10H12zM16 2v6h6a10 10 0 0 0-6-6Z"/></svg>Application Usage</a>
     <a href="#/traffic" aria-label="Traffic History"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 17v-5m5 5V5m5 12V9"/></svg>Traffic History</a>
     <a href="#/flows" aria-label="Flows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m4 4-4 4 M21 17H4l4 4m-4-4 4-4"/></svg>Flows</a>
@@ -926,7 +936,7 @@
     </div>
     <p id="ruleResult" role="status"></p>
     <div class="table-responsive"><table class="table table-striped"><thead><tr>
-      <th><input type="checkbox" id="ruleAll" aria-label="Select visible rules"></th><th>Action</th><th>Applies to</th><th>Destination</th><th>Status</th><th>Manage</th>
+      <th><label><input type="checkbox" id="ruleAll" aria-label="Select visible rules"><span class="phoneSelectAll">Select visible rules</span></label></th><th>Action</th><th>Applies to</th><th>Destination</th><th>Status</th><th>Manage</th>
     </tr></thead><tbody id="ruleRows"></tbody></table></div>
   </section>
   </div>
@@ -985,6 +995,9 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
     <span>Dashboard</span>
   </a>
+  <a class="phoneTab" href="#/devices" aria-label="Devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16H3V4h14v4M8 16v4m-4 0h8 M15 10h6v11h-6z"/></svg><span>Devices</span></a>
+  <a class="phoneTab" href="#/flows" aria-label="Flows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m4 4-4 4 M21 17H4l4 4m-4-4 4-4"/></svg><span>Flows</span></a>
+  <a class="phoneTab" href="#/alerts" aria-label="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20q2 3 4 0"/></svg><span>Alerts</span></a>
   <a href="#/settings" aria-label="Settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.98 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.62 15 1.7 1.7 0 0 0 3.06 14H3v-4h.06A1.7 1.7 0 0 0 4.62 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.62 1.7 1.7 0 0 0 10 3.06V3h4v.06A1.7 1.7 0 0 0 15 4.62a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.36 9 1.7 1.7 0 0 0 20.94 10H21v4h-.06A1.7 1.7 0 0 0 19.4 15Z"/></svg>
     <span>Settings</span>

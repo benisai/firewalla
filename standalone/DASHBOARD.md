@@ -112,7 +112,7 @@ commands are exposed by this API.
 
 ## Navigation
 
-Use the menu button to open the drawer on desktop or mobile. Sign out at the bottom of the drawer. The fixed bottom bar switches between Dashboard and Settings. Page links
+Use the menu button to open the drawer on desktop or mobile. Sign out at the bottom of the drawer. The desktop bottom bar switches between Dashboard and Settings. [Mobile navigation](#mobile-navigation) adds Devices, Flows and Alerts. Page links
 such as `/dashboard/#/devices` can be bookmarked. All pages share the same
 local sign-in.
 
@@ -820,3 +820,11 @@ Open **Network Map** from the menu, Dashboard or Network. Select Openwalla to in
 The map refreshes with the dashboard every 15 seconds. It shows logical membership by FireRouter interface UUID. A bridged access point and its clients can appear side by side. The map cannot determine physical switch ports or Wi-Fi associations. WAN link state alone cannot establish internet reachability or which uplink a policy selects.
 
 Unassigned interfaces, saved offline clients and clients without a matching LAN appear separately. A DHCP lease alone does not establish recent activity.
+
+### Mobile navigation
+
+At widths up to 900 CSS pixels, the bottom bar opens Dashboard, Devices, Flows, Alerts and Settings. Tap the current page's tab again to return to the top. Under device details, Devices returns to the device list.
+
+Open the menu and type in **Find a page** to filter destinations. Press Enter for the first match or tap a page. Close the drawer with ×, Escape or a tap on the shaded background. Sign out at the bottom of the drawer.
+
+At widths up to 700 CSS pixels, wide tables use cards with labels from their column headings. The same buttons, confirmations and selections remain in place when rotating the phone.
