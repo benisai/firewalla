@@ -71,6 +71,7 @@ async function check() {
   require('./addressing');
   require('./nat');
   require('./ipv6');
+  require('./local-dns');
   require('./standby');
   require('./policy-routing');
   require('./main');

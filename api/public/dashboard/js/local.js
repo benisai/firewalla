@@ -75,6 +75,7 @@ function refreshPage() {
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
+  if (page==='local-dns' && !localDnsState) loadLocalDns();
   if (page==='ipv6' && !v6State) loadIPv6();
   if (page==='nat' && !natState) loadNat();
   if (page==='addressing' && !addressState) loadAddressing();
@@ -96,6 +97,7 @@ function route() {
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = link.hash.slice(2);
+  if (page==='local-dns') localDnsState=null;
   if (page==='ipv6') v6State=null;
   if (page==='nat') natState=null;
   if (page==='addressing') addressState=null;
@@ -133,6 +135,7 @@ function session(active) {
     addressState=null;
     natState=null;
     v6State=null;
+    localDnsState=null;
     for (const id of ['reservationRows','staticRows','reservationDevice','reservationLan','staticLan','reservationStatus','staticStatus'])
       el(id).replaceChildren();
     el('reservationForm').reset();
@@ -2646,4 +2649,61 @@ el('v6RuleForm').onsubmit=e=>{
     protocol:el('v6Protocol').value,port:Number(el('v6Port').value)};
   if (rule.direction==='in'&&!confirm('Allow '+(rule.remote||'any WAN source')+' to reach '+rule.host+' on '+rule.protocol+' '+rule.port+'?')) return;
   loadIPv6({...s,rules:[...s.rules,rule]});
+};
+
+let localDnsState=null,localDnsBusy=false;
+const upstreamFields=['upstream1','upstream2','upstream3'];
+function drawLocalDns({revision,records,servers,active,pending,provider}) {
+  const devices=el('localDnsDevice'),rows=el('localDnsRows');
+  devices.replaceChildren(new Option('Manual entry',''));
+  for (const d of data.devices) if (d.ip) devices.add(new Option(d.name+' · '+d.ip,d.ip));
+  rows.replaceChildren();
+  records.forEach(({name,ip},index)=>{
+    const tr=rows.insertRow();
+    for (const value of [name,ip.includes(':')?'AAAA':'A',ip]) tr.insertCell().textContent=value;
+    const remove=document.createElement('button');
+    remove.textContent='Remove';
+    remove.onclick=()=>{
+      if (confirm('Remove '+name+' → '+ip+'?')) loadLocalDns({revision,index,item:null});
+    };
+    tr.insertCell().append(remove);
+  });
+  el('localDnsStatus').textContent=pending?'Reboot to finish attaching the saved DNS settings.':
+    records.length?records.length+' of 128 records':'No local records yet.';
+  upstreamFields.forEach((id,i)=>{el(id).value=servers[i]||'';});
+  el('localDnsActive').textContent=provider==='off'?'Active upstreams · '+active.join(', '):
+    'DoH is selected · '+provider+'. Saved servers will be used when DoH is off.';
+}
+async function loadLocalDns(edit) {
+  if (localDnsBusy) return;
+  localDnsBusy=true;
+  const upstream=edit?.index==='servers';
+  const status=el(upstream?'upstreamStatus':'localDnsStatus');
+  el('localDnsSave').disabled=el('upstreamSave').disabled=true;
+  el('upstreamStatus').textContent='';
+  try {
+    const reply=await api('/v1/localDns',edit);
+    if (reply.status===401) return session(false);
+    if (page!=='local-dns'||el('dashboard').hidden) return;
+    if (reply.status===409) {status.textContent=(await reply.json()).error;return;}
+    if (!reply.ok) throw Error();
+    localDnsState=await reply.json();
+    if (edit&&!upstream) el('localDnsForm').reset();
+    drawLocalDns(localDnsState);
+    if (upstream) status.textContent=localDnsState.servers.length?'DNS servers saved.':'Router defaults saved.';
+  } catch { status.textContent='DNS update failed. Refresh to check the current settings.'; }
+  finally { localDnsBusy=false; el('localDnsSave').disabled=el('upstreamSave').disabled=!localDnsState; }
+}
+el('localDnsDevice').onchange=e=>{el('localDnsIp').value=e.target.value;};
+el('localDnsRefresh').onclick=()=>loadLocalDns();
+el('localDnsForm').onsubmit=e=>{
+  e.preventDefault();
+  if (localDnsState) loadLocalDns({revision:localDnsState.revision,index:null,
+    item:{name:el('localDnsName').value.trim(),ip:el('localDnsIp').value.trim()}});
+};
+el('upstreamForm').onsubmit=e=>{
+  e.preventDefault();
+  const item=upstreamFields.map(id=>el(id).value.trim()).filter(Boolean);
+  if (localDnsState&&confirm(item.length?'Use these DNS servers when DoH is off? '+item.join(', '):'Restore router DNS defaults?'))
+    loadLocalDns({revision:localDnsState.revision,index:'servers',item});
 };

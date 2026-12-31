@@ -437,7 +437,9 @@ function main(action, arg) {
     setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
-  const state = Object.hasOwn(message||{},'ipv6') && Object.keys(message).length===1 ?
+  const state = Object.hasOwn(message||{},'localDns') && Object.keys(message).length===1 ?
+    require('./local-dns').handle(message.localDns) :
+    Object.hasOwn(message||{},'ipv6') && Object.keys(message).length===1 ?
     require('./ipv6').handle(message.ipv6) :
     Object.hasOwn(message||{},'nat') && Object.keys(message).length===1 ?
     require('./nat').handle(message.nat) :

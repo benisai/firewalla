@@ -138,6 +138,7 @@ function main() {
       require('./policy-routing').audit(JSON.parse(read('wan-policies.json')),status,run);
   }
   firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup,require('./addressing').audit(),require('./nat').audit(),require('./ipv6').audit());
+  require('./local-dns').audit();
   listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
   requireState(run('redis-cli','-h','127.0.0.1','--raw','CONFIG','GET','protected-mode')==='protected-mode\nyes',
     'Redis protected mode unavailable');
@@ -150,7 +151,7 @@ function main() {
     requireState(/^Uid:\s+[1-9]\d*\s+[1-9]\d*\s/m.test(status) && /^NoNewPrivs:\s+1$/m.test(status) &&
       /^CapEff:\s+0+$/m.test(status),unit+' privilege mismatch');
   }
-  console.log('Host guards, IPv6 transit drop, DNS hooks, NAT, dashboard listeners, Redis and worker privileges verified.');
+  console.log('Host guards, IPv6 forwarding policy, DNS hooks, NAT, dashboard listeners, Redis and worker privileges verified.');
 }
 module.exports={firewall,listeners,inputRules};
 if (require.main===module) {

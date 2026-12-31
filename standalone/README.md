@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 8H
+## Project checklist through Phase 8I
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -36,6 +36,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 8F. [Static routes and DHCP reservations](../CHG-NOTES/phase-8f-addressing.md).
 - [x] 8G. [Port forwarding and NAT management](../CHG-NOTES/phase-8g-nat.md).
 - [x] 8H. [IPv6 routing and firewall support](../CHG-NOTES/phase-8h-ipv6.md).
+- [x] 8I. [Local DNS records and custom DNS servers](../CHG-NOTES/phase-8i-local-dns.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -871,3 +872,17 @@ controls. IPv6 forwarding remains off until configured and rebooted.
 - [ ] On Ubuntu, verify automatic delegation, WAN renewal, removal of obsolete prefixes, VLAN addressing and DNS.
 - [ ] Test a separately routed static prefix, inbound denial and exception removal from another network, client blocks, ICMPv6 path MTU, cross-VLAN isolation and reboot.
 - [ ] Run `sudo bash install-firewalla-ubuntu.sh --security` after startup and after disabling IPv6 and rebooting.
+
+### Phase 8I — Local DNS records and custom DNS servers
+
+Run `sudo bash install-firewalla-ubuntu.sh --local-dns` on a confirmed router
+with device controls. Reboot once when prompted to attach the new DNS files.
+Clean interactive installations include them from startup. Open
+[Local DNS](DASHBOARD.md#local-dns) after signing back in.
+
+- [x] Publish A, AAAA and reverse names across the main LAN and routed VLANs.
+- [x] Configure up to three IPv4 or IPv6 upstreams or restore router defaults.
+- [x] Preserve DoH priority, ad blocking and family listeners, validate edits and roll back failed reloads.
+- [x] Exercise live local dnsmasq lookups, upstream forwarding and record removal, plus browser and API controls.
+- [ ] Verify on Ubuntu with filtered, exempt and family clients and a tagged VLAN, including after reboot.
+- [ ] Toggle DoH, verify selected upstreams and run `sudo bash install-firewalla-ubuntu.sh --security`.

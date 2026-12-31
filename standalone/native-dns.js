@@ -2,7 +2,7 @@
 
 const fs=require('node:fs');
 const {spawn,execFileSync}=require('node:child_process');
-const {isIPv4}=require('node:net');
+const {isIPv4,isIPv6}=require('node:net');
 const {randomUUID}=require('node:crypto');
 const {setTimeout:delay}=require('node:timers/promises');
 const {isLocalDomainSuffixValid:valid}=require('../util/domainRules');
@@ -23,7 +23,7 @@ function config(gateway) {
 function commands(text) {
   const sets={block:['*.'+probe],allow:[]};
   for (const line of text.split('\n')) {
-    if (!line || line.startsWith('#') || /^server=[\d.]+(?:#\d+)?$/.test(line)) continue;
+    if (!line || line.startsWith('#') || (line.startsWith('server=') && isIPv6(line.slice(7))) || /^server=[\d.]+(?:#\d+)?$/.test(line)) continue;
     const m=/^server=\/([^/]+)\/(#?)$/.exec(line);
     if (!m || !valid(m[1])) throw Error('Invalid DNS rule');
     sets[m[2]?'allow':'block'].push('*.'+m[1]);
@@ -194,9 +194,12 @@ async function start() {
   }
   await snapshot();
   execFileSync('/usr/bin/systemd-notify',['--ready']);
+  let hostsStamp;
   for (let cycle=1;;cycle++) {
     await delay(2000);
-    const changed=load();
+    const hosts=fs.statSync('/run/firewalla-network/local.hosts',{throwIfNoEntry:false});
+    const changed=load() || hostsStamp!==hosts?.mtimeMs;
+    hostsStamp=hosts?.mtimeMs;
     if (changed) dns.kill('SIGHUP');
     try { await syncFamily(changed); }
     catch (err) { console.error('Family DNS reload failed:',err.message); }

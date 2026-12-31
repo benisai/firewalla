@@ -244,7 +244,12 @@ async function main(args) {
       if (chains.some(c=>existing.includes('-N '+c))) throw Error('Reserved DNS chain already exists');
     }
     const managed=fs.existsSync('/etc/firewalla/adblock/upstream');
-    fs.writeFileSync(runtime+'/plain.conf',resolver(plan,managed),{mode:0o644});
+    let conf=resolver(plan,managed);
+    if (fs.existsSync('/run/firewalla-network/local.hosts')) {
+      const local=require('./local-dns');
+      conf=managed?conf+local.directive+'\n':local.attach(conf,local.settings(),false);
+    }
+    fs.writeFileSync(runtime+'/plain.conf',conf,{mode:0o644});
     run('dnsmasq',['--test','--conf-file='+runtime+'/plain.conf']);
     plan.nativeCapable=plan.bypassCapable=plan.familyCapable=true;
     install(plan,old,null);

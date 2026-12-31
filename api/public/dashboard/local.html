@@ -32,6 +32,7 @@
     <a href="#/flows" aria-label="Flows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m4 4-4 4 M21 17H4l4 4m-4-4 4-4"/></svg>Flows</a>
     <a href="#/adblock" aria-label="Ad Block"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M6 18 18 6"/></svg>Ad Block</a>
     <a href="#/family" aria-label="Family"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M8 10q0-4 4-1 4-3 4 1 0 2-4 6-4-4-4-6Z"/></svg>Family</a>
+    <a href="#/local-dns" aria-label="Local DNS"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v7H4zM4 14h16v7H4zM7 6h2m-2 11h2M12 10v4"/></svg>Local DNS</a>
     <a href="#/dns" aria-label="DNS Logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 11h9M3 17h6M19 17l4 4"/><circle cx="16" cy="14" r="4"/></svg>DNS Logs</a>
     <a href="#/rules" aria-label="Rules"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M8 12l3 3 5-6"/></svg>Rules</a>
     <div class="navLabel">Monitoring</div>
@@ -451,6 +452,30 @@
       <div class="bar"><h2>Device overrides</h2><input type="search" id="familyFind" placeholder="Search name or MAC" aria-label="Find family device"></div>
       <div class="adScroll"><table class="table table-striped"><thead><tr><th>Device</th><th>Adult filter</th><th>SafeSearch</th></tr></thead>
         <tbody id="familyRows"></tbody></table></div>
+    </section>
+    <section class="panel" data-pages="local-dns" hidden>
+      <div class="bar"><h2>Local DNS records</h2><button id="localDnsRefresh">Refresh</button></div>
+      <p>Publish a name on the main LAN and routed VLANs. A short name like printer becomes printer.home.arpa. Use a stable IP or <a href="#/addressing">reserve an address</a>.</p>
+      <form class="bar" id="localDnsForm">
+        <label>Device <select id="localDnsDevice"></select></label>
+        <label>Name <input id="localDnsName" placeholder="printer.home.arpa" maxlength="253" required></label>
+        <label>IPv4 or IPv6 <input id="localDnsIp" placeholder="10.10.0.50" maxlength="39" required></label>
+        <button class="primary" id="localDnsSave" disabled>Add record</button>
+      </form>
+      <p role="status" id="localDnsStatus"></p>
+      <div class="adScroll"><table class="table"><thead><tr><th>Name</th><th>Type</th><th>Address</th><th>Actions</th></tr></thead><tbody id="localDnsRows"></tbody></table></div>
+    </section>
+    <section class="panel" data-pages="local-dns" hidden>
+      <h2>Upstream DNS servers</h2>
+      <p id="localDnsActive"></p>
+      <p>Enter up to three IPv4 or IPv6 addresses in priority order. Leave all blank for router defaults. <a href="#/network">DNS over HTTPS</a> takes precedence over these servers.</p>
+      <form class="bar" id="upstreamForm">
+        <label>Primary <input id="upstream1" maxlength="39" placeholder="Automatic"></label>
+        <label>Secondary <input id="upstream2" maxlength="39"></label>
+        <label>Third <input id="upstream3" maxlength="39"></label>
+        <button class="primary" id="upstreamSave" disabled>Save servers</button>
+      </form>
+      <p role="status" id="upstreamStatus"></p>
     </section>
     <section class="panel" data-pages="dns" id="dnsPanel">
       <div class="bar"><h2>DNS decisions</h2><button id="dnsReload">Refresh</button></div>

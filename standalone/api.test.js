@@ -51,7 +51,16 @@ async function fixture(t) {
     {lan:'wan0',label:'Primary WAN',gateway:'192.0.2.1',wanOnly:true}];
   const v6=require('./ipv6');
   let ipv6Settings=require('../firerouter/core/ipv6').empty;
+  const localDns=require('./local-dns');
+  let localState=localDns.empty;
   const deviceControl = {
+    localDns:input=>{
+      if (input!=='list') {
+        try { localState=localDns.change(localState,input,['10.0.0.1']); }
+        catch(err) { return {error:err.message}; }
+      }
+      return {...localState,provider:'off',pending:false,active:localState.servers.length?localState.servers:['127.0.0.53']};
+    },
     ipv6:input=>{
       const networks=[{vid:0,network:'2001:db8::/64',gateway:'2001:db8::1'}];
       if (input!=='list') {
@@ -293,6 +302,21 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
   await page.waitForSelector('#alertBanner');
+  await visit('Local DNS');
+  await page.waitForSelector('#localDnsSave:enabled');
+  await page.selectOption('#localDnsDevice','10.0.0.8');
+  assert.equal(await page.inputValue('#localDnsIp'),'10.0.0.8');
+  await page.fill('#localDnsName','Phone');
+  await page.click('#localDnsSave');
+  await page.waitForSelector('#localDnsRows td:text("phone.home.arpa")');
+  await page.fill('#upstream1','192.0.2.53');
+  await page.fill('#upstream2','2001:db8::53');
+  page.once('dialog',d=>d.accept());
+  await page.click('#upstreamSave');
+  await page.waitForSelector('#localDnsActive:text("2001:db8::53")');
+  page.once('dialog',d=>d.accept());
+  await page.click('#localDnsRows button');
+  await page.waitForSelector('#localDnsRows tr',{state:'detached'});
   await visit('IPv6');
   await page.waitForSelector('#v6Save:enabled');
   await page.selectOption('#v6Mode','static');
@@ -1119,4 +1143,16 @@ test('IPv6 settings require authentication, validate prefixes and reject stale w
   assert.equal((await request(path,body)).status,200);
   assert.equal((await request(path,body)).status,409);
   assert.equal((await (await request(path)).json()).settings.mode,'auto');
+});
+
+test('local DNS rejects anonymous, malformed, circular and stale updates',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/localDns',body={revision:0,index:'servers',item:['192.0.2.53']};
+  for (const input of [undefined,body]) assert.equal((await request(path,input)).status,401);
+  await login();
+  assert.equal((await request(path,{...body,revision:'0'})).status,400);
+  assert.equal((await request(path,{...body,item:['10.0.0.1']})).status,409);
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
+  assert.deepEqual((await (await request(path)).json()).servers,body.item);
 });

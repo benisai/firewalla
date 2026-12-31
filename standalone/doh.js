@@ -2,7 +2,7 @@
 
 const fs=require('node:fs');
 const {execFileSync}=require('node:child_process');
-const {isIPv4}=require('node:net');
+const {isIP,isIPv4}=require('node:net');
 const {DNSCryptConfig}=require('../extension/dnscrypt/config');
 const {servers}=require('../extension/dnscrypt/defaultServers.json');
 const {publish}=require('../sensor/adblockCore');
@@ -62,18 +62,27 @@ function selected(text) {
 }
 function target(name,defaults) {
   if (validate(name)!=='off') return 'server=127.0.0.1#'+ports[name]+'\n';
-  if (!defaults || !defaults.trim().split('\n').every(line=>line.startsWith('server=') && isIPv4(line.slice(7))))
+  if (!defaults || !defaults.trim().split('\n').every(line=>line.startsWith('server=') && isIP(line.slice(7)) && !line.includes('%')))
     throw Error('Invalid router upstreams');
   return defaults;
 }
 function defaults(conf) {
   return (conf.match(/^# original server=.+\n/gm)||[]).map(line=>line.slice(11)).join('');
 }
+// Keep the signed router defaults intact. A DoH provider always takes precedence.
+function configured(original,settings='/etc/firewalla/local-dns.json') {
+  if (!fs.existsSync(settings)) return original;
+  const {servers}=JSON.parse(read(settings));
+  return servers.length?target('off',servers.map(ip=>{
+    if (typeof ip!=='string'||!isIP(ip)||ip.includes('%')) throw Error('Invalid DNS server');
+    return 'server='+ip+'\n';
+  }).join('')):original;
+}
 async function prepare(dir=root,file=config,start=name=>ctl('--no-block','start',unit(name))) {
   const conf=read(file),old=read(dir+'servers'),name=selected(old);
   const original=upstreams(conf);
   target('off',original);
-  const upstream=target(name,original);
+  const upstream=target(name,dir===root?configured(original):original);
   if (name!=='off') start(name);
   await write(dir+'upstream',upstream);
   await write(dir+'servers',replace(old,upstream));
@@ -101,11 +110,14 @@ function probe(name) {
   }
 }
 function signal() {
-  for (const service of ['firewalla-dns-plain','firewalla-network']) {
+  const runtime='/run/firewalla-network/';
+  const vlans=fs.readdirSync(runtime).filter(f=>/^vlan-[1-9]\d{0,3}\.ready$/.test(f))
+    .map(f=>'firewalla-vlan@'+Number(f.slice(5,-6)));
+  for (const service of ['firewalla-dns-plain','firewalla-network',...vlans]) {
     const pid=Number(ctl('show','-p','MainPID','--value',service));
     if (!Number.isInteger(pid) || pid<=1 || read('/proc/'+pid+'/cmdline').split('\0')[0]!=='/usr/sbin/dnsmasq')
       throw Error('DNS listener unavailable');
-    process.kill(pid,'SIGHUP');
+    ctl('kill','--kill-whom=main','--signal=HUP',service);
   }
 }
 
@@ -137,7 +149,8 @@ async function switchProvider(name,original,io) {
 
 async function change(name) {
   if (!status().ready || !require('./adblock').resolverPID()) throw Error('Reboot to attach DoH');
-  return switchProvider(name,defaults(read(config)),{
+  const conf=read(config),original=defaults(conf);
+  return switchProvider(name,conf.includes('addn-hosts=/run/firewalla-network/local.hosts')?configured(original):original,{
     read:key=>read(root+key),write:(key,text)=>write(root+key,text),
     check:input=>execFileSync('/usr/sbin/dnsmasq',['--test','--conf-file=-'],{input,stdio:'pipe',timeout:15000}),
     start:provider=>{
@@ -151,7 +164,7 @@ async function change(name) {
     signal,stop:provider=>ctl('stop',unit(provider))
   });
 }
-module.exports={endpoint,render,validate,upstreams,replace,selected,defaults,target,status,switchProvider,change,prepare};
+module.exports={configured,signal,write,endpoint,render,validate,upstreams,replace,selected,defaults,target,status,switchProvider,change,prepare};
 if (require.main===module) {
   const [action,name]=process.argv.slice(2);
   if (action==='render') process.stdout.write(render(name));

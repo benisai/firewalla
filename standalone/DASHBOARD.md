@@ -659,3 +659,28 @@ Check `systemctl status firewalla-ipv6`, `ip -6 route` and
 VLAN-specific rules before deselecting their networks, choose **Off**, save
 and reboot. If dashboard access is unavailable, move
 `/etc/firewalla/ipv6.json` aside from the local console and reboot.
+
+## Local DNS
+
+Open **Local DNS** to publish a name shared by the main LAN and routed VLANs.
+This makes the name visible across those networks. Firewall segmentation still
+controls access. Select a known device or enter an IPv4 or IPv6 address.
+Selecting a device copies its current IP. Reserve the IP under **Addressing**
+or use a static address to keep the name accurate.
+
+- Enter `printer` for `printer.home.arpa` or specify a full name. Use the
+  full name on clients. The `.local` suffix is reserved for multicast DNS.
+- Add the same name with separate IPv4 and IPv6 addresses for dual stack.
+  Remove and re-add a row to change it. The limit is 128 records.
+- Enter up to three upstream server IPs in order. Use reachable DNS servers
+  on port 53. Saving checks syntax and local loops but does not guarantee
+  reachability. Clear the fields and save to return to automatic or configured
+  router defaults. DoH remains exclusive while selected. Turning it off
+  activates the saved servers.
+- Upgrades require one reboot. After that, edits reload dnsmasq without
+  restarting routing. Older setups without the managed DoH upstream file
+  need a reboot for upstream changes. Client DNS caches may retain old answers.
+
+For a LAN gateway of `10.10.0.1` and a record pointing to `10.10.0.50`,
+test from a LAN client with `dig @10.10.0.1 printer.home.arpa A` and
+`dig @10.10.0.1 -x 10.10.0.50`. Use `AAAA` for IPv6.

@@ -1031,31 +1031,7 @@ class Host extends Monitorable {
   // one line per name and address, each address under the search domains of its own network
   static hostsFileEntries(addrs, aliases, ipv6Addr, suffix) {
     const localDomains = sysManager.getInterfaces().flatMap((intf) => intf.localDomains || []);
-    const entries = [];
-    for (const { ip, iface } of addrs) {
-      const suffixes = _.uniq((iface.searchDomains || []).concat([suffix]).concat(localDomains).map(s => getCanonicalizedDomainname(s.replace(/\s+/g, "."))));
-      for (const domain of suffixes) {
-        for (const alias of aliases) {
-          const fqdn = `${alias}.${domain}`;
-          if (new Address4(ip).isValid())
-            entries.push(`${ip} ${fqdn}`);
-          // No entry at all for a family the device has no address in. :: would be an address
-          // RFC 4291 says must never be assigned to a node, and a client that picks it connects
-          // to itself. The NODATA answer this leaves behind comes from the dnsmasq build that
-          // treats a name defined in a hosts file as authoritative for every family
-          // (dnsmasq_internal#137); an older build forwards the query upstream instead.
-          if (_.isArray(ipv6Addr)) {
-            for (const addr of ipv6Addr) {
-              const addr6 = new Address6(addr);
-              if (addr6.isValid() && !addr6.isLinkLocal())
-                entries.push(`${addr} ${fqdn}`);
-            }
-          }
-        }
-      }
-    }
-    // the IPv6 lines repeat for every address that shares a name
-    return _.uniq(entries);
+    return require('./hostsFile')(addrs, aliases, ipv6Addr, suffix, localDomains, getCanonicalizedDomainname);
   }
 
   // the names a device is published under, from its host:mac hash. A reserved name is only
