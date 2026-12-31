@@ -842,3 +842,9 @@ Open **Diagnostics** from the menu or Settings. The page reports uptime, CPU, me
 ### Router maintenance
 
 Open **Settings → Router maintenance** for local checks, encrypted backups, recovery planning and stability monitoring. The commands run in the Ubuntu terminal. The dashboard never asks for a backup passphrase. See the [operator guide](OPERATIONS.md) for the full replacement and rollback procedure.
+
+### Software updates
+
+**Settings → Software updates** shows the installed worker release, queued release and previous version. **Check now** reads the local feed. Automatic installation defaults to off and uses the router's 04:00 local timer. Installing or restoring workers signs you out. Rollback keeps live settings and disables automatic installation.
+
+Run `sudo bash install-firewalla-ubuntu.sh --updates` to enable the controls on an existing installation. See [package approval, signing and recovery](../CHG-NOTES/phase-7e-updates.md).

@@ -449,6 +449,13 @@ function main(action, arg) {
   if (size > 12288) throw Error('Oversized device request');
   execFileSync('/usr/bin/systemctl',['is-active','--quiet','firewalla-network.service']);
   const message = JSON.parse(buffer.toString('utf8',0,size));
+  if (['update-check','update-enable','update-disable','update-apply','update-rollback'].includes(message)) {
+    if (!fs.existsSync('/etc/firewalla/confirmed')||fs.existsSync('/etc/firewalla/safeguard-checkpoint'))
+      throw Error('Finish router setup before managing updates');
+    const action=message.slice(7);
+    execFileSync('/usr/bin/systemctl',['--no-block','start','firewalla-update@'+action+'.service'],{timeout:8000,stdio:'ignore'});
+    return fs.writeSync(1,JSON.stringify({requested:true}));
+  }
   if (message === 'system-reboot') {
     if (!fs.existsSync('/etc/firewalla/confirmed')||fs.existsSync('/etc/firewalla/safeguard-checkpoint'))
       throw Error('Finish router setup before rebooting');

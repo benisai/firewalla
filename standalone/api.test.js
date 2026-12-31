@@ -60,6 +60,8 @@ async function fixture(t,options={}) {
   ovState.client.remote='provider.example:1194';
   let siteState=wg.site.empty,serverState=wg.server.empty,clientState=wg.client.empty;
   const deviceControl = {
+    updateStatus:()=>({automatic:false,available:2,current:1,previous:0,checkedAt:now,result:'queued'}),
+    softwareUpdate:async()=>({requested:true}),
     systemReboot:async()=>({rebooting:true}),
     openvpn:input=>{
       if (input!=='list') {
@@ -365,6 +367,19 @@ test('diagnostics require login, omit private fields and survive stale FireMain'
   assert.equal(stale.logs.length,2);
 });
 
+test('updates require login, explicit confirmation and only fixed verbs',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/system/updates',apply={action:'apply',confirm:true};
+  assert.equal((await request(path)).status,401);
+  assert.equal((await request(path,apply)).status,401);
+  await login();
+  assert.equal((await (await request(path)).json()).available,2);
+  for (const input of [{action:'apply'},{...apply,confirm:false},{...apply,url:'x'},{...apply,action:'other'}])
+    assert.equal((await request(path,input)).status,400);
+  for (const action of ['check','enable','disable','apply','rollback'])
+    assert.equal((await request(path,{action,confirm:true})).status,202);
+});
+
 test('system resources and confirmed reboot require an authenticated administrator',async t=>{
   const {request,login}=await fixture(t);
   const path='/v1/system/reboot',metrics='/v1/system/resources';
@@ -429,6 +444,12 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#dashboardMem:text("%")');
   assert.equal(await page.locator('.timelineSegment').count(),12);
   await page.click('#bottomNav a[href="#/settings"]');
+  await page.waitForSelector('#updateApply:enabled');
+  assert.match(await page.textContent('#updateStatus'),/Release 1/);
+  assert.match(await page.textContent('#updateSource'),/Release 2 queued/);
+  page.once('dialog',d=>d.dismiss());
+  await page.click('#updateRollback');
+  assert.ok(await page.isEnabled('#updateApply'));
   await page.click('#operationsGuide summary:text("Plan a recovery")');
   assert.match(await page.textContent('#operationsGuide details[open] pre'),/--recovery-check/);
   await page.click('#rebootRouter');

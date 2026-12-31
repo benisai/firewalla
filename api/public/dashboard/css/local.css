@@ -759,3 +759,8 @@ fieldset,.bar>label,.bar>div{min-width:0;max-width:100%}
 #operationsGuide details{border-top:1px solid var(--border);padding:9px 0}
 #operationsGuide summary{color:var(--blue);font-size:15px;line-height:44px}
 #operationsGuide pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+#softwareUpdates{margin:16px 0;padding:14px;border:1px solid var(--border2);border-radius:14px}
+#softwareUpdates h3{margin-top:0}
+#updateAuto[aria-checked=true]{background:var(--green);color:var(--bg)}
+#updateSource{margin:12px 0}
+#updateControls .bar button{flex:1 1 125px;margin:0}

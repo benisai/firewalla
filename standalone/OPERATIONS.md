@@ -23,6 +23,10 @@ Sign back in. **Settings → Router maintenance** contains the offline guide. **
 
 The dashboard upgrade leaves other installed scripts unchanged. A full candidate check can therefore report version differences on a partially upgraded router. Qualify a clean install in a lab. Avoid overwriting a working router to clear a mismatch.
 
+## Scheduled worker updates
+
+Use [Phase 7E](../CHG-NOTES/phase-7e-updates.md) to install the local updater, approve packages, configure a signed feed and restore a previous worker release. Keep the full installer for runtime and infrastructure changes. Always verify older workers against current data before approving a package.
+
 ## Recovery drill
 
 1. Prepare a spare host or isolated VM. Disconnect it from production LAN clients to avoid competing DHCP servers. Keep access to its console.

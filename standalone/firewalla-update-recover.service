@@ -1,0 +1,14 @@
+[Unit]
+Description=Restore interrupted Openwalla worker update
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target firewalla-network.service firewalla@router.service firewalla@main.service firewalla@api.service firewalla@monitor.service firewalla@speed.service
+ConditionPathExists=/var/lib/firewalla-updates/private/pending.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /opt/firewalla/standalone/updates.py boot
+UMask=0077
+
+[Install]
+WantedBy=sysinit.target

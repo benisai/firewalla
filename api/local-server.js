@@ -80,6 +80,8 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
       return {enabled:existsSync('/etc/firewalla/wan-web.enabled')};
     }
   },
+  updateStatus:()=>JSON.parse(readFileSync('/var/lib/firewalla-updates/status.json','utf8')),
+  softwareUpdate:action=>sendDevice('update-'+action),
   systemReboot: ()=>sendDevice("system-reboot"),
   vpnRoutes: vpnRoutes=>sendDevice({vpnRoutes}),
   wanPolicies: wanPolicies=>sendDevice({wanPolicies}),
@@ -186,6 +188,23 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       res.json({at,services,logs,redis,metrics,disk,links,zeek,uptime:Math.floor(require('node:os').uptime()),
         observedAt:Number.isFinite(snapshot?.observedAt)?snapshot.observedAt:null,
         fresh,errors:fresh?snapshot.errors?.length||0:null,flowError:fresh && !!snapshot.zeek?.flowError});
+    } catch { res.sendStatus(503); }
+  });
+  app.get('/v1/system/updates',(req,res)=>{
+    try { res.json(deviceControl.updateStatus()); }
+    catch { res.sendStatus(503); }
+  });
+  app.post('/v1/system/updates',async (req,res)=>{
+    const {action,confirm}=req.body||{};
+    if (confirm!==true || Object.keys(req.body).length!==2 ||
+        !['check','enable','disable','apply','rollback'].includes(action)) return res.sendStatus(400);
+    try {
+      const state=deviceControl.updateStatus();
+      if (['installing','restoring','recovery required'].includes(state.result) ||
+          (action==='apply'&&!state.available) || (action==='rollback'&&state.previous==null)) return res.sendStatus(409);
+      const result=await deviceControl.softwareUpdate(action);
+      if (!result?.requested) return res.sendStatus(503);
+      res.status(202).json({requested:true});
     } catch { res.sendStatus(503); }
   });
   // Read and acknowledge independently of FireMain so an outage remains visible.

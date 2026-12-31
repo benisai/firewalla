@@ -170,7 +170,7 @@ function route() {
   }
   for (const panel of panels) panel.hidden = !panel.dataset.pages.split(' ').includes(page);
   if (page === 'rules') el('editor').open = true;
-  if (page === 'settings') el('alertBanner').hidden = true;
+  if (page === 'settings') { el('alertBanner').hidden = true; loadUpdates(); }
   el('refresh').hidden = page === 'settings';
   el('status').hidden = page === 'settings';
   const title = detailMac?'Device details':link.getAttribute('aria-label');
@@ -249,6 +249,10 @@ function session(active) {
     el('rebootRouter').disabled = false;
     el('rebootRouter').textContent = 'Reboot';
     el('rebootStatus').textContent = '';
+    updateSeq++;
+    updateState=null;
+    el('updateStatus').textContent=el('updateSource').textContent='';
+    el('updateControls').hidden=true;
     el('quotaForm').reset();
     for (const id of ['quotaRows','quotaStatus','quotaScope','quotaError','quotaResult']) el(id).replaceChildren();
     idsRevision=null;
@@ -868,6 +872,7 @@ async function refresh() {
     if (res.status === 401) return session(false);
     if (!res.ok && res.status !== 503) throw Error();
     if (page==='diagnostics') refreshDiagnostics();
+    if (page==='settings') loadUpdates();
     const updateEvents=page==='security-timeline';
     session(true);
     if (updateEvents) loadEvents();
@@ -4007,3 +4012,55 @@ async function refreshDiagnostics() {
   diagEntries=info.logs;
   drawDiagnosticLog();
 }
+
+let updateSeq=0,updateState=null,updateBusy=false;
+function releaseName(seq) {
+  return seq?'Release '+seq:'Installed baseline';
+}
+async function loadUpdates() {
+  if (updateBusy || page!=='settings') return;
+  const seq=++updateSeq;
+  const response=await api('/v1/system/updates').catch(()=>null);
+  const state=response?.ok?await response.json().catch(()=>null):null;
+  if (seq!==updateSeq||page!=='settings') return;
+  if (response?.status===401) return session(false);
+  updateState=state;
+  el('updateControls').hidden=!state;
+  if (!state) {
+    el('updateStatus').textContent='Update service unavailable. Run the Ubuntu installer with --updates.';
+    return;
+  }
+  el('updateStatus').textContent=releaseName(state.current)+' · '+state.result+' · '+new Date(state.checkedAt).toLocaleString();
+  el('updateControls').inert=['installing','restoring','recovery required'].includes(state.result);
+  el('updateAuto').setAttribute('aria-checked',String(state.automatic));
+  el('updateAuto').textContent=state.automatic?'On':'Off';
+  el('updateSource').textContent=(state.paused?'Daily checks paused by the administrator. ':'')+
+    (state.trusted?'Signed local feed configured. ':'Local approval required in the Ubuntu terminal. ')+
+    (state.available?releaseName(state.available)+' queued.':'No queued update.');
+  el('updateApply').disabled=!state.available;
+  el('updateRollback').disabled=state.previous==null;
+  el('updateRollback').textContent=state.previous==null?'Roll back':'Restore '+releaseName(state.previous);
+}
+async function requestUpdate(action) {
+  if (!updateState||updateBusy) return;
+  const prompts={
+    enable:'Install approved worker updates automatically at 04:00 router time?',
+    apply:'Install '+releaseName(updateState.available)+'? Workers will restart. Sign back in afterward.',
+    rollback:'Restore '+releaseName(updateState.previous)+' and turn off automatic installation? Configuration and history stay in place.'
+  };
+  if (prompts[action]&&!confirm(prompts[action])) return;
+  updateBusy=true;
+  const seq=++updateSeq;
+  el('updateControls').inert=true;
+  el('updateStatus').textContent='Sending request…';
+  const response=await api('/v1/system/updates',{action,confirm:true}).catch(()=>null);
+  updateBusy=false;
+  if (seq!==updateSeq) return;
+  if (response?.status===401) return session(false);
+  el('updateStatus').textContent=response?.ok?'Request queued. Checking status…':'Request not confirmed. Checking status…';
+  setTimeout(()=>{if (seq===updateSeq) loadUpdates();},2000);
+}
+el('updateAuto').onclick=()=>requestUpdate(updateState?.automatic?'disable':'enable');
+el('updateCheck').onclick=()=>requestUpdate('check');
+el('updateApply').onclick=()=>requestUpdate('apply');
+el('updateRollback').onclick=()=>requestUpdate('rollback');

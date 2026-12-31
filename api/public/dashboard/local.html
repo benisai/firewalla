@@ -989,6 +989,24 @@
   </details>
   <section class="panel" data-pages="settings" hidden id="settingsPanel">
     <div class="bar"><h2>Settings</h2><a href="#/diagnostics">Diagnostics and logs →</a></div>
+    <div id="softwareUpdates">
+      <h3>Software updates</h3>
+      <p id="updateStatus" role="status">Checking local software…</p>
+      <div id="updateControls" hidden>
+        <div class="settingsRow">
+          <div class="settingsRowText"><strong>Automatic installation</strong>
+            <p>Install approved worker updates at 04:00 router time. Routing stays active. Dashboard sessions end during updates.</p>
+          </div>
+          <button id="updateAuto" role="switch" aria-label="Automatic installation" aria-checked="false">Off</button>
+        </div>
+        <p id="updateSource"></p>
+        <div class="bar">
+          <button id="updateCheck">Check now</button>
+          <button id="updateApply" class="primary">Install update</button>
+          <button id="updateRollback" class="dangerButton">Roll back</button>
+        </div>
+      </div>
+    </div>
     <div class="settingsList">
       <div class="settingsRow">
         <div class="settingsRowIcon">

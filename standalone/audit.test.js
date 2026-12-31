@@ -88,13 +88,14 @@ install_adblock(){ echo filters; }
 install(){ echo install "$@"; }
 bash(){ echo "$@"; [[ "$1" != "/mock/standalone/$fail" ]]; }
 systemctl(){ echo "$@"; }
+install_updates(){ echo updates; [[ "$fail" != "updates" ]]; }
 launch_trial(){ echo trial; }
 `+branch;
   const run=fail=>spawnSync('bash',['-c',script],{encoding:'utf8',env:{fail}});
   const ok=run('');
   assert.equal(ok.status,0,ok.stderr);
-  assert.match(ok.stdout,/zeek[\s\S]*filters[\s\S]*install-doh.sh clean[\s\S]*native-build.sh[\s\S]*enable firewalla-dns-native.service[\s\S]*audit.sh prepared[\s\S]*trial/);
-  for (const name of ['install-doh.sh','native-build.sh','audit.sh']) {
+  assert.match(ok.stdout,/zeek[\s\S]*filters[\s\S]*install-doh.sh clean[\s\S]*native-build.sh[\s\S]*enable firewalla-dns-native.service[\s\S]*audit.sh prepared[\s\S]*updates[\s\S]*trial/);
+  for (const name of ['install-doh.sh','native-build.sh','audit.sh','updates']) {
     const failed=run(name);
     assert.notEqual(failed.status,0);
     assert.doesNotMatch(failed.stdout,/^trial$/m);

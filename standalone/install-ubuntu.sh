@@ -43,7 +43,7 @@ sources() {
   [[ -x $dest/standalone/adblock.sh ]] || die 'Ad Block helper must be executable'
   for f in sensor/retentionCore.js "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json standalone/{backup,runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
-    standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/wizard.py standalone/release.py standalone/safeguard.sh standalone/firewalla-recover.service alarm/AlarmCore.js standalone/alerts.js standalone/system-log.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js standalone/firewalla-schedule.timer standalone/firewalla-schedule.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
+    standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/{updates.py,firewalla-update@.service,firewalla-update.timer,firewalla-update-recover.service} standalone/wizard.py standalone/release.py standalone/safeguard.sh standalone/firewalla-recover.service alarm/AlarmCore.js standalone/alerts.js standalone/system-log.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js standalone/firewalla-schedule.timer standalone/firewalla-schedule.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -57,6 +57,16 @@ sources() {
   for f in api/bin/www net2/main.js firerouter/service/bin/main.js standalone/monitor.js standalone/speed.js; do
     grep -q 'process.env.FIREWALLA_STANDALONE' "$dest/$f" || die "Missing standalone support in $f"
   done
+}
+install_updates() {
+  local dir=/var/lib/firewalla-updates
+  install -d -m 0755 "$dir" "$dir/feed"
+  install -d -m 0700 "$dir/private"
+  install -m 0644 "$app/standalone/"firewalla-update{.timer,@.service,-recover.service} "$units/"
+  python3 -IB "$app/standalone/updates.py" init
+  systemctl daemon-reload
+  systemctl enable firewalla-update-recover.service
+  systemctl enable --now firewalla-update.timer
 }
 launch_trial() {
   local stage=/run/firewalla-setup marker=/etc/firewalla/safeguard-checkpoint
@@ -123,17 +133,22 @@ check_dashboard() {
 interactive=0
 report_upgrade=
 case ${1:-} in
-  --traffic-history|--app-usage|--security-timeline|--device-details|--topology|--mobile|--diagnostics|--performance|--operations) report_upgrade=$1 ;;
+  --traffic-history|--app-usage|--security-timeline|--device-details|--topology|--mobile|--diagnostics|--performance|--operations|--updates) report_upgrade=$1 ;;
 esac
 zeek_interface=
 if [[ ${1:-} == --lans || ${1:-} == --segments || ${1:-} == --multi-wan || ${1:-} == --policy-routing || ${1:-} == --addressing || ${1:-} == --nat || ${1:-} == --ipv6 || ${1:-} == --local-dns || ${1:-} == --wg-server || ${1:-} == --wg-client || ${1:-} == --openvpn || ${1:-} == --vpn-routing || ${1:-} == --vpn-kill-switch || ${1:-} == --site-to-site || ${1:-} == --dashboard || -n $report_upgrade ]]; then shift; set -- --vlans "$@"; fi
 case ${1:-} in
-  --bundle|--check|--check-dashboard|--preflight|--hardware|--soak|--upstream-review)
+  --bundle|--check|--check-dashboard|--preflight|--hardware|--soak|--upstream-review|--make-update)
     work=$(mktemp -d "${TMPDIR:-/tmp}/firewalla.XXXXXXXX")
     sources "$work/app"
     if [[ $1 == --check-dashboard ]]; then
       [[ $# == 1 ]] || die 'Usage: --check-dashboard'
       check_dashboard "$work/app/api/public/dashboard"
+      exit 0
+    fi
+    if [[ $1 == --make-update ]]; then
+      shift
+      python3 -IB "$work/app/standalone/updates.py" publish "$@"
       exit 0
     fi
     if [[ $1 == --upstream-review ]]; then
@@ -192,7 +207,8 @@ case ${1:-} in
   --dns-policy) [[ $# == 1 ]] || die 'Usage: --dns-policy' ;;
   --adblock)
     [[ $# == 1 || ( $# == 2 && $2 == local ) ]] || die 'Usage: --adblock [local]' ;;
-  --audit|--release-check|--security|--watchdog|--vlans|--storage) [[ $# == 1 ]] || die "Usage: $1" ;;
+  --queue-update) [[ $# == 3 && $3 =~ ^[a-fA-F0-9]{64}$ ]] || die 'Usage: --queue-update FILE SHA256' ;;
+  --audit|--release-check|--security|--watchdog|--vlans|--storage|--rollback|--apply-update) [[ $# == 1 ]] || die "Usage: $1" ;;
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
@@ -218,7 +234,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--release-check|--upstream-review PROJECT REPO BASE TIP|--security|--watchdog|--operations|--performance|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--recovery-check FILE|--restore FILE|--preflight|--hardware|--soak MINUTES|--check|--check-dashboard|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--updates|--make-update SEQUENCE FILE [SIGNING_KEY]|--queue-update FILE SHA256|--apply-update|--rollback|--audit|--release-check|--upstream-review PROJECT REPO BASE TIP|--security|--watchdog|--operations|--performance|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--recovery-check FILE|--restore FILE|--preflight|--hardware|--soak MINUTES|--check|--check-dashboard|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -239,6 +255,19 @@ speedConf=firewalla@speed.service.d/speed.conf
 files=("$speedConf" "$monitorConf" firewalla@.service firewalla-zeek.service firewalla-network.service firewalla@api.service.d/credentials.conf)
 exec 9>/run/firewalla-install.lock
 flock -n 9 || die 'Another installer is running'
+[[ ! -e /var/lib/firewalla-updates/private/pending.json ]] || die 'Recover the interrupted worker update first'
+if [[ ${1:-} == --queue-update || ${1:-} == --apply-update || ${1:-} == --rollback ]]; then
+  [[ -f $app/.firewalla-managed && ! -L $app && -f $app/standalone/updates.py && -f /var/lib/firewalla-updates/status.json ]] || die 'Install --updates first'
+  if [[ $1 == --queue-update ]]; then
+    python3 -IB "$app/standalone/updates.py" queue "$2" "$3"
+  else
+    action=apply
+    if [[ $1 == --rollback ]]; then action=rollback; fi
+    flock -u 9
+    systemctl start "firewalla-update@$action.service"
+  fi
+  exit 0
+fi
 guard=firewalla-hardening.service
 dnsPolicy=firewalla-dns-policy.service
 dnsPlain=firewalla-dns-plain.service
@@ -581,6 +610,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     case $report_upgrade in
       --traffic-history) panel=historyPanel; endpoint=v1/traffic/24/interface/lan0; feature='Traffic History' ;;
       --app-usage) panel=appUsage; endpoint=v1/app-usage/24/all; feature='Application Usage' ;;
+      --updates) panel=softwareUpdates; endpoint=v1/system/updates; feature='Settings' ;;
       --operations) panel=operationsGuide; endpoint=v1/system/diagnostics; feature='Settings' ;;
       --performance) panel=historyPanel; endpoint=v1/traffic/24/interface/lan0; feature='Traffic History' ;;
       --diagnostics) panel=systemDiagnostics; endpoint=v1/system/diagnostics; feature='Diagnostics' ;;
@@ -590,6 +620,10 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       --security-timeline) panel=securityTimeline; endpoint=v1/security-events; feature='Security Timeline' ;;
     esac
     changes=(sensor/retentionCore.js standalone/alerts.js standalone/system-log.js standalone/apps.js standalone/app-domains.json standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
+    if [[ $report_upgrade == --updates ]]; then
+      changes+=(standalone/updates.py standalone/firewalla-update{.timer,@.service,-recover.service})
+      if [[ $1 == --storage ]]; then changes+=(standalone/policies.js); fi
+    fi
     if [[ $1 == --vlans ]]; then
       changes+=("${lanModules[@]}" firerouter/core/{standalone,ubuntu-network}.js firerouter/plugins/interface/vlan.js standalone/{doh,native-dns,dns-policy,vlans,policies,sensors,security,qos}.js)
     fi
@@ -657,6 +691,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
         curl -q --noproxy '*' -fs --max-time 3 http://127.0.0.1:8838/dashboard/ 2>/dev/null | grep -F "id=\"$panel\"" >/dev/null &&
         [[ $(curl -q --noproxy '*' --max-time 3 -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8838/$endpoint") == 401 ]]; then
         for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc"; done
+        if [[ $report_upgrade == --updates ]]; then install_updates; fi
         trap cleanup EXIT
         if [[ $report_upgrade == --mobile ]]; then
           echo "Mobile dashboard ready. Sign back in on your phone."
@@ -1219,6 +1254,7 @@ for attempt in {1..30}; do
       systemctl daemon-reload
       systemctl enable "$native"
       bash "$app/standalone/audit.sh" prepared
+      install_updates
       launch_trial
     fi
     exit 0

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check local Openwalla releases daily
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Unit=firewalla-update@daily.service
+Persistent=false
+
+[Install]
+WantedBy=timers.target

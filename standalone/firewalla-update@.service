@@ -1,0 +1,23 @@
+[Unit]
+Description=Openwalla software update (%i)
+After=local-fs.target
+ConditionPathExists=/opt/firewalla/.firewalla-managed
+ConditionPathExists=!/etc/firewalla/safeguard-checkpoint
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -n /run/firewalla-install.lock /usr/bin/python3 -IB /opt/firewalla/standalone/updates.py %i
+ExecStopPost=/usr/bin/flock -n -E 0 /run/firewalla-install.lock /usr/bin/python3 -IB /opt/firewalla/standalone/updates.py recover
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+UnsetEnvironment=NODE_OPTIONS NODE_PATH REDISCLI_AUTH
+TimeoutStartSec=360
+TimeoutStopSec=150
+UMask=0077
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run /opt/firewalla /var/lib/firewalla-updates
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost

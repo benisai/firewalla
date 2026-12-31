@@ -89,6 +89,13 @@ case "${1:-}" in
       systemctl is-active --quiet firewalla-watchdog.timer || fail 'Watchdog timer inactive'
       if systemctl is-failed --quiet firewalla-watchdog.service; then fail 'Watchdog failed. Check its journal'; fi
     fi
+    if [[ -f standalone/updates.py ]]; then
+      systemctl is-enabled --quiet firewalla-update-recover.service || fail 'Update boot recovery disabled'
+      systemctl is-enabled --quiet firewalla-update.timer || fail 'Update checks disabled'
+      systemctl is-active --quiet firewalla-update.timer || fail 'Update timer inactive'
+      [[ -s /var/lib/firewalla-updates/status.json && ! -e /var/lib/firewalla-updates/private/pending.json ]] ||
+        fail 'Check software update recovery state'
+    fi
     prepared
     NODE_PATH="$app/firerouter/node_modules" FIREWALLA_STANDALONE=1 \
       unshare --net bin/node --no-addons standalone/check-runtime.js full
