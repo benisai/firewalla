@@ -93,7 +93,7 @@ No stable release has been declared.
 - [x] 7D — [Database retention and storage management](CHG-NOTES/phase-7d-storage.md)
 - [x] 7E — [Automated software updates and rollback](CHG-NOTES/phase-7e-updates.md) · local worker packages, automatic installation opt-in
 - [x] 7F — [Authentication and administrator management](CHG-NOTES/phase-7f-administrators.md) · individual keys and session revocation
-- [ ] 7G (on hold) — Clean installation and reboot testing
+- [ ] 7G — [Clean installation and reboot testing](CHG-NOTES/phase-7g-reboot.md) · automated checks implemented, live Ubuntu runs pending
 
 ### Phase 8 — Advanced networking
 

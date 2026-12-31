@@ -1,6 +1,7 @@
 [Unit]
 Description=Firewalla host firewall and IPv6 guard
 DefaultDependencies=no
+ConditionPathExists=/etc/firewalla/network.json
 After=local-fs.target
 Before=network-pre.target firewalla-network.service shutdown.target
 Wants=network-pre.target

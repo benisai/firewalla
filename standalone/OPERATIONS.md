@@ -23,6 +23,15 @@ Sign back in. **Settings → Router maintenance** contains the offline guide. **
 
 The dashboard upgrade leaves other installed scripts unchanged. A full candidate check can therefore report version differences on a partially upgraded router. Qualify a clean install in a lab. Avoid overwriting a working router to clear a mismatch.
 
+## Clean setup and reboot
+
+Use the [7G lab procedure](../CHG-NOTES/phase-7g-reboot.md) before restoring
+settings or applying updates. A new interactive setup records its baseline
+automatically. After a planned reboot run `sudo bash install-firewalla-ubuntu.sh --reboot-check`.
+On an existing compatible installation only, use `--reboot-baseline` before a
+planned reboot to replace the previous baseline. This qualifies as a managed
+router test. It cannot establish a clean installation.
+
 ## Scheduled worker updates
 
 Use [Phase 7E](../CHG-NOTES/phase-7e-updates.md) to install the local updater, approve packages, configure a signed feed and restore a previous worker release. Keep the full installer for runtime and infrastructure changes. Always verify older workers against current data before approving a package.

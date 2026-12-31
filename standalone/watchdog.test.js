@@ -90,5 +90,5 @@ test('watchdog serialized with installer and excluded from trial',()=>{
   assert.match(unit,/ConditionPathExists=!\/etc\/firewalla\/safeguard-checkpoint/);
   assert.match(unit,/flock -n -E 0 \/run\/firewalla-install.lock/);
   assert.match(unit,/RuntimeDirectoryPreserve=yes/);
-  assert.match(fs.readFileSync('standalone/safeguard.sh','utf8'),/sleep 300[\s\S]*enable --now firewalla-watchdog.timer[\s\S]*rm "\$checkpoint"/);
+  assert.match(fs.readFileSync('standalone/safeguard.sh','utf8'),/sleep 300[\s\S]*enable --now firewalla-watchdog.timer[\s\S]*mv -f "\$checkpoint" "\$settings\/trial-saved"/);
 });

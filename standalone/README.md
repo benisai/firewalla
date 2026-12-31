@@ -33,7 +33,9 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [ ] On an isolated Ubuntu router, verify the timer, a signed upgrade, rejected signature, failed restart, manual rollback and power loss recovery. Check LAN connectivity and settings throughout.
 - [x] 7F. [Administrator management](../CHG-NOTES/phase-7f-administrators.md) with owner verification, named keys, session revocation and terminal recovery.
 - [ ] Verify --admins, named sign-in after reboot and --reset-owner on an isolated Ubuntu install. Confirm revoked credentials stay invalid and routing continues.
-- [ ] 7G. Clean installation and reboot testing on hold.
+- [x] 7G. [Clean install and reboot checks](../CHG-NOTES/phase-7g-reboot.md) with separate saved and interrupted trial evidence.
+- [ ] 7G. Run a fresh Ubuntu installation, reboot after the full countdown, and verify --reboot-check and LAN client access.
+- [ ] 7G. Interrupt a separate disposable installation during the countdown and verify --rollback-check, SSH and upstream access.
 - [x] 8A. [Tagged LAN interfaces](../CHG-NOTES/phase-8a-vlans.md).
 - [x] 8B. [Multiple IPv4 LANs on tagged interfaces](../CHG-NOTES/phase-8b-lans.md).
 - [x] 8C. [Network segmentation and inter-LAN access](../CHG-NOTES/phase-8c-segments.md).
@@ -108,8 +110,9 @@ sudo bash install-firewalla-ubuntu.sh --interactive "${SSH_CONNECTION:-}"
    Disconnecting SSH, closing the terminal or losing client connectivity alone
    does **not** cancel the trial. Reboot or power cycle before time runs out to revert.
 
-After the countdown, run the following check. Repeat after a reboot once systemd
-and Zeek have settled. It verifies the full router profile, including native DNS.
+After the countdown, run the following check. After a planned reboot, allow
+systemd and Zeek to settle and run `sudo bash install-firewalla-ubuntu.sh --reboot-check`
+with the same installer. It checks the boot ID and full profile, including native DNS.
 An intentionally stock-only DNS configuration will fail this profile check.
 
 ```sh
@@ -1075,5 +1078,5 @@ FireApi samples a fixed set of systemd units every 30 seconds. Service state and
 - [x] 11E. Publish the [operator guide](OPERATIONS.md) and local Settings instructions.
 - [x] 11F. Add [local upstream impact review](OPERATIONS.md#upstream-review) for both repositories. Record actual upstream baselines before importing changes.
 - [x] 11G. Add `--release-check` for a clean candidate. A local pass is one part of qualification.
-- [ ] Run clean installation, interrupted safeguard, upgrade and rollback tests. Verify exposure, quarantine, IPv6, DNS, mobile and owner recovery and deferred 7G scope. Resolve release blockers and document remaining limitations.
+- [ ] Run clean installation, interrupted safeguard, upgrade and rollback tests. Verify exposure, quarantine, IPv6, DNS, mobile and owner recovery and the 7G boot checks. Resolve release blockers and document remaining limitations.
 - [ ] Run the full test suite and release check on the exact candidate. Review the hardware, soak and disaster recovery evidence before declaring a stable version. No stable tag or release has been published.

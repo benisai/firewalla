@@ -16,7 +16,11 @@ recover() {
   systemctl --no-reload disable "$network" "$guard" firewalla-watchdog.timer
   rm -f "$settings/network.json" "$settings/confirmed" "$settings/hardening.json"
   sync -f "$settings"
-  rm -f "$checkpoint"
+  if [[ $(cat "$checkpoint") != "$(cat /proc/sys/kernel/random/boot_id)" ]]; then
+    mv -f "$checkpoint" "$settings/trial-reverted"
+  else
+    rm -f "$checkpoint"
+  fi
   sync -f "$settings"
   echo 'Reverted trial networking. Ubuntu network configuration and observation services remain.'
 }
@@ -61,7 +65,7 @@ trial() {
   systemctl enable --now firewalla-watchdog.timer
   systemctl is-active --quiet firewalla-watchdog.timer
   sync -f "$settings"
-  rm "$checkpoint"
+  mv -f "$checkpoint" "$settings/trial-saved"
   trap - EXIT
   sync -f "$settings"
   touch "$stage/kept"

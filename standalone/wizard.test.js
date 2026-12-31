@@ -67,10 +67,17 @@ function sandbox(t,scenario) {
     .replaceAll('"$app/bin/node"','test_node')
     .replace('settings=/etc/firewalla','settings=$PWD')
     .replace('stage=/run/firewalla-setup','stage=$PWD/stage')
-    .replace('/proc/sys/kernel/random/boot_id','boot')
+    .replaceAll('/proc/sys/kernel/random/boot_id','boot')
     .replace('/proc/sys/net/ipv4/ip_forward','forward')
     .replace('case ${1:-} in',`
-systemctl() { echo "$*" >> actions; }
+systemctl() {
+  echo "$*" >> actions
+  if [[ "$scenario" == late_reboot && "$1" == enable && "$2" == --now ]]; then
+    echo 2 > boot
+    trap - EXIT
+    exit 77
+  fi
+}
 sync() { :; }
 sha256sum() { echo digest; }
 unshare() { touch hardening.json; }
@@ -86,7 +93,7 @@ bash() {
 sleep() {
   [[ "$1" == 300 && -f "$checkpoint" && -f "$stage/testing" ]] || exit 98
   echo "sleep $1" >> actions
-  if [[ "$scenario" == reboot ]]; then trap - EXIT; exit 77; fi
+  if [[ "$scenario" == reboot ]]; then echo 2 > boot; trap - EXIT; exit 77; fi
 }
 case "$1" in`);
   fs.mkdirSync(dir+'/stage');
@@ -106,7 +113,7 @@ test('timer starts after controls and checks, then enables boot and removes chec
   assert.match(actions(),/firewalla-dns-native[\s\S]*audit.sh trial[\s\S]*sleep 300[\s\S]*audit.sh trial/);
   assert.ok(!has('safeguard-checkpoint') && has('stage/kept'));
   assert.equal(run('recover').status,0);
-  assert.ok(has('network.json'));
+  assert.ok(has('network.json') && has('trial-saved') && !has('trial-reverted'));
 });
 
 test('power interruption leaves durable marker and next boot clears only trial state',t=>{
@@ -116,7 +123,16 @@ test('power interruption leaves durable marker and next boot clears only trial s
   assert.equal(run('recover').status,0);
   assert.match(actions(),/disable firewalla-network/);
   for (const name of ['network.json','confirmed','hardening.json','safeguard-checkpoint']) assert.ok(!has(name));
-  assert.ok(has('admin.sha256'));
+  assert.ok(has('admin.sha256') && has('trial-reverted') && !has('trial-saved'));
+});
+
+test('interruption after enabling routing still triggers next-boot recovery',t=>{
+  const {run,has,actions}=sandbox(t,'late_reboot');
+  assert.equal(run('trial').status,77);
+  assert.ok(has('safeguard-checkpoint') && !has('trial-saved'));
+  assert.equal(run('recover').status,0);
+  assert.match(actions(),/enable firewalla-hardening[\s\S]*disable firewalla-network/);
+  assert.ok(has('trial-reverted') && !has('network.json'));
 });
 
 test('activation failure rolls back before countdown',t=>{

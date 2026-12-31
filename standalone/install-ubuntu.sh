@@ -79,6 +79,7 @@ launch_trial() {
   install -m 0644 "$app/standalone/"firewalla-{recover,hardening,watchdog}.service "$app/standalone/firewalla-watchdog.timer" "$units/"
   systemctl daemon-reload
   systemctl enable firewalla-recover.service
+  python3 -IB "$app/standalone/preflight.py" --record-boot "$self" "$install_kind" "$stage/network.json"
   sync -f "$units"
   # A power cut must leave either no network changes or a durable recovery marker.
   (set -C; umask 077; cat /proc/sys/kernel/random/boot_id > "$marker")
@@ -105,7 +106,7 @@ launch_trial() {
     sleep 1
   done
   for _ in {1..5}; do
-    if [[ -e $stage/kept ]]; then echo 'Setup saved. Firewall and routing enabled at boot.'; return; fi
+    if [[ -e $stage/kept ]]; then echo 'Setup saved. After a planned reboot, run sudo bash install-firewalla-ubuntu.sh --reboot-check.'; return; fi
     sleep 1
   done
   die 'Trial did not finish. Check sudo journalctl -u firewalla-trial and reboot if the checkpoint remains.'
@@ -208,7 +209,7 @@ case ${1:-} in
   --adblock)
     [[ $# == 1 || ( $# == 2 && $2 == local ) ]] || die 'Usage: --adblock [local]' ;;
   --queue-update) [[ $# == 3 && $3 =~ ^[a-fA-F0-9]{64}$ ]] || die 'Usage: --queue-update FILE SHA256' ;;
-  --audit|--release-check|--security|--watchdog|--vlans|--storage|--rollback|--apply-update) [[ $# == 1 ]] || die "Usage: $1" ;;
+  --audit|--reboot-baseline|--reboot-check|--rollback-check|--release-check|--security|--watchdog|--vlans|--storage|--rollback|--apply-update) [[ $# == 1 ]] || die "Usage: $1" ;;
   --interactive)
     [[ -n $payload && $# -le 2 ]] || die 'Use the bundled installer with --interactive and optional "$SSH_CONNECTION"'
     interactive=1 ;;
@@ -235,7 +236,7 @@ case ${1:-} in
     zeek_interface=$2 ;;
   --reset-owner) [[ $# == 1 ]] || die 'Usage: --reset-owner' ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--admins|--reset-owner|--updates|--make-update SEQUENCE FILE [SIGNING_KEY]|--queue-update FILE SHA256|--apply-update|--rollback|--audit|--release-check|--upstream-review PROJECT REPO BASE TIP|--security|--watchdog|--operations|--performance|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--recovery-check FILE|--restore FILE|--preflight|--hardware|--soak MINUTES|--check|--check-dashboard|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--reboot-baseline|--reboot-check|--rollback-check|--admins|--reset-owner|--updates|--make-update SEQUENCE FILE [SIGNING_KEY]|--queue-update FILE SHA256|--apply-update|--rollback|--audit|--release-check|--upstream-review PROJECT REPO BASE TIP|--security|--watchdog|--operations|--performance|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--recovery-check FILE|--restore FILE|--preflight|--hardware|--soak MINUTES|--check|--check-dashboard|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -311,6 +312,34 @@ if [[ ${1:-} == --watchdog ]]; then
   systemctl start firewalla-watchdog.service
   [[ -s /run/firewalla-watchdog/status.json ]] || die 'Check journalctl -u firewalla-watchdog.service'
   echo 'Watchdog enabled. First check complete. Routing unchanged.'
+  exit 0
+fi
+if [[ ${1:-} == --reboot-baseline || ${1:-} == --reboot-check || ${1:-} == --rollback-check ]]; then
+  [[ -n $payload && -f $app/.firewalla-managed && ! -L $app && ! -e /etc/firewalla/safeguard-checkpoint ]] ||
+    die 'Use the bundled installer after setup or recovery finishes'
+  work=$(mktemp -d /run/firewalla.XXXXXXXX)
+  sources "$work/app"
+  probe=$work/app/standalone/preflight.py
+  if [[ $1 == --rollback-check ]]; then
+    python3 -IB "$probe" "$1" "$self"
+    echo 'Interrupted trial reverted. Verify a fresh SSH login and upstream connectivity.'
+    exit 0
+  fi
+  if [[ $1 == --reboot-check ]]; then
+    kind=$(python3 -IB "$probe" "$1" "$self")
+    if [[ $kind != managed ]]; then
+      python3 -IB "$work/app/standalone/release.py" compare
+      systemctl is-enabled --quiet firewalla-recover.service || die 'Setup recovery disabled'
+    fi
+  fi
+  check_dashboard "$work/app/api/public/dashboard"
+  bash "$work/app/standalone/audit.sh" installed
+  if [[ $1 == --reboot-baseline ]]; then
+    python3 -IB "$probe" --record-boot "$self" managed /etc/firewalla/network.json
+    echo 'Existing router baseline saved. After a planned reboot run --reboot-check with this installer.'
+  else
+    echo "Router reboot checks passed ($kind). Verify client DHCP, DNS, internet and administrator sign-in separately."
+  fi
   exit 0
 fi
 if [[ ${1:-} == --audit || ${1:-} == --release-check || ${1:-} == --security ]]; then
@@ -1072,6 +1101,8 @@ fi
 install -d /opt
 work=$(mktemp -d /opt/.firewalla-install.XXXXXXXX)
 if (( interactive )); then
+  install_kind=clean
+  if (( upgrade )) || [[ -e /etc/firewalla ]]; then install_kind=retry; fi
   install -m 0600 "$self" "$work/installer"
   self=$work/installer
   sources "$work/app"

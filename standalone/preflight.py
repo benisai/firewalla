@@ -191,12 +191,107 @@ def soak(minutes, probe=sample, clock=None, sleep=None):
     return int(faults > 0)
 
 
+def boot_facts(root, installer):
+    import hashlib
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    boot = (root/'proc/sys/kernel/random/boot_id').read_text().strip()
+    if not boot:
+        raise ValueError('Missing boot ID')
+    return dict(boot=boot, machine=digest(root/'etc/machine-id'), installer=digest(installer),
+                owner=digest(root/'etc/firewalla/admin.sha256'),
+                netplan={p.name:digest(p) for p in (root/'etc/netplan').glob('*.yaml')})
+
+
+def record_boot(root, installer, kind, network):
+    import hashlib
+    import tempfile
+    folder = root/'etc/firewalla'
+    if kind not in ('clean', 'retry', 'managed') or (folder/'safeguard-checkpoint').exists():
+        raise ValueError('Cannot record this trial')
+    facts = boot_facts(root, installer)
+    facts.update(kind=kind, profile=hashlib.sha256(network.read_bytes()).hexdigest())
+    with tempfile.NamedTemporaryFile(dir=folder, mode='w', delete=False) as f:
+        json.dump(facts, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, folder/'boot-test.json')
+    fd = os.open(folder, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def verify_boot(root, installer, reverted, run=command, probe=sample):
+    import hashlib
+    folder = root/'etc/firewalla'
+    def require(ok, message):
+        if not ok:
+            raise ValueError(message)
+    require(not (folder/'safeguard-checkpoint').exists(), 'Trial or recovery still pending')
+    require((folder/'boot-test.json').is_file(), 'No baseline. Use --reboot-baseline on an existing router.')
+    saved = json.loads((folder/'boot-test.json').read_text())
+    facts = boot_facts(root, installer)
+    before = saved.get('boot')
+    require(before and before != facts.pop('boot'), 'No reboot since the baseline')
+    for field, value in facts.items():
+        require(saved.get(field) == value, 'Changed since setup: '+field)
+    kind = saved.get('kind')
+    require(kind in ('clean','retry','managed'), 'Unknown baseline')
+    if reverted or kind != 'managed':
+        marker = 'trial-reverted' if reverted else 'trial-saved'
+        require(kind != 'managed' and read(folder/marker) == before, 'Missing matching '+marker+' evidence')
+    overlay = root/'run/netplan/99-firewalla-router.yaml'
+    if reverted:
+        for path in [overlay, folder/'network.json', folder/'confirmed', folder/'hardening.json']:
+            require(not path.exists(), 'Trial state remains at '+str(path))
+        require(read(root/'proc/sys/net/ipv4/ip_forward') == '0', 'Forwarding still enabled')
+        for unit in ('firewalla-network.service','firewalla-hardening.service','firewalla-watchdog.timer'):
+            for prop, expected in [('ActiveState','inactive'),('UnitFileState','disabled')]:
+                require(run('systemctl','show','-p',prop,'--value',unit)==expected, unit+' expected '+expected)
+        for tool in ('iptables','ip6tables'):
+            rules = run(tool,'-w','3','-S')
+            require(rules and 'FIREWALLA' not in rules, tool+' cleanup unverified')
+        nat = run('iptables','-w','3','-t','nat','-S')
+        require(nat and 'firewalla-router' not in nat, 'Trial NAT still present or unavailable')
+        require(run('ip','-4','route','show','default'), 'No IPv4 default route')
+        require(run('systemctl','is-active','firewalla@api')=='active', 'Observation API unavailable')
+    else:
+        profile = hashlib.sha256((folder/'network.json').read_bytes()).hexdigest()
+        require(profile == saved.get('profile') == read(folder/'confirmed'), 'Router profile changed')
+        require(overlay.is_file(), 'FireRouter Netplan overlay missing')
+        issues, units, _ = probe()
+        require(not issues, 'Boot health failed: '+', '.join(issues))
+        for unit, (_, restarts) in units.items():
+            require(restarts == '0', unit+' restarted or restart count unavailable')
+        plan = json.loads((folder/'network.json').read_text())
+        gateway = ipaddress.IPv4Address(next(iter(plan['dhcp'].values()))['gateway'])
+        for route, expected in [('dashboard/','200'),('v1/administrators','401')]:
+            code = run('curl','-q','--noproxy','*','-s','--max-time','3','-o','/dev/null',
+                       '-w','%{http_code}',f'http://{gateway}/{route}')
+            require(code == expected, 'LAN web check failed for '+route)
+        if kind == 'clean':
+            require(not (folder/'wan-web.enabled').exists(), 'Unexpected WAN dashboard access')
+    return kind
+
+
 if __name__ == '__main__':
     os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
     if len(sys.argv) == 1:
         main()
     elif platform.system() != 'Linux':
         sys.exit('Run on the Ubuntu router.')
+    elif sys.argv[1] in ('--record-boot','--reboot-check','--rollback-check'):
+        try:
+            if sys.argv[1]=='--record-boot' and len(sys.argv)==5:
+                record_boot(Path('/'),Path(sys.argv[2]),sys.argv[3],Path(sys.argv[4]))
+            elif sys.argv[1]!='--record-boot' and len(sys.argv)==3:
+                print(verify_boot(Path('/'),Path(sys.argv[2]),sys.argv[1]=='--rollback-check'))
+            else:
+                sys.exit('Use the bundled installer for reboot checks')
+        except (OSError, ValueError) as err:
+            sys.exit('Boot test: '+str(err))
     elif sys.argv[1:] == ['--hardware']:
         hardware()
     elif len(sys.argv)==3 and sys.argv[1]=='--soak' and sys.argv[2].isdigit() and 1 <= int(sys.argv[2]) <= 10080:
