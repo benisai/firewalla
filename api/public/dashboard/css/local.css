@@ -596,3 +596,21 @@ fieldset,.bar>label,.bar>div{min-width:0;max-width:100%}
 #eventRows dt{color:var(--muted)}
 #eventRows dd{margin:0}
 @media(max-width:480px){#eventLevels button{font-size:12px}#eventSearch{flex-basis:100%}}
+
+#devices a,#deviceDetail a{color:var(--blue);font-weight:650;text-decoration:none}
+#devices a:hover,#deviceDetail a:hover{text-decoration:underline}
+#deviceDetail{overflow-wrap:anywhere}
+#detailName{font-size:26px;margin:18px 0 6px}
+#detailStatus{color:var(--green);display:flex;gap:6px;flex-wrap:wrap}
+#detailFacts{display:grid;grid-template-columns:repeat(2,auto minmax(0,1fr));gap:12px 18px;margin:20px 0}
+#detailFacts dt,.detailCards small{color:var(--muted)}
+#detailFacts dd{margin:0}
+#detailActions{display:flex;gap:8px;flex-wrap:wrap}
+.detailCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,282px),1fr));gap:14px;margin-top:24px}
+.detailCards article{padding:16px;border-radius:16px;background:var(--card2);border:1px solid var(--border);display:flex;flex-direction:column}
+.detailCards h3{margin:0;font-size:16px}
+.detailCards ul{padding:0;list-style:none;font-size:14px}
+.detailCards li{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)}
+.detailCards a{margin-top:auto;font-size:14px}
+.detailCards strong{font-size:clamp(14px,3.6vw,17px)}
+@media(max-width:720px){#detailFacts{grid-template-columns:auto minmax(0,1fr);font-size:14px;gap:9px 12px}}

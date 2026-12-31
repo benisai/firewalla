@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 10D
+## Project checklist through Phase 10E
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -48,6 +48,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 10B. [Historical traffic charts](../CHG-NOTES/phase-10b-traffic-history.md) for interfaces and devices with ranked usage.
 - [x] 10C. [Application usage reports](../CHG-NOTES/phase-10c-app-usage.md) with local app matching, category and device filters and persistent reports.
 - [x] 10D. [Security event timeline](../CHG-NOTES/phase-10d-security-timeline.md) with persistent history, filters and device details.
+- [x] 10E. [Device detail pages](../CHG-NOTES/phase-10e-device-details.md) with network identity, controls and device reports.
+- [ ] On Ubuntu, compare the Pixel and access point pages with their leases, traffic and alarms. Check a saved offline client and verify controls on a test device.
 - [ ] On Ubuntu, compare a test device access change with Alerts and verify the timeline after reboot.
 - [ ] Compare a known app on a LAN device against Zeek flows on Ubuntu and check the report after reboot.
 - [ ] Verify traffic history across an Ubuntu reboot and compare WAN and routed VLAN totals with live counters.
@@ -1023,3 +1025,9 @@ Configure Zeek on the monitored LAN for device attribution. The report works ind
 Run `sudo bash install-firewalla-ubuntu.sh --security-timeline` on a managed router. Phase 10A and later use the FireApi-only upgrade, which ends current dashboard sessions. Earlier supported installations use the cumulative network upgrade. Interactive installs include the timeline.
 
 The [timeline](DASHBOARD.md#security-timeline) reuses local alarms and FireRouter interface context. FireApi archives up to 10,000 security events for 30 days without requiring an open browser or adding a service. Active Protect and intrusion events depend on the configured monitors. The upgrade leaves enforcement settings unchanged.
+
+### Phase 10E — Device detail pages
+
+Run `sudo bash install-firewalla-ubuntu.sh --device-details` on a managed router. Sign in again and select a device name under **Devices**. Interactive installs include the pages. The upgrade restarts only FireApi on Phase 10A and later. Earlier supported versions use the cumulative network upgrade.
+
+[Device details](DASHBOARD.md#device-details) uses existing local services and retention settings. No new daemon, database or remote lookup is required.

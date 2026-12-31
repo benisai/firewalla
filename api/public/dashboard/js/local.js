@@ -10,6 +10,7 @@ const narrow = matchMedia('(max-width: 900px)');
 const navLinks = [...el('navigation').querySelectorAll('a')];
 const bottomLinks = [...document.querySelectorAll('#bottomNav a')];
 const panels = [...document.querySelectorAll('[data-pages]')];
+let detailMac, detailSeq=0;
 let page = '', deviceScroll = 0;
 history.scrollRestoration = 'manual';
 
@@ -82,6 +83,7 @@ function refreshPage() {
   if (page === 'app-usage') loadUsage();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
+  if (page === 'device') renderDetail();
   if (page==='vpn-routing' && !vpnState) loadVpnRoutes();
   if (page==='openvpn' && !ovState) loadOpenvpn();
   if (page==='site-to-site' && !siteState) loadSite();
@@ -104,10 +106,12 @@ function refreshPage() {
 }
 function route() {
   if (el('dashboard').hidden) return;
-  const link = navLinks.find(a=>a.hash === location.hash) || navLinks[0];
+  clearDetail();
+  detailMac=/^#\/devices\/((?:[0-9a-f]{2}:){5}[0-9a-f]{2})$/i.exec(location.hash)?.[1].toUpperCase();
+  const link = navLinks.find(a=>a.hash === (detailMac?'#/devices':location.hash)) || navLinks[0];
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
-  page = link.hash.slice(2);
+  page = detailMac?'device':link.hash.slice(2);
   if (page==='vpn-routing') vpnState=null;
   if (page==='openvpn') ovState=null;
   if (page==='site-to-site') siteState=null;
@@ -136,13 +140,13 @@ function route() {
   if (page === 'settings') el('alertBanner').hidden = true;
   el('refresh').hidden = page === 'settings';
   el('status').hidden = page === 'settings';
-  const title = link.getAttribute('aria-label');
+  const title = detailMac?'Device details':link.getAttribute('aria-label');
   el('pageTitle').textContent = title;
   document.title = title+' · Openwalla';
   menu();
   if (data && !el('snapshot').hidden) refreshPage();
   el('pageTitle').focus({preventScroll:true});
-  window.scrollTo(0,page === 'devices' && ['flows','rules'].includes(previous) ? deviceScroll : 0);
+  window.scrollTo(0,page === 'devices' && ['flows','rules','device'].includes(previous) ? deviceScroll : 0);
 }
 window.addEventListener('hashchange',route);
 function session(active) {
@@ -155,6 +159,7 @@ function session(active) {
     menu();
     page = '';
     deviceScroll = 0;
+    clearDetail();
     document.title = 'Openwalla · Local firewall';
     clearAlerts();
     clearEvents();
@@ -503,7 +508,8 @@ async function controlDevice(device,action,body) {
   if (changing) return;
   changing = true;
   el('approvalResult').textContent = '';
-  devices();
+  if (page==='device') renderDetail(false);
+  else devices();
   try {
     const path = device ? '/v1/host/'+encodeURIComponent(device.mac)+'/'+action : '/v1/policy/'+action;
     const res = await api(path,body);
@@ -519,7 +525,72 @@ async function controlDevice(device,action,body) {
   } catch { alert('Unable to verify the change. Refresh and check the device policy service.'); }
   finally {
     changing = false;
-    if (data) devices();
+    if (data && page==='device') renderDetail(false);
+    else if (data) devices();
+  }
+}
+function deviceInventory(reviewing,detail=false) {
+  const approvedSet = new Set(data.auto?.approved || []);
+  const pendingSet = new Set(data.auto?.pending || []);
+  const blockedSet = data.blocks || [], isolatedSet = data.quarantined || [];
+  const listed = [...data.devices,...(data.offlineDevices || [])];
+  const live = new Set(listed.map(d=>d.mac));
+  const saved = reviewing ? approvedSet : new Set([...blockedSet,...isolatedSet,...pendingSet,...Object.keys(data.policies?.schedules||{}),...groupState().items.flatMap(g=>g.members)]);
+  if (detail) for (const mac of approvedSet) saved.add(mac);
+  const offline = [...saved].filter(mac => !live.has(mac))
+    .map(mac => ({mac,name:data.savedNames?.[mac] || (pendingSet.has(mac)?'New device':'Saved device'),status:'offline',saved:true}));
+  return [...listed,...offline];
+}
+function deviceActions(d,actions,status,reviewing) {
+  const pending=data.auto?.pending?.includes(d.mac);
+  const blocked=data.blocks?.includes(d.mac), isolated=data.quarantined?.includes(d.mac);
+  const buttons = d.saved ? [] : [['Flows',showFlows],['Rename',rename],['Draft block',draft]];
+  if (data.blocks) {
+    const pause=data.policies?.scheduled?.[d.mac];
+    const scheduled=data.policies?.schedules?.[d.mac];
+    if (scheduled || (!pending && !d.saved)) buttons.push([scheduled?'Edit schedule':'Schedule',openSchedule]);
+    if (blocked || isolated || pending || pause) {
+      status.textContent = '';
+      for (const label of [pending && 'Pending approval',isolated && 'Quarantined',blocked && 'Internet blocked',pause].filter(Boolean)) {
+        const badge = document.createElement('span');
+        badge.textContent = label;
+        badge.className = label === 'Quarantined' ? 'isolatedBadge' : 'blockedBadge';
+        status.append(badge);
+      }
+    }
+    if (data.quarantined && (isolated || (!reviewing && !d.saved)))
+      buttons.unshift([isolated ? 'Release' : 'Quarantine',toggleQuarantine]);
+    if (blocked || (!d.saved && !isolated))
+      buttons.unshift([blocked ? 'Unblock' : 'Block internet',toggleInternet]);
+  }
+  if (!pending) buttons.push(['Ad Block',openAdDevice]);
+  if (!pending && data.blocks && (data.auto?.approved?.includes(d.mac)||data.interfaces.some(i=>i.type==='lan'&&i.uuid===d.intf)))
+    buttons.push(['VPN routing',device=>{vpnTarget=device.mac;location.hash='/vpn-routing';}]);
+  if (reviewing) buttons.unshift(['Revoke & quarantine',revokeDevice]);
+  if (pending) buttons.unshift(['Approve',approveDevice]);
+  for (const [label,fn] of buttons) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (fn === revokeDevice) {
+      b.disabled = changing || data.auto.pending?.length >= 512;
+      b.className = 'quarantine';
+    }
+    if (fn === approveDevice) {
+      b.disabled = changing;
+      b.className = 'primary';
+      b.title = 'Trust this MAC. Separate manual blocks remain in force.';
+    }
+    if (fn === toggleQuarantine) {
+      b.disabled = changing;
+      b.className = isolated ? 'primary' : 'quarantine';
+      b.title = isolated && blocked ? 'Release keeps the separate internet block.' : 'Control access at the router for this MAC.';
+    }
+    if (fn === toggleInternet) {
+      b.disabled = changing;
+      b.title = 'Controls internet forwarding for this MAC. Local network access stays available.';
+    }
+    b.onclick = () => fn(d);
+    actions.append(b);
   }
 }
 function devices() {
@@ -548,13 +619,9 @@ function devices() {
   el('isolatedAccess').textContent = 'Quarantined · '+isolatedSet.size;
   for (const button of document.querySelectorAll('#accessTools .accessFilters button'))
     button.setAttribute('aria-pressed',String(button.id === accessFilter));
-  const listed = [...data.devices,...(data.offlineDevices || [])];
-  const live = new Set(listed.map(d=>d.mac));
-  const saved = reviewing ? approvedSet : new Set([...blockedSet,...isolatedSet,...pendingSet,...Object.keys(data.policies?.schedules||{}),...groupState().items.flatMap(g=>g.members)]);
-  const offline = [...saved].filter(mac => !live.has(mac))
-    .map(mac => ({mac,name:data.savedNames?.[mac] || (pendingSet.has(mac)?'New device':'Saved device'),status:'offline',saved:true}));
+  const inventory=deviceInventory(reviewing);
   const filters = {approvedAccess:approvedSet,pendingAccess:pendingSet,blockedAccess:allBlocks,isolatedAccess:isolatedSet};
-  const matches = [...listed,...offline].filter(d=>
+  const matches = inventory.filter(d=>
     (!filters[accessFilter] || filters[accessFilter].has(d.mac)) &&
     [d.name,d.ip,d.mac,d.macVendor,d.fingerprint?.hostname,d.fingerprint?.privateMac?'private MAC':'',
       ...Object.values(d.detect||{})].join(' ').toLowerCase().includes(q));
@@ -566,10 +633,12 @@ function devices() {
   el('prevDevices').disabled = !devicePage;
   el('nextDevices').disabled = devicePage>=last;
   for (const d of matches.slice(first,first+deviceLimit)) {
-    const pending = pendingSet.has(d.mac);
-    const blocked = blockedSet.has(d.mac), isolated = isolatedSet.has(d.mac);
     const tr = row('devices',[d.name,d.ip || '—',d.mac,d.status,
       d.lastActiveTimestamp ? new Date(d.lastActiveTimestamp*1000).toLocaleString() : '—']);
+    const link=document.createElement('a');
+    link.href='#/devices/'+d.mac;
+    link.textContent=d.name||d.mac;
+    tr.cells[0].replaceChildren(link);
     if (d.status === 'recent') tr.cells[3].className = 'recent';
     if (d.fingerprint) {
       const details=document.createElement('button');
@@ -584,54 +653,7 @@ function devices() {
     const membership=groupState().items.filter(g=>g.members.includes(d.mac)).map(g=>g.name);
     if (membership.length) adLabel(tr.cells[0],membership.join(', '));
     const actions = tr.insertCell();
-    const buttons = d.saved ? [] : [['Flows',showFlows],['Rename',rename],['Draft block',draft]];
-    if (data.blocks) {
-      const pause=data.policies?.scheduled?.[d.mac];
-      const scheduled=data.policies?.schedules?.[d.mac];
-      if (scheduled || (!pending && !d.saved)) buttons.push([scheduled?'Edit schedule':'Schedule',openSchedule]);
-      if (blocked || isolated || pending || pause) {
-        tr.cells[3].textContent = '';
-        for (const label of [pending && 'Pending approval',isolated && 'Quarantined',blocked && 'Internet blocked',pause].filter(Boolean)) {
-          const badge = document.createElement('span');
-          badge.textContent = label;
-          badge.className = label === 'Quarantined' ? 'isolatedBadge' : 'blockedBadge';
-          tr.cells[3].append(badge);
-        }
-      }
-      if (data.quarantined && (isolated || (!reviewing && !d.saved)))
-        buttons.unshift([isolated ? 'Release' : 'Quarantine',toggleQuarantine]);
-      if (blocked || (!d.saved && !isolated))
-        buttons.unshift([blocked ? 'Unblock' : 'Block internet',toggleInternet]);
-    }
-    if (!pending) buttons.push(['Ad Block',openAdDevice]);
-    if (!pending && data.blocks && (data.auto?.approved?.includes(d.mac)||data.interfaces.some(i=>i.type==='lan'&&i.uuid===d.intf)))
-      buttons.push(['VPN routing',device=>{vpnTarget=device.mac;location.hash='/vpn-routing';}]);
-    if (reviewing) buttons.unshift(['Revoke & quarantine',revokeDevice]);
-    if (pending) buttons.unshift(['Approve',approveDevice]);
-    for (const [label,fn] of buttons) {
-      const b = document.createElement('button');
-      b.textContent = label;
-      if (fn === revokeDevice) {
-        b.disabled = changing || pendingSet.size >= 512;
-        b.className = 'quarantine';
-      }
-      if (fn === approveDevice) {
-        b.disabled = changing;
-        b.className = 'primary';
-        b.title = 'Trust this MAC. Separate manual blocks remain in force.';
-      }
-      if (fn === toggleQuarantine) {
-        b.disabled = changing;
-        b.className = isolated ? 'primary' : 'quarantine';
-        b.title = isolated && blocked ? 'Release keeps the separate internet block.' : 'Control access at the router for this MAC.';
-      }
-      if (fn === toggleInternet) {
-        b.disabled = changing;
-        b.title = 'Controls internet forwarding for this MAC. Local network access stays available.';
-      }
-      b.onclick = () => fn(d);
-      actions.append(b);
-    }
+    deviceActions(d,actions,tr.cells[3],reviewing);
   }
   if (!el('devices').children.length)
     row('devices',[reviewing && !q ? 'No approved devices' : q || accessFilter !== 'allAccess' ? 'No matching devices' : 'No LAN devices observed']).cells[0].colSpan = 6;
@@ -1778,7 +1800,7 @@ async function refreshHistory(changed=false) {
   const seq=++historySeq;
   for (const b of historyButtons) b.setAttribute('aria-pressed',String(Number(b.value)===historyHours));
   const saved=historyData?.saved||[];
-  historySources(saved);
+  historySources(historySelection.startsWith('device/')?[...saved,historySelection.slice(7)]:saved);
   if (changed) resetHistory('Loading traffic…');
   if (!historySelection) return resetHistory('Waiting for an interface or device.');
   const [kind,name]=historySelection.split('/');
@@ -3605,4 +3627,116 @@ el('vpnRouteForm').onsubmit=e=>{
   if (index<0&&rules.length>=64) {el('vpnRouteError').textContent='Remove a rule before adding another.';return;}
   rules[index<0?rules.length:index]={scope,state:el('vpnRouteLink').value==='vpn'?true:null};
   loadVpnRoutes({...vpnState,rules});
+};
+
+function clearDetail() {
+  detailMac=null;
+  resetDetail();
+}
+function resetDetail() {
+  detailSeq++;
+  el('detailBody').hidden=true;
+  for (const id of ['detailName','detailStatus','detailFacts','detailActions','detailApps','detailEvents','detailDown','detailUp','detailTotal'])
+    el(id).replaceChildren();
+}
+function renderDetail(load=true) {
+  const mac=detailMac;
+  const d=deviceInventory(false,true).find(item=>item.mac===mac);
+  if (!d) {
+    resetDetail();
+    el('detailName').textContent='Device no longer in inventory';
+    return;
+  }
+  const fresh=el('detailBody').hidden;
+  el('detailBody').hidden=false;
+  el('detailName').textContent=d.name||mac;
+  const link=data.interfaces.find(i=>i.uuid===d.intf);
+  const groups=groupState().items.filter(g=>g.members.includes(mac)).map(g=>g.name);
+  const approved=data.auto?.approved?.includes(mac);
+  const status=el('detailStatus'),actions=el('detailActions'),facts=el('detailFacts');
+  status.textContent=approved?'Approved':'';
+  actions.replaceChildren();
+  facts.replaceChildren();
+  function field(key,value) {
+    const dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=key;
+    dd.textContent=value||'—';
+    facts.append(dt,dd);
+  }
+  field('MAC address',mac);
+  field('IPv4',d.ip);
+  if (d.ipv6Addr?.length) field('IPv6',[d.ipv6Addr].flat().join(', '));
+  field('Network',link && [link.name,link.subnet].filter(Boolean).join(' · '));
+  field('Last seen',d.lastActiveTimestamp?new Date(d.lastActiveTimestamp*1000).toLocaleString():d.status);
+  field('Groups',groups.join(', ')||'None');
+  const det=d.detect||{};
+  field('Identity',d.fingerprint?.conflict?'Mixed signals':
+    [det.type,det.model||det.brand||d.macVendor,det.os].filter(Boolean).join(' · ')||'Unknown');
+  if (d.fingerprint) {
+    const button=document.createElement('button');
+    button.textContent='View identity';
+    button.onclick=()=>showIdentity(d);
+    actions.append(button);
+  }
+  deviceActions(d,actions,status,approved);
+  if (!load) return;
+  const seq=++detailSeq;
+  if (fresh) {
+    for (const id of ['detailDown','detailUp','detailTotal']) el(id).textContent='—';
+    for (const id of ['detailApps','detailEvents']) el(id).textContent='Loading…';
+    el('detailTraffic').hidden=el('detailUsage').hidden=true;
+  }
+  async function report(path,draw) {
+    const res=await api(path).catch(()=>null);
+    const info=res?.ok?await res.json().catch(()=>null):null;
+    if (seq!==detailSeq) return;
+    if (res?.status===401) return session(false);
+    draw(info,res?.status);
+  }
+  function item(list,label,value) {
+    const li=document.createElement('li'),meta=document.createElement('small');
+    li.textContent=label;
+    meta.textContent=value;
+    li.append(meta);
+    list.append(li);
+  }
+  const target=encodeURIComponent(mac);
+  report('/v1/traffic/24/device/'+target,info=>{
+    const total=info?.points.length?info.total:null;
+    el('detailDown').textContent=total?bytes(total.download):'—';
+    el('detailUp').textContent=total?bytes(total.upload):'—';
+    el('detailTotal').textContent=total?bytes(total.download+total.upload):'—';
+    el('detailTraffic').hidden=!info;
+  });
+  report('/v1/app-usage/24/'+target,(info,code)=>{
+    const list=el('detailApps');
+    el('detailUsage').hidden=!info;
+    list.replaceChildren();
+    if (!info?.apps.length) list.textContent=info||code===404?'No recorded traffic.':'Report unavailable.';
+    else for (const a of info.apps.slice(0,4)) item(list,a.name,bytes(a.upload+a.download));
+  });
+  report('/v1/security-events?hours=720&q='+target,info=>{
+    const list=el('detailEvents');
+    const events=info?.events.filter(a=>a['p.device.mac']===mac);
+    list.replaceChildren();
+    if (!events?.length) list.textContent=info?'No matching events.':'Timeline unavailable.';
+    else for (const a of events.slice(0,4)) item(list,a.title,new Date(a.at).toLocaleString());
+  });
+}
+el('detailTraffic').onclick=()=>{
+  historyHours=24;
+  historySelection='device/'+detailMac;
+  resetHistory('Loading traffic…');
+};
+el('detailUsage').onclick=()=>{
+  usageHours=24;
+  clearUsage('Loading report…');
+  el('usageCategory').value='';
+  el('usageDevice').replaceChildren(new Option(el('detailName').textContent,detailMac));
+};
+el('detailTimeline').onclick=()=>{
+  clearEvents();
+  eventHours='720';
+  el('eventSearch').value=detailMac;
+  eventControls();
 };

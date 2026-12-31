@@ -507,6 +507,36 @@
         <details><summary id="eventSummary">Quality events</summary><ol id="qualityEvents"></ol></details>
       </div>
     </section>
+    <section class="panel" data-pages="device" id="deviceDetail" hidden>
+      <a href="#/devices">← Devices</a>
+      <h2 id="detailName"></h2>
+      <div id="detailBody" hidden>
+        <div id="detailStatus"></div>
+        <dl id="detailFacts"></dl>
+        <div id="detailActions"></div>
+        <div class="detailCards">
+          <article>
+            <h3>Traffic · 24 hours</h3>
+            <div class="historyTotals">
+              <div>↓ Download<strong id="detailDown"></strong></div>
+              <div>↑ Upload<strong id="detailUp"></strong></div>
+              <div>Total<strong id="detailTotal"></strong></div>
+            </div>
+            <a id="detailTraffic" href="#/traffic">Traffic history →</a>
+          </article>
+          <article>
+            <h3>Top applications · 24 hours</h3>
+            <ul id="detailApps"></ul>
+            <a id="detailUsage" href="#/app-usage">Application usage →</a>
+          </article>
+          <article>
+            <h3>Security events · 30 days</h3>
+            <ul id="detailEvents"></ul>
+            <a id="detailTimeline" href="#/security-timeline">Security timeline →</a>
+          </article>
+        </div>
+      </div>
+    </section>
     <section class="panel" data-pages="devices">
       <div class="bar"><h2>Device access</h2><input type="search" id="search" placeholder="Name, IP, MAC, type or vendor" aria-label="Search devices"></div>
       <div id="accessTools" hidden>

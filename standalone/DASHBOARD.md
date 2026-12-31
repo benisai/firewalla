@@ -120,7 +120,7 @@ local sign-in.
 |---|---|
 | Dashboard | Devices, notifications, rules, 12-hour performance timeline, CPU, memory, load, traffic and link summary |
 | Settings | Confirm a router reboot. Network access stops briefly. Sign back in after startup. |
-| Devices | Search, filters, approvals, quarantine and blocking, 12 devices per page |
+| Devices | Search, filters, approvals, quarantine and blocking, 12 devices per page and [device details](#device-details) |
 | Security Timeline | Active Protect, intrusion, device, access and monitoring events |
 | Application Usage | Ranked apps, transfer totals, observed minutes and top devices |
 | Traffic History | Interface and device volume by interval, period totals and top devices |
@@ -802,3 +802,12 @@ Same-LAN traffic and local gateway services remain available. The router’s own
 3. Give at least one side the other’s reachable hostname or IPv4 address and UDP port. The other can leave the hostname blank to wait for an incoming handshake. If the listener is behind NAT, forward its UDP port (default 51822) to its primary WAN address. No dashboard port forward is required.
 4. Select **Save site**, then **Connect** on both routers. Refresh to check the last handshake and byte counters. Test a permitted service on a LAN host in each direction. The gateway itself remains protected.
 5. Disconnect before editing. Disconnect both ends to retire the link.
+
+### Device details
+
+Open **Devices** and select a name. Bookmark `#/devices/02:00:00:00:00:01` with the client's actual MAC to return directly after sign-in. Select **Devices** to return to the filtered list.
+
+- Check the interface and subnet, last observation, groups and identity evidence. A private MAC change can create a separate device.
+- Use the same controls as the list. Available actions depend on approval, device history and the installed services. Blocking internet access and quarantining a client remain separate actions.
+- Review 24-hour traffic and the four largest application totals. Open either report for the selected MAC. Missing readings appear as dashes. Zeek needs visibility into the client's traffic.
+- Review up to four recent security events from the past 30 days. Open the timeline to search by MAC. A saved offline device may have no current address or retained traffic.
