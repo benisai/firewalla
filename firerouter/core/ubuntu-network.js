@@ -50,9 +50,24 @@ function apply(config, sys) {
     gateway = null;
     execute('sleep', '1');
   }
-  if (!gateway) throw Error('WAN default route or LAN address unavailable');
+  // A previously confirmed router may boot with its primary cable unplugged.
+  // Keep the primary role and its guard, even when the backup supplies the route.
+  let standby=false;
+  if (!gateway && sys.standby?.primary===wan && addresses(lan).some(a=>a.local===plan.gateway)) {
+    const {name,mac}=sys.standby;
+    if (require('./standby').nameOK(name) && name!==wan && name!==lan &&
+        ip('link','show','dev',name)[0]?.address===mac &&
+        ip('route','show','default','dev',name)[0]?.gateway) {
+      const alternate=addresses(name);
+      if (alternate.length===1) {
+        const remote=new Address4(alternate[0].local+'/'+alternate[0].prefixlen);
+        standby=!remote.isInSubnet(subnet) && !subnet.isInSubnet(remote);
+      }
+    }
+  }
+  if (!gateway && !standby) throw Error('WAN default route or LAN address unavailable');
   const upstream = addresses(wan);
-  if (!upstream.length || upstream.some(a => {
+  if ((!standby && !upstream.length) || upstream.some(a => {
     const remote = new Address4(a.local + '/' + a.prefixlen);
     return remote.isInSubnet(subnet) || subnet.isInSubnet(remote);
   })) throw Error('WAN missing or overlaps LAN');
@@ -128,7 +143,10 @@ async function main(action) {
     fs.mkdirSync('/run/netplan', {recursive:true});
     const text = read(profile);
     const actions = [];
+    const confirmed='/etc/firewalla/confirmed', backup='/etc/firewalla/standby.json';
     const active = apply(JSON.parse(text), {
+      standby:fs.existsSync(backup) && fs.existsSync(confirmed) &&
+        read(confirmed).trim()===createHash('sha256').update(text).digest('hex') ? JSON.parse(read(backup)) : null,
       execute:run,
       write:(file, data) => fs.writeFileSync(file, data, {mode:0o600, flag:'wx'}),
       remember:action => { actions.push(action); save(journal, actions); }

@@ -1,0 +1,25 @@
+[Unit]
+Description=FireRouter IPv4 WAN failover
+BindsTo=firewalla-network.service firewalla-hardening.service
+After=firewalla-network.service firewalla-hardening.service
+ConditionPathExists=/etc/firewalla/standby.json
+ConditionPathExists=!/etc/firewalla/safeguard-checkpoint
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
+ExecStartPre=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/standby.js up
+ExecStart=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/standby.js watch
+ExecStopPost=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/standby.js down
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=25
+TimeoutStopSec=25
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW

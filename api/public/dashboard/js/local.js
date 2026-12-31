@@ -71,7 +71,7 @@ function refreshPage() {
   if (page === 'family') refreshFamily();
   if (page === 'dns') refreshDns();
   if (page === 'adblock') refreshAds();
-  if (page === 'network') { wanWeb(); refreshDoh(); }
+  if (page === 'network') { wanWeb(); refreshDoh(); loadStandby(); }
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
@@ -124,6 +124,8 @@ function session(active) {
     document.title = 'Firewalla · Local firewall';
     clearAlerts();
     resetVlan();
+    standbyState=null;
+    for (const id of ['standbyStatus','standbyNic','standbyPrimary']) el(id).replaceChildren();
     vlanState=null;
     for (const id of ['segmentRows','segmentFrom','segmentTo','segmentSummary']) el(id).replaceChildren();
     el('segmentForm').reset();
@@ -2290,3 +2292,49 @@ el('segmentForm').onsubmit=event=>{
       ' to '+el('segmentTo').selectedOptions[0].text+'?'))
     refreshVlans({parent:vlanState.parent,revision:vlanState.revision,grant});
 };
+
+let standbyBusy=false,standbyState=null;
+async function loadStandby(change) {
+  if (standbyBusy) return;
+  standbyBusy=true;
+  const status=el('standbyStatus'),select=el('standbyNic'),button=el('standbyApply');
+  button.disabled=true;
+  try {
+    const reply=await api('/v1/standby',change);
+    if (reply.status===401) return session(false);
+    if (!reply.ok) throw Error();
+    const state=await reply.json();
+    if (el('dashboard').hidden || page!=='network') return;
+    standbyState=state;
+    const {health,backup,primary,candidates}=state;
+    const old=select.value;
+    select.replaceChildren();
+    if (backup) select.add(new Option(backup,backup));
+    else for (const nic of candidates)
+      select.add(new Option(nic.name+' · '+nic.gateway,nic.name,false,nic.name===old));
+    select.disabled=!!backup || !candidates.length;
+    button.textContent=backup?'Disable failover':'Enable failover';
+    button.disabled=!backup && !candidates.length;
+    el('standbyPrimary').textContent=primary;
+    if (!backup) status.textContent=candidates.length?'Off. Choose a backup uplink.':
+      'Off. No eligible backup. Configure a separate wired interface in Ubuntu with a higher IPv4 default route metric.';
+    else if (!health || Date.now()-health.checkedAt>60000) status.textContent='Waiting for fresh health checks. Check firewalla-standby if this persists.';
+    else {
+      const quality=ok=>ok?'reachable':'unreachable';
+      status.textContent=(health.primaryOK || health.backupOK?'Selected WAN: '+health.active:'Both uplinks unreachable')+
+        ' · '+primary+' '+quality(health.primaryOK)+' · '+backup+' '+quality(health.backupOK)+
+        ' · Checked '+new Date(health.checkedAt).toLocaleTimeString();
+    }
+  } catch {
+    status.textContent='Failover unavailable. Refresh and check the router and standby services.';
+  } finally { standbyBusy=false; }
+}
+el('standbyRefresh').onclick=()=>loadStandby();
+el('standbyForm').onsubmit=e=>{
+  e.preventDefault();
+  if (!standbyState || standbyBusy) return;
+  const previous=standbyState.backup,backup=previous?null:el('standbyNic').value;
+  if (confirm(backup?'Allow automatic failover to '+backup+'? This can use metered data.':
+      'Disable failover? Connections using the backup may disconnect.')) loadStandby({previous,backup});
+};
+setInterval(()=>{if (page==='network' && !document.hidden && !el('dashboard').hidden && standbyState?.backup) loadStandby();},15000);

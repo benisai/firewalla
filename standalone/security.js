@@ -29,7 +29,7 @@ function inputRules(lines,{network,gateway,lan},warn=console.warn) {
   return unique;
 }
 
-function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[]) {
+function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null) {
   const profile = JSON.parse(text);
   const plan = render(profile);
   const guards = Object.fromEntries(['ip6tables','iptables'].map(t=>[t,rules(profile,settings.connection,t)]));
@@ -43,6 +43,12 @@ function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[]) {
     const p=require('../firerouter/core/vlan_lan').plan(v,plan.wan);
     v4.push(...p.filter);
     exec('iptables','-w','5','-t','nat','-C','POSTROUTING',...p.nat);
+  }
+  if (backup) {
+    const tagged=vlans.map(v=>require('../firerouter/core/vlan_lan').plan(v,plan.wan));
+    const extra=require('../firerouter/core/standby').extra([plan,...tagged],backup);
+    v4.push(...extra.filter,...require('../firerouter/core/standby').host(plan.network,backup));
+    for (const row of extra.nat) exec('iptables','-w','5','-t','nat','-C','POSTROUTING',...row);
   }
   if (access.length) v4.push(...require('./segments').rules({items:vlans,access},plan));
   if (wan) v4.push(['FIREWALLA_IN',...web.rule(wan)]);
@@ -113,7 +119,13 @@ function main() {
     requireState(v.online && v.status==='enabled','VLAN '+v.vid+' routing unavailable');
     run('systemctl','is-active','--quiet','firewalla-vlan@'+v.vid+'.service');
   }
-  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access);
+  const backup=fs.existsSync('/etc/firewalla/standby.json')?JSON.parse(read('standby.json')).name:null;
+  if (backup) {
+    run('systemctl','is-active','--quiet','firewalla-standby.service');
+    const status=JSON.parse(fs.readFileSync('/run/firewalla-network/wan-health.json','utf8'));
+    requireState(status.name===backup && Date.now()-status.checkedAt<60000,'Standby probes stale');
+  }
+  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup);
   listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
   requireState(run('redis-cli','-h','127.0.0.1','--raw','CONFIG','GET','protected-mode')==='protected-mode\nyes',
     'Redis protected mode unavailable');

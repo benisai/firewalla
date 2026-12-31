@@ -158,6 +158,40 @@ By default, details expire after 24 hours or when the shared 500,000-row cap is 
 Hourly totals cover the current hour and 23 prior hours. Daily totals cover today
 and six prior UTC days. Missing intervals can also mean capture was offline.
 
+## WAN failover
+
+Open **Network → WAN failover** after signing in again. Keep the existing
+primary and LAN connected. A two-port router needs another Ethernet adapter
+and an independent internet connection. No backup is selected automatically.
+
+1. Configure the spare NIC in Ubuntu first. Use a different subnet and a
+   higher IPv4 default route metric than the primary. For example, use 600
+   on the backup if the primary uses 100. For networkd with DHCP, the Netplan
+   setting under the backup interface is `dhcp4-overrides: {route-metric: 600}`.
+   Check `ip -4 route show default`. Use a local console when changing Netplan.
+2. Refresh the panel. Choose the backup, then **Enable failover**. Only an
+   independent wired NIC with carrier, one global-scope IPv4 address and a
+   distinct, lower-priority default route qualifies. Both uplinks need to
+   allow ICMP echo. Ensure Ubuntu can resolve DNS over either uplink.
+3. Wait for both checks to show reachable. From the main LAN, test a new
+   connection and DNS, interrupt primary internet upstream of the router
+   while leaving Ethernet up, then check the selected WAN and public IP.
+   Restore the primary and repeat. A returning connection may need a new session.
+4. **Disable failover** removes Firewalla's standby forwarding, NAT and
+   temporary routing rules. Ubuntu retains its own addresses and routes.
+   Disable first to choose a different backup.
+
+Ubuntu probes 1.1.1.1 and 8.8.8.8 on each uplink every 10 seconds plus probe
+time. One reply passes a round. Three failed primary rounds with a reachable
+backup switch traffic. Three good primary rounds switch it back. If networkd
+removes a default route, Linux can use the remaining one immediately. The
+backup may consume metered data. No SSH or dashboard port opens on it.
+
+Check `sudo systemctl status firewalla-standby` and
+`sudo journalctl -u firewalla-standby -n 40` for problems. The service runs
+only when configured. Management over a failed WAN can disconnect, so keep
+LAN or console access during testing.
+
 ## VLANs
 
 Use **VLANs** to create a tagged interface on the confirmed LAN. Leave the

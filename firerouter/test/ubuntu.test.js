@@ -147,3 +147,23 @@ test('original FireRouter default and four-port profiles pass the shared validat
     assert.deepEqual(validate(config,{},{plugins}),[]);
   }
 });
+
+test('cold boot without a primary route requires the saved backup MAC, gateway and separate subnet',()=>{
+  for (const mode of ['ready','foreign','overlap','unconfigured','missing route']) {
+    const {sys}=host();
+    const mac='02:00:00:00:00:03';
+    if (mode!=='unconfigured') sys.standby={name:'eth3',mac,primary:'enp1s0'};
+    const execute=sys.execute;
+    sys.execute=(cmd,...args)=>{
+      if (cmd==='ip' && args.at(-1)==='enp1s0') return '[]';
+      if (cmd==='ip' && args.at(-1)==='eth3') {
+        if (args.includes('link')) return JSON.stringify([{address:mode==='foreign'?'other':mac}]);
+        if (args.includes('route')) return mode==='missing route'?'[]':'[{"gateway":"192.168.1.1"}]';
+        return JSON.stringify([{addr_info:[{local:mode==='overlap'?'10.10.0.9':'192.168.1.5',prefixlen:24}]}]);
+      }
+      return execute(cmd,...args);
+    };
+    if (mode==='ready') assert.equal(apply(sample,sys).wan,'enp1s0');
+    else assert.throws(()=>apply(sample,sys),/WAN default route/);
+  }
+});

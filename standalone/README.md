@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 8C
+## Project checklist through Phase 8D
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -31,6 +31,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 8A. [Tagged LAN interfaces](../CHG-NOTES/phase-8a-vlans.md).
 - [x] 8B. [Multiple IPv4 LANs on tagged interfaces](../CHG-NOTES/phase-8b-lans.md).
 - [x] 8C. [Network segmentation and inter-LAN access](../CHG-NOTES/phase-8c-segments.md).
+- [x] 8D. [Multi-WAN and automatic failover](../CHG-NOTES/phase-8d-multi-wan.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -792,3 +793,18 @@ installer and the VLAN upgrade options include 8C. Sign back in and open
 - [x] Check rule presence and policy order in the firewall audit.
 - [ ] Verify TCP, UDP and ping between two physical VLAN clients in each direction, including revocation and reboot.
 - [ ] Confirm WAN, DHCP, DNS and management access remain unchanged. Run `sudo bash install-firewalla-ubuntu.sh --security`.
+
+### Phase 8D — Multi-WAN and automatic failover
+
+Run `sudo bash install-firewalla-ubuntu.sh --multi-wan` on a confirmed 6Z
+or later router with device controls. The interactive installer also includes
+this feature. See [Network → WAN failover](DASHBOARD.md#wan-failover).
+One WAN remains the default until an administrator enables the backup.
+
+- [x] Discover a separate Ubuntu-managed Ethernet uplink and bind its selection to the interface name and MAC.
+- [x] Run independent IPv4 checks from Ubuntu, switch after sustained loss and restore the recovered primary.
+- [x] Reuse forwarding, NAT and device policy for the main LAN and routed VLANs. Keep management access unchanged.
+- [x] Restore the selection on boot, journal temporary routes and test rollback and a missing primary gateway.
+- [x] Include an isolated Linux route and firewall test in the installer.
+- [ ] On Ubuntu verify both upstreams, DNS, the observed public IP and the security audit during failover.
+- [ ] Test upstream loss with carrier, cable loss, failback, reboot without primary, VLAN changes and disabling from LAN.

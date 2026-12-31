@@ -68,6 +68,7 @@ async function check() {
     assert.equal(archive.page('self',0,now).summary.daily[0].download,30);
   } finally { archive.close(); }
   require('./vlans');
+  require('./standby');
   require('./main');
   require('./monitor');
   require('./speed');

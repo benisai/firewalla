@@ -62,13 +62,13 @@ test('read-only firewall audit checks approved rules, hook order, exceptions and
     const [c,...args]=hook.split(' ');
     fixture[c].unshift(args.join(' '));
   }
-  const check=(tables,remote=null,vlans=[],access=[])=>firewall(JSON.stringify(profile),settings,plan,remote,(tool,w,timeout,op,c,...args)=>{
+  const check=(tables,remote=null,vlans=[],access=[],backup=null)=>firewall(JSON.stringify(profile),settings,plan,remote,(tool,w,timeout,op,c,...args)=>{
     assert.equal(w,'-w');
     if(op==='-t') {assert.equal(c,'nat');assert.equal(args[0],'-C');return;}
     if(op==='-C') {assert.ok(tables[c].includes(args.join(' ')));return;}
     assert.equal(op,'-S');
     return tables[c].map(line=>'-A '+c+' '+(tool==='ip6tables'?line.replace('FIREWALLA_','FIREWALLA6_'):line)).join('\n');
-  },vlans,access);
+  },vlans,access,backup);
   check(fixture);
   const segmented=structuredClone(fixture);
   const guest={vid:20,enabled:true,ipv4:{gateway:'10.20.0.1',from:'10.20.0.100',to:'10.20.0.249'}};
@@ -78,6 +78,13 @@ test('read-only firewall audit checks approved rules, hook order, exceptions and
   const rows=require('./segments').rules({items:[guest],access},plan);
   segmented.FIREWALLA_FWD.splice(2,0,...rows.map(r=>r.slice(1).join(' ')));
   check(segmented,null,[guest],access);
+  const dual=structuredClone(segmented);
+  const core=require('../firerouter/core/standby');
+  const extra=core.extra([plan,require('../firerouter/core/vlan_lan').plan(guest,plan.wan)],'backup');
+  dual.FIREWALLA_FWD.splice(2,0,...extra.filter.map(r=>r.slice(1).join(' ')));
+  dual.FIREWALLA_IN.unshift(...core.host(plan.network,'backup').map(r=>r.slice(1).join(' ')));
+  check(dual,null,[guest],access,'backup');
+  assert.throws(()=>check(dual,null,[guest],access),/expected/);
   assert.throws(()=>check(segmented,null,[guest]),/expected/);
   segmented.FIREWALLA_FWD.splice(2,2,...segmented.FIREWALLA_FWD.slice(2,4).reverse());
   assert.throws(()=>check(segmented,null,[guest],access),/device policy/);

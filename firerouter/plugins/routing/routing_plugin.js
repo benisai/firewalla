@@ -475,15 +475,7 @@ class RoutingPlugin extends Plugin {
   // whether a WAN back to ready takes traffic from the current one. backupFailback covers backup to primary,
   // backup.failback among backups (both default on), failback among primary_standby viaIntfs (default off)
   _takesOver(status, current) {
-    if (!current)
-      return true;
-    const settings = this.networkConfig.default || {};
-    if (!status.backup && current.backup)
-      return settings.backupFailback !== false;
-    if (settings.type === 'load_balance' && !status.backup)
-      return true;
-    const failback = status.backup ? _.get(settings, 'backup.failback') !== false : !!settings.failback;
-    return failback && status.seq < current.seq;
+    return require('../../core/failback')(this.networkConfig, status, current);
   }
 
   // the backup carrying traffic when an apply starts, read before the apply changes any selection

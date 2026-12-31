@@ -41,7 +41,16 @@ async function fixture(t) {
   let doh='off';
   const family={native:true,updated:{},family:{default:false,devices:{}},safeSearch:{default:false,devices:{}}};
   let vlans={parent:'lan0',revision:0,items:[]};
+  let backup=null;
   const deviceControl = {
+    standby:r=>{
+      if (r!=='list') {
+        if (r.previous!==backup || ![null,'wan1'].includes(r.backup)) return {error:'invalid'};
+        backup=r.backup;
+      }
+      return {primary:'wan0',backup,candidates:[{name:'wan1',gateway:'192.0.2.1'}],
+        health:backup?{active:backup,primaryOK:false,backupOK:true,checkedAt:Date.now()}:null};
+    },
     vlan:request=>{
       if (request!=='list') {
         try { vlans=require(process.cwd()+'/standalone/vlans').change(vlans,request); }
@@ -378,6 +387,13 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.equal(await page.locator('#speedDown').textContent(),'312.5');
   assert.match(await page.locator('#speedRows').textContent(),/312.5/);
   await visit('Network');
+  await page.waitForSelector('#standbyApply:enabled');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#standbyApply');
+  await page.waitForSelector('#standbyStatus:text("Selected WAN: wan1")');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#standbyApply');
+  await page.waitForSelector('#standbyStatus:text("Off.")');
   await page.waitForSelector('#dohProvider:enabled');
   await page.selectOption('#dohProvider','cloudflare');
   await page.click('#dohApply');
@@ -943,4 +959,18 @@ test('VLAN routes authenticate and reject an unconfirmed parent and stale edits'
   assert.equal((await request(path,body)).status,200);
   assert.equal((await request(path,body)).status,409);
   assert.equal((await (await request(path)).json()).items[0].vid,30);
+});
+
+test('standby management requires login and rejects stale or malformed selections',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/standby',body={previous:null,backup:'wan1'};
+  for (const data of [undefined,body]) assert.equal((await request(path,data)).status,401);
+  await login();
+  for (const invalid of [{backup:'wan1'},{...body,backup:'wan1;id'},{...body,command:'route'}])
+    assert.equal((await request(path,invalid)).status,400);
+  assert.equal((await request(path,{...body,backup:'lan0'})).status,409);
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
+  assert.equal((await (await request(path)).json()).backup,'wan1');
+  assert.equal((await request(path,{previous:'wan1',backup:null})).status,200);
 });

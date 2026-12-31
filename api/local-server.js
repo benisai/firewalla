@@ -54,6 +54,7 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
       return {enabled:existsSync('/etc/firewalla/wan-web.enabled')};
     }
   },
+  standby: standby=>sendDevice({standby}),
   vlan: vlan=>sendDevice({vlan}),
   wanWeb: enabled => sendDevice(enabled ? 'wan-web-on' : 'wan-web-off'),
   quarantine: (mac,quarantined) => sendDevice({mac,quarantined})
@@ -166,6 +167,20 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
   }
   app.get('/v1/adblock',ads);
   app.post('/v1/adblock',ads);
+  async function standby(req,res) {
+    const change=req.method==='POST';
+    if (change && (!req.body || typeof req.body!=='object' ||
+        !Object.hasOwn(req.body,'backup') || !Object.hasOwn(req.body,'previous') ||
+        Object.keys(req.body).length!==2 || ![req.body.backup,req.body.previous].every(n=>
+          n===null || (typeof n==='string' && /^[a-zA-Z][a-zA-Z0-9_-]{0,14}$/.test(n))))) return res.sendStatus(400);
+    try {
+      const result=await deviceControl.standby(change?req.body:'list');
+      if (result.error) return res.sendStatus(409);
+      res.json(result);
+    } catch { res.sendStatus(503); }
+  }
+  app.get('/v1/standby',standby);
+  app.post('/v1/standby',standby);
   app.get('/v1/vlans',async (req,res)=>{
     try { res.json(await deviceControl.vlan('list')); }
     catch { res.sendStatus(503); }

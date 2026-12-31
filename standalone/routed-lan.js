@@ -95,7 +95,11 @@ function open(p) {
   nat(p,'-A');
   try {
     filter(p,true);
-    try { fs.writeFileSync(p.root+'.ready','1',{flag:'wx'}); }
+    try {
+      require('./standby').vlan(p,true);
+      try { fs.writeFileSync(p.root+'.ready','1',{flag:'wx'}); }
+      catch(err) { require('./standby').vlan(p,false); throw err; }
+    }
     catch(err) { filter(p,false); throw err; }
   } catch(err) { nat(p,'-D'); throw err; }
 }
@@ -107,7 +111,9 @@ function close(id) {
   if (p.vid!==id) throw Error('Mismatched VLAN journal');
   if (fs.existsSync(base+'.ready')) {
     p.filter.push(...require('./segments').incident(id));
-    filter(p,false);
+    require('./standby').vlan(p,false);
+    try { filter(p,false); }
+    catch(err) { require('./standby').vlan(p,true); throw err; }
     nat(p,'-D');
     fs.unlinkSync(base+'.ready');
   }

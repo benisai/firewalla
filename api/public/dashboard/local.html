@@ -472,6 +472,16 @@
       </table></div>
     </section>
     <section class="panel" data-pages="network">
+      <div class="bar"><h2>WAN failover</h2><button id="standbyRefresh">Refresh</button></div>
+      <form id="standbyForm" class="bar">
+        <label>Primary <output id="standbyPrimary"></output></label>
+        <label>Backup <select id="standbyNic" disabled></select></label>
+        <button class="primary" id="standbyApply" disabled>Enable failover</button>
+      </form>
+      <p id="standbyStatus" role="status"></p>
+      <p>IPv4 only. The router pings 1.1.1.1 and 8.8.8.8 on each uplink about every 10 seconds. Three failed checks trigger failover to a healthy backup. Three successful checks restore the primary. Existing sessions may disconnect.</p>
+    </section>
+    <section class="panel" data-pages="network">
       <div class="bar"><h2>DNS over HTTPS</h2><span id="dohState" role="status"></span></div>
       <p>Encrypt upstream lookups from the LAN resolver, including devices exempt from ad blocking. If the provider goes offline, uncached lookups fail until it recovers or you switch providers.</p>
       <form id="dohForm" class="dnsTools">

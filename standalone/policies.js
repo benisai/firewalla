@@ -388,6 +388,10 @@ function main(action, arg) {
     return;
   }
   if (action==='cleanup' || action==='init') {
+    if (action==='init' && fs.existsSync('/etc/firewalla/standby.json')) {
+      try { execFileSync('/usr/bin/systemctl',['--no-block','start','firewalla-standby.service']); }
+      catch (err) { console.error('Standby startup:',err.message); }
+    }
     // A missing VLAN or controller must never prevent primary LAN recovery.
     try { require('./vlans').lifecycle(action); }
     catch (err) { console.error('VLAN '+action+':',err.message); }
@@ -417,7 +421,9 @@ function main(action, arg) {
     setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
-  const state = Object.hasOwn(message||{},'vlan') && Object.keys(message).length===1 ?
+  const state = Object.hasOwn(message||{},'standby') && Object.keys(message).length===1 ?
+    require('./standby').handle(message.standby) :
+    Object.hasOwn(message||{},'vlan') && Object.keys(message).length===1 ?
     require('./vlans').handle(message.vlan) :
     Object.hasOwn(message||{},'diagnose') ? require('./diagnostics').read(message.diagnose) :
     message === 'status' ? JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8')) :

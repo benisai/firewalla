@@ -5,14 +5,14 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
 For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes the features through 7D plus tagged interfaces, routed VLANs and inter-LAN access rules (8A–8C). Running without flags selects observation only.
+It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules and optional WAN failover (8A–8D). Running without flags selects observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-8c) tracks live
-hardware checks separately. **Current phase — 8C. Next proposed phase — 8D.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-8d) tracks live
+hardware checks separately. **Current phase — 8D. Next proposed phase — 8E.**
 
 ### Phase 1 — Repository audit
 
@@ -98,7 +98,7 @@ hardware checks separately. **Current phase — 8C. Next proposed phase — 8D.*
 - [x] 8A — [802.1Q VLAN interface management](CHG-NOTES/phase-8a-vlans.md)
 - [x] 8B — [Routed VLANs, DHCP, DNS and WAN NAT](CHG-NOTES/phase-8b-lans.md)
 - [x] 8C — [Network segmentation and inter-VLAN access rules](CHG-NOTES/phase-8c-segments.md)
-- [ ] 8D — Multi-WAN and failover
+- [x] 8D — [Multi-WAN and automatic failover](CHG-NOTES/phase-8d-multi-wan.md)
 - [ ] 8E — Policy-based routing
 - [ ] 8F — Static routes and DHCP reservations
 - [ ] 8G — Port forwarding and NAT management
