@@ -20,6 +20,13 @@ const day = 86400;
 const pageSize = 100;
 const capacity = 500000;
 
+const chartRanges = new Map([[1,60],[24,hour],[168,hour],[720,6*hour]]);
+// Include the open minute/hour and align the first bucket with stored data.
+function chartStart(now,hours) {
+  const unit=hours===1?60:hour;
+  return ticks.getLargerIntervalTick(now/1000,unit)-hours*hour;
+}
+const interfaceTarget = i=>'intf:'+(i.uuid||i.name);
 const earliest = now => ticks.getIntervalTick(now/1000,day)-6*day;
 
 // Store attributed endpoints, never raw HTTP requests or unrelated multicast traffic.
@@ -36,6 +43,10 @@ function openHistory(file, limit = capacity) {
     CREATE TABLE IF NOT EXISTS quota_days(
       start INTEGER, target TEXT, upload INTEGER, download INTEGER, PRIMARY KEY(start,target)
     );
+    CREATE TABLE IF NOT EXISTS traffic_minutes(
+      target TEXT, start INTEGER, upload INTEGER, download INTEGER, PRIMARY KEY(target,start)
+    );
+    CREATE INDEX IF NOT EXISTS minute_expiry ON traffic_minutes(start);
     CREATE TABLE IF NOT EXISTS bandwidth(
       name TEXT NOT NULL, at INTEGER NOT NULL, rx REAL, tx REAL, PRIMARY KEY(name,at)
     );
@@ -65,6 +76,37 @@ function openHistory(file, limit = capacity) {
   const increment = db.prepare(`INSERT INTO traffic_hours VALUES(?,?,?,?,?)
     ON CONFLICT(target,start) DO UPDATE SET upload=upload+excluded.upload,
       download=download+excluded.download, connections=connections+excluded.connections`);
+  const minute=db.prepare('INSERT INTO traffic_minutes VALUES(?,?,?,?) ON CONFLICT(target,start) DO UPDATE SET upload=upload+excluded.upload,download=download+excluded.download');
+  const trimMinutes=db.prepare('DELETE FROM traffic_minutes WHERE start<?');
+  function recordBytes(target,at,upload,download,connections) {
+    increment.run(target,ticks.getIntervalTick(at,hour),upload,download,connections);
+    if (target!=='self') minute.run(target,ticks.getIntervalTick(at,60),upload,download);
+  }
+  // Reuse BroDetect's intf:UUID namespace. Exclude interface and firewall
+  // counters from the device ranking so the same transfer isn't counted twice.
+  function queries(table) {
+    return {
+      points:db.prepare('SELECT start,upload,download FROM '+table+' WHERE target=? AND start BETWEEN ? AND ? ORDER BY start'),
+      top:db.prepare('SELECT target,SUM(upload) AS upload,SUM(download) AS download FROM '+table+
+        " WHERE start BETWEEN ? AND ? AND target!='self' AND target NOT GLOB 'intf:*' GROUP BY target HAVING SUM(upload+download)>0 ORDER BY SUM(upload+download) DESC,target LIMIT 10")
+    };
+  }
+  const short=queries('traffic_minutes'),long=queries('traffic_hours');
+  function chart(target,range,now) {
+    const step=chartRanges.get(range);
+    if (!step) throw RangeError('Unsupported traffic range');
+    const start=chartStart(now,range),end=Math.floor(now/1000);
+    const query=range===1?short:long;
+    const points=new Map(),total={download:0,upload:0};
+    for (const row of query.points.all(target,start,end)) {
+      const at=start+ticks.getIntervalTick(row.start-start,step);
+      const point=points.get(at)||{at,upload:0,download:0};
+      mergeTraffic(point,row);
+      mergeTraffic(total,row);
+      points.set(at,point);
+    }
+    return {start,end,step,total,points:[...points.values()],top:query.top.all(start,end)};
+  }
   const evidence=db.prepare('INSERT OR IGNORE INTO device_evidence VALUES(?,?,?,?)');
   const forget=db.prepare('DELETE FROM device_evidence WHERE at<?');
   const capEvidence=db.prepare('DELETE FROM device_evidence WHERE rowid IN (SELECT rowid FROM device_evidence ORDER BY at DESC LIMIT -1 OFFSET 8192)');
@@ -99,16 +141,28 @@ function openHistory(file, limit = capacity) {
   const trimRates = db.prepare('DELETE FROM bandwidth WHERE at < ?');
   const getRates = db.prepare('SELECT at,rx,tx FROM bandwidth WHERE name=? AND at>=? ORDER BY at');
   const counters = new Map();
-  function recordLinks({observedAt:at,links},now) {
+  function recordLinks({observedAt:at,links,interfaces=[]},now) {
     if (!Number.isFinite(at) || Math.abs(now-at)>45000 || !Array.isArray(links)) return;
     for (const {name,index,rxBytes:rx,txBytes:tx} of links) {
       if (![rx,tx].every(n=>Number.isSafeInteger(n) && n>=0)) continue;
       const prev = counters.get(name);
       if (prev && at<=prev.at) continue;
-      counters.set(name,{at,index,rx,tx});
-      if (!prev || prev.index!==index || at-prev.at>45000 || rx<prev.rx || tx<prev.tx) continue;
-      const rate = linkRates({rx,tx},prev,(at-prev.at)/1000);
-      putRate.run(name,at,rate.rx,rate.tx);
+      const intf=interfaces.find(i=>i.name===name);
+      if (!intf) continue;
+      const target=interfaceTarget(intf);
+      if (prev && prev.index===index && prev.target===target && prev.type===intf.type &&
+          at-prev.at<=45000 && rx>=prev.rx && tx>=prev.tx) {
+        const rate=linkRates({rx,tx},prev,(at-prev.at)/1000);
+        // LAN receive is client upload. WAN receive is client download.
+        const up=intf.type==='lan'?rx-prev.rx:tx-prev.tx;
+        const down=intf.type==='lan'?tx-prev.tx:rx-prev.rx;
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          if (putRate.run(name,at,rate.rx,rate.tx).changes) recordBytes(target,at/1000,up,down,0);
+          db.exec('COMMIT');
+        } catch(err) { db.exec('ROLLBACK'); throw err; }
+      }
+      counters.set(name,{at,index,rx,tx,target,type:intf.type});
     }
   }
   function bandwidth(name,now) {
@@ -127,7 +181,8 @@ function openHistory(file, limit = capacity) {
     forget.run(now-7*day*1000);
     capEvidence.run();
     trimUsage.run(now-33*day*1000);
-    trimTotals.run(earliest(now));
+    trimMinutes.run(chartStart(now,1));
+    trimTotals.run(chartStart(now,720));
     trimRates.run(now-day*1000);
     expired.run(now/1000-policy.days*day);
     const excess = count.get().n-Math.min(limit,policy.rows);
@@ -215,7 +270,7 @@ function openHistory(file, limit = capacity) {
               if (device && isIPv4(remote) && !nonInternet.check(remote) && !clients.has(remote) &&
                   !intf.addresses?.has(remote) && remote!==intf.ip_address)
                 charge.run(new Date(activity*1000).setHours(0,0,0,0),target,bytes.upload,bytes.download);
-              increment.run(target,ticks.getIntervalTick(activity,hour),bytes.upload,bytes.download,old ? 0 : 1);
+              recordBytes(target,activity,bytes.upload,bytes.download,old ? 0 : 1);
             }
           }
           next.set(key,body);
@@ -239,14 +294,15 @@ function openHistory(file, limit = capacity) {
       return flow;
     })};
   }
-  const listTargets=db.prepare("SELECT DISTINCT target FROM traffic_hours WHERE target!='self' AND start>=? ORDER BY target");
+  const listTargets=db.prepare("SELECT DISTINCT target FROM traffic_hours WHERE target!='self' AND target NOT GLOB 'intf:*' AND start>=? ORDER BY target");
   const older=db.prepare("SELECT DISTINCT target FROM history WHERE target!='self' AND activity>=?");
-  function targets(now) {
+  function targets(now,charts=false) {
+    if (charts) return listTargets.all(chartStart(now,720)).map(row=>row.target);
     const targets=listTargets.all(earliest(now)).map(row=>row.target);
     if (prefs.days<7) return targets;
     return [...new Set([...targets,...older.all(now/1000-prefs.days*day).map(row=>row.target)])].sort();
   }
-  return {storage,configure,compact,maintain,ingest,prune,fingerprints,usage,page,targets,recordLinks,bandwidth,close:()=>db.close()};
+  return {storage,configure,compact,maintain,ingest,prune,fingerprints,usage,page,targets,chart,recordLinks,bandwidth,close:()=>db.close()};
 }
 
-module.exports = {openHistory,capacity,maxPages:Math.ceil(capacity/pageSize)};
+module.exports = {openHistory,interfaceTarget,chartRanges,capacity,maxPages:Math.ceil(capacity/pageSize)};

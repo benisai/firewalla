@@ -78,6 +78,7 @@ function refreshPage() {
   if (page === 'network') { wanWeb(); refreshDoh(); loadStandby(); }
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'dashboard') refreshDashboardOverview();
+  if (page === 'traffic') refreshHistory();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
   if (page==='vpn-routing' && !vpnState) loadVpnRoutes();
@@ -235,6 +236,12 @@ function session(active) {
     el('dashboardPerfLabels').replaceChildren();
     for (const id of ['dashboardCpu','dashboardMem','dashboardLoad']) el(id).textContent = '—';
     for (const id of ['gaugeCpu','gaugeMem','gaugeLoad']) el(id).style.setProperty('--pct','0');
+    historySeq++;
+    historySelection='';
+    historyHours=24;
+    historyData=null;
+    el('historySource').replaceChildren();
+    resetHistory('');
     trafficSeq++;
     el('trafficChart').width = 1;
     for (const id of ['trafficNic','received','sent','scale','trafficInfo']) el(id).replaceChildren();
@@ -1535,6 +1542,149 @@ async function refreshDashboardOverview() {
     }
   } catch (_) {}
 }
+
+let historySeq=0,historyHours=24,historySelection='',historyData=null;
+const historyButtons=[...el('historyRange').querySelectorAll('button')];
+function resetHistory(message) {
+  historyData=null;
+  for (const id of ['historyPlot','historyAxis','historyTop','historyNote','historyScale']) el(id).replaceChildren();
+  for (const id of ['historyDown','historyUp','historyTotal']) el(id).textContent='—';
+  el('historyCursor').disabled=true;
+  el('historyCursor').removeAttribute('aria-valuetext');
+  el('historyDetail').textContent=message;
+}
+function historySources(saved=[]) {
+  const menu=el('historySource');
+  const links=document.createElement('optgroup'),clients=document.createElement('optgroup');
+  links.label='Interfaces';
+  clients.label='Devices';
+  for (const i of data.interfaces) {
+    const role=i.type==='lan'&&/^fwv\d+$/.test(i.name)?'VLAN '+i.name.slice(3):i.type.toUpperCase();
+    links.append(new Option(role+' · '+i.name,'interface/'+i.name));
+  }
+  const labels=new Map();
+  for (const d of [...data.devices,...(data.offlineDevices||[])]) labels.set(d.mac,d.name||d.mac);
+  for (const mac of saved) if (!labels.has(mac)) labels.set(mac,mac);
+  for (const [mac,name] of labels) clients.append(new Option(name===mac?mac:name+' · '+mac,'device/'+mac));
+  menu.replaceChildren(links,clients);
+  const wan=data.interfaces.find(i=>i.type==='wan');
+  menu.value=historySelection||(wan?'interface/'+wan.name:'');
+  if (menu.selectedIndex<0) menu.selectedIndex=0;
+  historySelection=menu.value;
+  return labels;
+}
+function historyTime(seconds,detail=false) {
+  const format={};
+  if (historyHours>24||detail) Object.assign(format,{month:'short',day:'numeric'});
+  if (historyHours<=24||detail) Object.assign(format,{hour:'numeric',minute:'2-digit'});
+  return new Date(seconds*1000).toLocaleString(undefined,format);
+}
+function inspectHistory(index) {
+  if (!historyData) return;
+  const {start,step,points,end}=historyData;
+  const at=start+index*step,point=points.find(p=>p.at===at);
+  const detail=historyTime(at,true)+' · '+(point?'↓ '+bytes(point.download)+'   ↑ '+bytes(point.upload):'No readings')+
+    (at+step>end?' · In progress':'');
+  const cursor=el('historyCursor');
+  cursor.value=index;
+  cursor.setAttribute('aria-valuetext',detail);
+  el('historyDetail').textContent=detail;
+  el('historyMarker').setAttribute('x',(index+0.5)*1000/(Number(cursor.max)+1)-1);
+}
+function drawHistory(info,labels) {
+  const {total,points,step,start,end,top}=info;
+  const count=Math.floor((end-start)/step)+1,slot=1000/count;
+  const peak=Math.max(0,...points.map(p=>p.download+p.upload));
+  const cursor=el('historyCursor'),plot=el('historyPlot');
+  const previous=historyData&&Number(cursor.value)!==Number(cursor.max)?
+    historyData.start+Number(cursor.value)*historyData.step:null;
+  historyData=info;
+  plot.replaceChildren();
+  const rect=(x,y,width,height,fill)=>{
+    const node=document.createElementNS('http://www.w3.org/2000/svg','rect');
+    for (const [k,v] of Object.entries({x,y,width,height,fill})) node.setAttribute(k,v);
+    plot.append(node);
+    return node;
+  };
+  for (const y of [0,45,90,135,179]) rect(0,y,1000,1,'var(--border2)');
+  for (const p of points) {
+    const x=(p.at-start)/step*slot+slot*.1;
+    const down=p.download*174/(peak||1),up=p.upload*174/(peak||1);
+    if (!down&&!up) rect(x,176,slot*.8,3,'var(--muted)');
+    if (down) rect(x,179-down,slot*.8,down,'var(--blue)');
+    if (up) rect(x,179-down-up,slot*.8,up,'var(--orange)');
+  }
+  const axis=el('historyAxis');
+  axis.replaceChildren();
+  for (let i=0;i<=4;i++) {
+    const label=document.createElement('span');
+    label.textContent=i===4?'Now':historyTime(start+Math.floor(i*count/4)*step);
+    axis.append(label);
+  }
+  cursor.disabled=!points.length;
+  cursor.max=count-1;
+  el('historyDown').textContent=points.length?bytes(total.download):'—';
+  el('historyUp').textContent=points.length?bytes(total.upload):'—';
+  el('historyTotal').textContent=points.length?bytes(total.upload+total.download):'—';
+  const interval=step===60?'1 minute':step===3600?'1 hour':'6 hours';
+  el('historyScale').textContent=interval+' per bar'+(points.length?' · Peak '+bytes(peak):'');
+  if (points.length) {
+    rect(0,0,2,180,'var(--text)').id='historyMarker';
+    inspectHistory(previous>=start&&previous<=end?Math.floor((previous-start)/step):count-1);
+  } else {
+    cursor.removeAttribute('aria-valuetext');
+    el('historyDetail').textContent='No traffic recorded for this period.';
+  }
+  const link=data.interfaces.find(i=>'interface/'+i.name===historySelection);
+  el('historyNote').textContent=(link ? (link.type==='lan'?'LAN transmit counts as download.':'Interface receive counts as download.') :
+    'Device totals include only traffic attributed by Zeek.')+' Gaps indicate missing readings.';
+  const list=el('historyTop');
+  list.replaceChildren();
+  if (!top.length) list.textContent='No device activity recorded.';
+  for (const row of top) {
+    const button=document.createElement('button'),name=document.createElement('strong');
+    const size=document.createElement('b'),detail=document.createElement('small');
+    name.textContent=labels.get(row.target)||row.target;
+    size.textContent=bytes(row.download+row.upload);
+    detail.textContent='↓ '+bytes(row.download)+'   ↑ '+bytes(row.upload);
+    button.append(name,size,detail);
+    button.onclick=async ()=>{
+      historySelection='device/'+row.target;
+      await refreshHistory(true);
+      if (page==='traffic') {
+        el('historySource').focus({preventScroll:true});
+        el('historyPanel').scrollIntoView();
+      }
+    };
+    list.append(button);
+  }
+}
+async function refreshHistory(changed=false) {
+  const seq=++historySeq;
+  for (const b of historyButtons) b.setAttribute('aria-pressed',String(Number(b.value)===historyHours));
+  const saved=historyData?.saved||[];
+  historySources(saved);
+  if (changed) resetHistory('Loading traffic…');
+  if (!historySelection) return resetHistory('Waiting for an interface or device.');
+  const [kind,name]=historySelection.split('/');
+  const res=await api('/v1/traffic/'+historyHours+'/'+kind+'/'+encodeURIComponent(name)).catch(()=>null);
+  const info=res?.ok?await res.json().catch(()=>null):null;
+  if (seq!==historySeq||page!=='traffic'||el('dashboard').hidden) return;
+  if (res?.status===401) return session(false);
+  if (!info) return resetHistory('Traffic history unavailable. Try refreshing.');
+  const labels=historySources(info.saved);
+  drawHistory(info,labels);
+}
+el('historyLink').onclick=()=>{historySelection='interface/'+el('trafficNic').value;historyData=null;};
+el('historySource').onchange=e=>{historySelection=e.target.value;refreshHistory(true);};
+for (const button of historyButtons) button.onclick=()=>{historyHours=Number(button.value);refreshHistory(true);};
+el('historyCursor').oninput=e=>inspectHistory(Number(e.target.value));
+el('historyPlot').onpointerdown=el('historyPlot').onpointermove=e=>{
+  const cursor=el('historyCursor');
+  if (cursor.disabled) return;
+  const box=e.currentTarget.getBoundingClientRect(),max=Number(cursor.max);
+  inspectHistory(Math.max(0,Math.min(max,Math.floor((e.clientX-box.left)/box.width*(max+1)))));
+};
 
 let trafficSeq = 0;
 async function refreshTraffic() {

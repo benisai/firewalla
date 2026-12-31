@@ -714,6 +714,21 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.goBack();
   await page.waitForSelector('#devices tr');
   assert.equal(new URL(page.url()).hash,'#/devices');
+  await visit('Traffic History');
+  await page.waitForSelector('#historyTop button');
+  assert.equal(await page.locator('#historyTop strong').textContent(),'<b>Phone</b>');
+  await page.click('#historyTop button');
+  await page.waitForSelector('#historyMarker',{state:'attached'});
+  assert.equal(await page.inputValue('#historySource'),'device/'+mac);
+  for (const [range,max] of [[1,59],[168,167],[720,119],[24,23]]) {
+    await page.click('#historyRange button[value="'+range+'"]');
+    await page.waitForSelector('#historyCursor:enabled[max="'+max+'"]');
+    assert.match(await page.textContent('#historyDown'),/KiB/);
+  }
+  await page.focus('#historyCursor');
+  await page.keyboard.press('Home');
+  assert.match(await page.textContent('#historyDetail'),/No readings/);
+  await visit('Devices');
   await page.getByRole('button',{name:'Schedule',exact:true}).click();
   await page.click('#addWindow');
   await page.selectOption('#scheduleWindows fieldset:last-child select','access');
@@ -923,6 +938,26 @@ test('only signed-in users can request Ubuntu LAN or ping and DNS tests',async t
   assert.equal((await request('/v1/lan-test',{run:true})).status,400);
   assert.equal((await request('/v1/lan-test',{run:true,peer:'10.0.0.8'})).status,202);
   assert.equal((await request('/v1/quality/run',{target:'1.1.1.1'})).status,202);
+});
+
+test('traffic history authenticates, scopes devices and rejects unsupported ranges',async t=>{
+  const {request,login,collect,snapshot,batch}=await fixture(t);
+  const path='/v1/traffic/24/device/'+mac;
+  assert.equal((await request(path)).status,401);
+  batch.rows[0].ts-=10;
+  await collect();
+  snapshot.devices=[];
+  await login();
+  assert.equal((await request('/v1/traffic/999/interface/lan0')).status,400);
+  assert.equal((await request('/v1/traffic/1/device/intf:one')).status,400);
+  assert.equal((await request('/v1/traffic/720/interface/missing')).status,404);
+  assert.equal((await request('/v1/traffic/24/device/02:00:00:00:00:22')).status,404);
+  const report=await (await request(path)).json();
+  assert.deepEqual(report.saved,[mac]);
+  assert.deepEqual(report.total,{download:1024,upload:48});
+  assert.deepEqual(report.top,[{target:mac,...report.total}]);
+  assert.equal(report.points.length,1);
+  assert.doesNotMatch(JSON.stringify(report),/flow\.test/);
 });
 
 test('unassigned NIC counters produce private bandwidth history with gaps on reset',async t=>{

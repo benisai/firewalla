@@ -86,6 +86,7 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 
 | Authenticated request | Result |
 |---|---|
+| GET /v1/traffic/:hours/:kind/:name | Use 1, 24, 168 or 720 hours with interface/name or device/MAC |
 | GET /v1/system/resources | CPU busy time between readings, memory and load averages |
 | POST /v1/system/reboot | Requires an authenticated administrator, explicit confirmation and a confirmed router outside setup |
 | GET /dashboard/json/stats.json | Snapshot, device names and activity |
@@ -118,6 +119,7 @@ local sign-in.
 | Dashboard | Devices, notifications, rules, 12-hour performance timeline, CPU, memory, load, traffic and link summary |
 | Settings | Confirm a router reboot. Network access stops briefly. Sign back in after startup. |
 | Devices | Search, filters, approvals, quarantine and blocking, 12 devices per page |
+| Traffic History | Interface and device volume by interval, period totals and top devices |
 | Network | Interface traffic, roles, addresses, link state and counters |
 | Flows | Connections by device, history and pagination |
 | Rules | Preview and download an outbound policy draft |
@@ -160,6 +162,23 @@ when multiple sites use one IP. Direct TLS and HTTP names take precedence.
 By default, details expire after 24 hours or when the shared 500,000-row cap is reached.
 Hourly totals cover the current hour and 23 prior hours. Daily totals cover today
 and six prior UTC days. Missing intervals can also mean capture was offline.
+
+## Traffic History
+
+Open **Traffic History** in the drawer or follow the link under **Interface traffic** on Dashboard or Network. The link carries over the selected interface. Choose a WAN, LAN, routed VLAN or device. Tap a bar, move the pointer or use the slider and arrow keys to inspect an interval. Blue shows download and orange shows upload. A gray tick indicates a measured zero. Gaps mean no reading was recorded.
+
+| Period | Volume per bar |
+|---|---|
+| 1 hour | 1 minute |
+| 24 hours | 1 hour |
+| 7 days | 1 hour |
+| 30 days | 6 hours |
+
+Periods include the current partial minute or hour. Labels use browser time. Interface counters include local and routed traffic. WAN receive and LAN transmit count as download. A VLAN and its parent can see the same bytes, so avoid adding their totals.
+
+**Top devices** ranks up to ten clients across Zeek captures by combined bytes for the chosen period. Select a row to chart that device. Zeek attributes bytes as connections close or publish updates. Capture coverage and timing can differ from interface counters. Changing the interface leaves this ranking network-wide.
+
+Minute totals and interface totals accumulate after the upgrade. Previously recorded hourly device totals are available immediately. The live rate chart and the seven-day Flows summary remain available separately.
 
 ## WAN failover
 

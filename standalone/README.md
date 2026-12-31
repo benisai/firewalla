@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 10A
+## Project checklist through Phase 10B
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -45,6 +45,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 9F. [WireGuard site-to-site VPN](../CHG-NOTES/phase-9f-site-to-site.md).
 - [ ] Verify two Ubuntu sites, traffic in both directions, prefix isolation, peer outage and reboot recovery.
 - [x] 10A. [Openwalla dashboard redesign](../CHG-NOTES/phase-10a-dashboard.md). Upgrade a confirmed router with `sudo bash install-firewalla-ubuntu.sh --dashboard`.
+- [x] 10B. [Historical traffic charts](../CHG-NOTES/phase-10b-traffic-history.md) for interfaces and devices with ranked usage.
+- [ ] Verify traffic history across an Ubuntu reboot and compare WAN and routed VLAN totals with live counters.
 - [ ] Verify resource gauges and a confirmed reboot on the Ubuntu router during a maintenance window.
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
@@ -999,3 +1001,9 @@ One remote private IPv4 LAN per router is supported. The peer’s AllowedIPs and
 While enabled, a separate nftables forward rule drops traffic for the remote subnet if it would leave by any other interface. It is installed before forwarding at boot. Disconnecting removes this protection and the route. The client VPN kill switch still restricts selected devices. Site settings and the root-only key live in /etc/firewalla/wg-site.json and /etc/firewalla/wg-site.key outside dashboard backups.
 
 After connecting, check `sudo wg show fwsite0`, `ip -4 route show dev fwsite0` and `sudo nft list table ip firewalla_site`. Test from hosts on both LANs. Check `sudo journalctl -u firewalla-network -b` if the tunnel fails to return after reboot.
+
+### Phase 10B — Historical traffic charts
+
+Run `sudo bash install-firewalla-ubuntu.sh --traffic-history` on a managed router. On 10A this updates the API, local archive and dashboard, restarting FireApi and ending active dashboard sessions. Earlier supported routers use the cumulative network upgrade. Interactive installation includes the charts.
+
+FireApi records traffic every 15 seconds without requiring an open browser. The existing flows.sqlite stores minute totals for the current hour window and hourly totals for up to 30 days independently of raw flow retention. No additional daemon, package or cloud account is required. See [Traffic History](DASHBOARD.md#traffic-history).

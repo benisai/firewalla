@@ -55,7 +55,7 @@ const flows = require('../standalone/zeek/flows');
 
 const {speed} = require('../standalone/speed');
 const {quality,settings,uplinks} = require('../standalone/monitor');
-const {openHistory,maxPages} = require('../standalone/zeek/history');
+const {openHistory,maxPages,interfaceTarget,chartRanges} = require('../standalone/zeek/history');
 
 const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
@@ -343,6 +343,24 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
     } catch {
       res.status(503).json({error:'Waiting for a recent FireMain snapshot'});
     }
+  });
+  app.get('/v1/traffic/:hours/:kind/:name',(req,res)=>{
+    const {kind,name,hours}=req.params,range=Number(hours);
+    if (String(range)!==hours||!chartRanges.has(range)) return res.sendStatus(400);
+    const snapshot=res.locals.snapshot,at=now();
+    const saved=history.targets(at,true);
+    let target;
+    if (kind==='interface') {
+      const intf=snapshot.interfaces.find(i=>i.name===name);
+      if (!intf) return res.sendStatus(404);
+      history.recordLinks(snapshot,at);
+      target=interfaceTarget(intf);
+    } else if (kind==='device'&&validMac(name)) {
+      target=name.toUpperCase();
+      if (!saved.includes(target)&&![...snapshot.devices,...snapshot.offlineDevices].some(d=>d.mac===target))
+        return res.sendStatus(404);
+    } else return res.sendStatus(400);
+    res.json({...history.chart(target,range,at),saved});
   });
   app.get('/v1/bandwidth/:name',(req,res)=>{
     const snapshot = res.locals.snapshot;

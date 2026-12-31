@@ -223,10 +223,17 @@ test('inbound IPv6 deltas cross UTC midnight once across restart and expire',t=>
     {start:midnight,upload:30,download:500,connections:0},
     {start:midnight-86400,upload:20,download:100,connections:1}]);
   assert.equal(summary.hourly[1].start,midnight-3600);
+  for (const range of [1,24,168,720]) {
+    const report=db.chart(device.mac,range,now);
+    assert.deepEqual(report.total,{upload:50,download:600});
+    assert.deepEqual(report.top.map(row=>({...row})),[{target:device.mac,...report.total}]);
+  }
   db.prune(now+2*86400000);
   assert.deepEqual(db.targets(now+2*86400000),[device.mac]);
   db.prune(now+7*86400000);
   assert.deepEqual(db.targets(now+7*86400000),[]);
+  assert.deepEqual(db.targets(now+7*86400000,true),[device.mac]);
+  assert.deepEqual(db.chart(device.mac,720,now+7*86400000).total,{upload:50,download:600});
 });
 
 test('legacy SQLite archive is backfilled exactly once',t=>{
@@ -294,4 +301,43 @@ test('scheduled Redis pruning only targets local telemetry in its native score u
     ['zremrangebyscore','firewalla:standalone:quality:8.8.8.8','-inf',39*86400000],
     ['zremrangebyscore','firewalla:standalone:speed:results','-inf',10*86400]
   ]);
+});
+
+test('interface and VLAN charts persist exact byte deltas without sampling gaps, duplicates or device pollution',t=>{
+  const {openHistory,interfaceTarget}=require('./zeek/history');
+  const file=join(directory(t),'charts.sqlite');
+  let db=openHistory(file);
+  t.after(()=>db.close());
+  const interfaces=[{name:'wan0',uuid:'uplink',type:'wan'},{name:'fwv12',uuid:'guest',type:'lan'}];
+  const now=Date.UTC(2026,11,1,0,1,30);
+  function sample(offset,rxBytes,txBytes,index=1) {
+    const observedAt=now+offset;
+    const links=interfaces.map(({name})=>({name,index,rxBytes,txBytes}));
+    db.recordLinks({observedAt,links,interfaces},observedAt);
+  }
+  sample(-120000,0,0);
+  sample(-105000,500,120);
+  sample(-105000,500,120);
+  sample(-15000,9999,900);
+  sample(0,10029,910);
+  const [wan,lan]=interfaces.map(interfaceTarget);
+  assert.deepEqual(db.chart(wan,1,now).total,{upload:130,download:530});
+  assert.deepEqual(db.chart(lan,1,now).total,{download:130,upload:530});
+  assert.equal(db.chart(wan,1,now).points.length,2);
+  assert.equal(db.chart(wan,24,now).points.length,2);
+  assert.deepEqual(db.targets(now),[]);
+  db.close();
+  db=openHistory(file);
+  sample(5000,20000,2000);
+  sample(10000,10,12);
+  sample(15000,1000,2000,2);
+  const day=86400000;
+  db.prune(now+8*day);
+  assert.equal(db.chart(lan,168,now+8*day).points.length,0);
+  const saved=db.chart(wan,720,now+8*day);
+  assert.deepEqual(saved.total,{upload:130,download:530});
+  assert.deepEqual(saved.top,[]);
+  db.prune(now+30*day);
+  assert.equal(db.chart(wan,720,now+30*day).points.length,0);
+  assert.throws(()=>db.chart(wan,0,now));
 });
