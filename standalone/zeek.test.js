@@ -341,3 +341,65 @@ test('interface and VLAN charts persist exact byte deltas without sampling gaps,
   assert.equal(db.chart(wan,720,now+30*day).points.length,0);
   assert.throws(()=>db.chart(wan,0,now));
 });
+
+test('local app matching respects suffixes, original exclusions and traffic direction',()=>{
+  const {classify}=require('./apps');
+  const flow={direction:'Outbound',port:443,host:'Video.NFLXVIDEO.net.'};
+  assert.equal(classify(flow),'netflix');
+  for (const patch of [{host:'redirector.googlevideo.com'},{host:'notyoutube.com'},{host:'youtube.com.example.org'},
+    {host:'bad..youtube.com'},{host:undefined},{port:53},{service:'dns'},{direction:'Inbound'}])
+    assert.equal(classify({...flow,...patch}),'unknown');
+});
+
+test('application minutes deduplicate activity and cumulative counters across restart',t=>{
+  const {openHistory}=require('./zeek/history');
+  const file=join(directory(t),'applications.sqlite');
+  const now=Date.UTC(2026,11,1,1,0,30);
+  const intf={name:'lan0',type:'lan',uuid:'lan'};
+  const clients=['01','02'].map((id,i)=>({mac:'02:00:00:00:00:'+id,intf:'lan',ipv4:'10.0.0.'+(i+2)}));
+  const c={uid:'a',ts:now/1000-60,du:1,sh:clients[0].ipv4,smac:clients[0].mac,dp:443,sp:[55000],pr:'tcp',
+    dh:'192.0.2.1',host:'www.youtube.com',ob:10,rb:100,ongoing:true};
+  const other={...c,uid:'b',sh:clients[1].ipv4,smac:clients[1].mac};
+  const parallel={...c,uid:'c',ongoing:false};
+  let db=openHistory(file);
+  const put=rows=>db.ingest({rows},intf,clients,now);
+  put([c,other,parallel]);
+  db.close();
+  db=openHistory(file);
+  t.after(()=>db.close());
+  const final={...c,du:50,ongoing:false,rb:450};
+  put([final,other,parallel]);
+  put([final,other,parallel]);
+  for (const range of [1,24,168,720]) {
+    const [a]=db.applications(range,null,now).apps;
+    assert.equal(a.minutes,3);
+    assert.equal(a.connections,3);
+    assert.equal(a.download,650);
+    assert.equal(a.upload,30);
+    assert.equal(a.devices,2);
+    assert.equal(a.top[0].target,c.smac);
+    assert.equal(db.applications(range,c.smac,now).apps[0].minutes,2);
+  }
+  db.prune(now+2*86400000);
+  assert.equal(db.applications(1,null,now+2*86400000).apps.length,0);
+  assert.equal(db.applications(720,null,now+2*86400000).apps[0].minutes,3);
+  db.prune(now+31*86400000);
+  assert.equal(db.applications(720,null,now+31*86400000).apps.length,0);
+});
+
+test('existing device flows populate application reports exactly once',t=>{
+  const {openHistory}=require('./zeek/history');
+  const file=join(directory(t),'upgrade.sqlite'),now=Date.now();
+  const old=new (require('node:sqlite').DatabaseSync)(file);
+  old.exec('CREATE TABLE history(target TEXT,identity TEXT,activity REAL,body TEXT,PRIMARY KEY(target,identity))');
+  for (const target of ['self','02:00:00:00:00:01']) old.prepare('INSERT INTO history VALUES(?,?,?,?)').run(
+    target,'a',now/1000,JSON.stringify({direction:'Outbound',host:'open.spotify.com',upload:50,download:200}));
+  old.close();
+  for (let i=0;i<2;i++) {
+    const db=openHistory(file);
+    const [app]=db.applications(24,null,now).apps;
+    assert.equal(app.download,200);
+    assert.equal(app.name,'Spotify');
+    db.close();
+  }
+});

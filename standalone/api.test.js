@@ -728,6 +728,16 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.focus('#historyCursor');
   await page.keyboard.press('Home');
   assert.match(await page.textContent('#historyDetail'),/No readings/);
+  await visit('Application Usage');
+  await page.click('#usageRows summary:has-text("Unclassified")');
+  assert.equal(await page.locator('#usageRows button span').textContent(),'<b>Phone</b>');
+  await page.click('#usageRows button');
+  await page.waitForSelector('#usageRows summary');
+  assert.equal(await page.inputValue('#usageDevice'),mac);
+  await page.selectOption('#usageCategory','Other');
+  await page.click('#usageRange button[value="720"]');
+  await page.waitForSelector('#usageDown:text("KiB")');
+  assert.ok(!await page.isVisible('#usageRows button'));
   await visit('Devices');
   await page.getByRole('button',{name:'Schedule',exact:true}).click();
   await page.click('#addWindow');
@@ -862,6 +872,7 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.ok(!await page.isVisible('#navigation'));
   assert.equal(await page.locator('#devices tr').count(),0);
   assert.equal(await page.locator('#flows tr').count(),0);
+  assert.equal(await page.locator('#usageRows details').count(),0);
   assert.equal(await page.locator('#speedRows tr').count(),0);
 });
 
@@ -938,6 +949,31 @@ test('only signed-in users can request Ubuntu LAN or ping and DNS tests',async t
   assert.equal((await request('/v1/lan-test',{run:true})).status,400);
   assert.equal((await request('/v1/lan-test',{run:true,peer:'10.0.0.8'})).status,202);
   assert.equal((await request('/v1/quality/run',{target:'1.1.1.1'})).status,202);
+});
+
+test('application reports require login and reveal aggregate device usage only',async t=>{
+  const {request,login,collect,batch,snapshot}=await fixture(t);
+  const path='/v1/app-usage/';
+  assert.equal((await request(path+'24/all')).status,401);
+  batch.rows[0].ts-=15;
+  batch.rows[0].host='r1.googlevideo.com';
+  await collect();
+  snapshot.devices=[];
+  await login();
+  for (const invalid of ['2/all','24/self','24/invalid']) assert.equal((await request(path+invalid)).status,400);
+  assert.equal((await request(path+'24/02:00:00:00:00:08')).status,404);
+  for (const period of [1,24,168,720]) {
+    for (const scope of ['all',mac]) {
+      const report=await (await request(path+period+'/'+scope)).json();
+      assert.deepEqual(report.saved,[mac]);
+      const [item]=report.apps;
+      assert.equal(item.name,'YouTube');
+      assert.equal(item.category,'Streaming');
+      assert.equal(item.download,1024);
+      assert.equal(item.top[0].target,mac);
+      assert.doesNotMatch(JSON.stringify(report),/googlevideo|192\.0\.2\.1/);
+    }
+  }
 });
 
 test('traffic history authenticates, scopes devices and rejects unsupported ranges',async t=>{

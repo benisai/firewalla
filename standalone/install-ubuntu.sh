@@ -102,9 +102,11 @@ launch_trial() {
 }
 interactive=0
 history_upgrade=0
-if [[ ${1:-} == --traffic-history ]]; then history_upgrade=1; fi
+if [[ ${1:-} == --traffic-history || ${1:-} == --app-usage ]]; then history_upgrade=1; fi
+usage_upgrade=0
+if [[ ${1:-} == --app-usage ]]; then usage_upgrade=1; fi
 zeek_interface=
-if [[ ${1:-} == --lans || ${1:-} == --segments || ${1:-} == --multi-wan || ${1:-} == --policy-routing || ${1:-} == --addressing || ${1:-} == --nat || ${1:-} == --ipv6 || ${1:-} == --local-dns || ${1:-} == --wg-server || ${1:-} == --wg-client || ${1:-} == --openvpn || ${1:-} == --vpn-routing || ${1:-} == --vpn-kill-switch || ${1:-} == --site-to-site || ${1:-} == --dashboard || ${1:-} == --traffic-history ]]; then shift; set -- --vlans "$@"; fi
+if [[ ${1:-} == --lans || ${1:-} == --segments || ${1:-} == --multi-wan || ${1:-} == --policy-routing || ${1:-} == --addressing || ${1:-} == --nat || ${1:-} == --ipv6 || ${1:-} == --local-dns || ${1:-} == --wg-server || ${1:-} == --wg-client || ${1:-} == --openvpn || ${1:-} == --vpn-routing || ${1:-} == --vpn-kill-switch || ${1:-} == --site-to-site || ${1:-} == --dashboard || ${1:-} == --traffic-history || ${1:-} == --app-usage ]]; then shift; set -- --vlans "$@"; fi
 case ${1:-} in
   --bundle|--check|--preflight)
     work=$(mktemp -d "${TMPDIR:-/tmp}/firewalla.XXXXXXXX")
@@ -182,7 +184,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -538,7 +540,12 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       endpoint=traffic/24/interface/lan0
       feature='Traffic History'
     fi
-    changes=(sensor/retentionCore.js standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
+    if (( usage_upgrade )); then
+      panel=appUsage
+      endpoint=app-usage/24/all
+      feature='Application Usage'
+    fi
+    changes=(sensor/retentionCore.js standalone/apps.js standalone/app-domains.json standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
     if [[ $1 == --vlans ]]; then
       changes+=("${lanModules[@]}" firerouter/core/{standalone,ubuntu-network}.js firerouter/plugins/interface/vlan.js standalone/{doh,native-dns,dns-policy,vlans,policies,sensors,security,qos}.js)
     fi
@@ -566,7 +573,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     if [[ $(redis-cli --raw exists host:active:mac) == 1 && $(redis-cli --raw get firewalla:standalone:host-index) != v1 ]]; then
       die 'Existing Firewalla host index. Use a dedicated Redis database. No files changed.'
     fi
-    changes=("${lanModules[@]}" standalone/vlans.js firerouter/plugins/interface/vlan.js sensor/retentionCore.js "${flowModules[@]}" "${hostModules[@]}" platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
+    changes=("${lanModules[@]}" standalone/vlans.js firerouter/plugins/interface/vlan.js sensor/retentionCore.js standalone/apps.js standalone/app-domains.json "${flowModules[@]}" "${hostModules[@]}" platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js
       net2/{InterfaceView,SysManager,Firewalla}.js standalone/{runtime,system,bundle-integrity,check-runtime,sensors,main,monitor,speed}.js
       "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js alarm/AlarmCore.js standalone/alerts.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
   fi

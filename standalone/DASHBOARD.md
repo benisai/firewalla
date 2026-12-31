@@ -86,6 +86,7 @@ by POST /v1/session with a JSON key field. POST /v1/session/logout ends it.
 
 | Authenticated request | Result |
 |---|---|
+| GET /v1/app-usage/:hours/:device | Use 1, 24, 168 or 720 hours and all or an active or saved MAC address |
 | GET /v1/traffic/:hours/:kind/:name | Use 1, 24, 168 or 720 hours with interface/name or device/MAC |
 | GET /v1/system/resources | CPU busy time between readings, memory and load averages |
 | POST /v1/system/reboot | Requires an authenticated administrator, explicit confirmation and a confirmed router outside setup |
@@ -119,6 +120,7 @@ local sign-in.
 | Dashboard | Devices, notifications, rules, 12-hour performance timeline, CPU, memory, load, traffic and link summary |
 | Settings | Confirm a router reboot. Network access stops briefly. Sign back in after startup. |
 | Devices | Search, filters, approvals, quarantine and blocking, 12 devices per page |
+| Application Usage | Ranked apps, transfer totals, observed minutes and top devices |
 | Traffic History | Interface and device volume by interval, period totals and top devices |
 | Network | Interface traffic, roles, addresses, link state and counters |
 | Flows | Connections by device, history and pagination |
@@ -162,6 +164,16 @@ when multiple sites use one IP. Direct TLS and HTTP names take precedence.
 By default, details expire after 24 hours or when the shared 500,000-row cap is reached.
 Hourly totals cover the current hour and 23 prior hours. Daily totals cover today
 and six prior UTC days. Missing intervals can also mean capture was offline.
+
+## Application Usage
+
+Open **Application Usage** from the menu or the Top devices section in **Traffic History**. Select all devices or one device, choose a period and optionally filter by category. Apps are ranked by combined transfer volume. Each blue and orange bar shows the share of the filtered total downloaded and uploaded. Expand an app to see connection counts, the last observation and up to ten leading devices. Select a device to filter the report.
+
+A device-minute means that one device recorded activity for an app during one minute. Multiple updates in that minute count once. Two devices using the same app in that minute count twice. Background activity counts, and long connections update in batches. These figures cannot measure foreground screen time.
+
+Only flows attributed to LAN clients by Zeek contribute. Hostnames from TLS, HTTP and DNS hints are estimates of the service used. A DNS lookup alone does not identify app use. Inbound connections, DNS queries and traffic with missing or unmatched names appear under **Unclassified**. Encrypted tunnels and shared infrastructure can limit accuracy. Device totals can differ from WAN counters.
+
+Reports use 60 minute buckets for one hour and hourly buckets for longer periods, including the current partial interval. The first upgrade imports retained device flows at their last recorded activity time. Details already pruned from storage cannot be reconstructed. New bytes are counted as Zeek reports them using the identity available at that time.
 
 ## Traffic History
 

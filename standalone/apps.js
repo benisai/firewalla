@@ -47,6 +47,19 @@ function selected(r) {
   return apps.filter(a=>r.type==='app'?a.id===r.target:a.category===r.target);
 }
 const matches=(app,host)=>matchDomain(app.include,host)&&!matchDomain(app.exclude,host);
+// Classify locally using the same service domains and exclusions as app rules.
+// A DNS request or a name offered to a local server is not an app connection.
+const classifications=new Map();
+function classify(flow) {
+  if (flow.direction!=='Outbound'||flow.port===53||flow.service==='dns'||typeof flow.host!=='string') return 'unknown';
+  const host=flow.host.toLowerCase().replace(/\.$/,'');
+  if (!isLocalDomainSuffixValid(host)) return 'unknown';
+  if (!classifications.has(host)) {
+    if (classifications.size>=4096) classifications.clear();
+    classifications.set(host,apps.find(app=>matches(app,host))?.id||'unknown');
+  }
+  return classifications.get(host);
+}
 const extraLimit=8;
 function hosts(r,cache) {
   const list=selected(r);
@@ -107,4 +120,4 @@ function targets(r,cache) {
     if (publicAddress(ip,interfaces)) ips.add(ip);
   return [...ips].sort();
 }
-module.exports={catalog,describe,managed,selected,extraLimit,hosts,observations,discover,targets};
+module.exports={classify,catalog,describe,managed,selected,extraLimit,hosts,observations,discover,targets};

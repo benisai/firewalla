@@ -11,6 +11,7 @@ for (const range of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169
 }
 const linkRates = require('../../sensor/linkRates');
 const {project} = require('./flows');
+const {classify,catalog}=require('../apps');
 
 const {Intervals,addTraffic,mergeTraffic} = require('../../net2/flowStats');
 const {subtractPrevious} = require('../../net2/zeekRecords');
@@ -68,6 +69,70 @@ function openHistory(file, limit = capacity) {
         SUM(json_extract(body,'$.upload')),SUM(json_extract(body,'$.download')),COUNT(*)
         FROM history GROUP BY 1,2;
       COMMIT;`);
+  }
+  // Maintain AppTimeUsageSensor's per-device minute buckets locally. One
+  // 60-bit mask per application and hour avoids retaining visited domains.
+  const migrateApps=!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_usage'").get();
+  if (migrateApps) db.exec(`BEGIN IMMEDIATE;
+    CREATE TABLE app_usage(
+      unit INTEGER, start INTEGER, target TEXT, app TEXT, upload INTEGER, download INTEGER,
+      connections INTEGER, seen INTEGER, active INTEGER, PRIMARY KEY(unit,start,target,app)
+    ) WITHOUT ROWID;`);
+  const addApp=db.prepare(`INSERT INTO app_usage VALUES(?,?,?,?,?,?,?,?,1 << ?)
+    ON CONFLICT(unit,start,target,app) DO UPDATE SET
+      upload=upload+excluded.upload,download=download+excluded.download,
+      connections=connections+excluded.connections,seen=MAX(seen,excluded.seen),active=active | excluded.active`);
+  function recordApp(target,activity,flow,bytes,connections,now) {
+    const id=classify(flow),seen=Math.floor(activity);
+    const minute=ticks.getIntervalTick(activity,60);
+    const put=unit=>addApp.run(unit,ticks.getIntervalTick(activity,unit),target,id,bytes.upload,bytes.download,
+      connections,seen,(minute/60)%60);
+    put(hour);
+    if (minute>=chartStart(now,1)) put(60);
+  }
+  if (migrateApps) {
+    try {
+      // Older aggregate totals have no host evidence. Replay only retained
+      // device rows, once, with their last known activity and cumulative bytes.
+      const now=Date.now();
+      const rows=db.prepare("SELECT target,activity,body FROM history WHERE target!='self' AND activity>=?");
+      for (const row of rows.iterate(chartStart(now,720))) {
+        const flow=JSON.parse(row.body);
+        recordApp(row.target,row.activity,flow,flow,1,now);
+      }
+      db.exec('COMMIT');
+    } catch(err) { db.exec('ROLLBACK'); db.close(); throw err; }
+  }
+  db.function('observed_minutes',{useBigIntArguments:true,deterministic:true},bits=>{
+    let count=0;
+    while (bits) {bits &= bits-1n;count++;}
+    return count;
+  });
+  const removeApps=db.prepare('DELETE FROM app_usage WHERE unit=? AND start<?');
+  const appRows=db.prepare(`SELECT app,target,SUM(upload) AS upload,SUM(download) AS download,
+      SUM(connections) AS connections,MAX(seen) AS seen,SUM(observed_minutes(active)) AS minutes
+    FROM app_usage WHERE unit=? AND start BETWEEN ? AND ? AND (? IS NULL OR target=?)
+    GROUP BY app,target ORDER BY SUM(upload+download) DESC,target`);
+  function applications(range,target,now) {
+    if (!chartRanges.has(range)) throw RangeError('Unsupported application range');
+    const start=chartStart(now,range),end=Math.floor(now/1000),items=new Map();
+    for (const row of appRows.iterate(range===1?60:hour,start,end,target,target)) {
+      const id=row.app;
+      if (!items.has(id)) {
+        const entry=catalog.apps.find(a=>a.id===id);
+        items.set(id,{id,name:entry?.name||'Unclassified',category:catalog.categories[entry?.category]||'Other',
+          upload:0,download:0,connections:0,minutes:0,seen:0,devices:0,top:[]});
+      }
+      const item=items.get(id);
+      mergeTraffic(item,row);
+      item.minutes+=row.minutes;
+      item.connections+=row.connections;
+      item.seen=Math.max(item.seen,row.seen);
+      item.devices++;
+      if (item.top.length<10) item.top.push(row);
+    }
+    const apps=[...items.values()].sort((a,b)=>b.upload+b.download-a.upload-a.download||a.id.localeCompare(b.id));
+    return {start,end,apps};
   }
   const valid = p=>p && [1,3,7,14,30].includes(p.days) && [50000,100000,250000,500000].includes(p.rows);
   const savedPrefs=db.prepare('SELECT days,rows FROM retention WHERE id=1').get();
@@ -181,6 +246,8 @@ function openHistory(file, limit = capacity) {
     forget.run(now-7*day*1000);
     capEvidence.run();
     trimUsage.run(now-33*day*1000);
+    removeApps.run(60,chartStart(now,1));
+    removeApps.run(hour,chartStart(now,720));
     trimMinutes.run(chartStart(now,1));
     trimTotals.run(chartStart(now,720));
     trimRates.run(now-day*1000);
@@ -270,6 +337,7 @@ function openHistory(file, limit = capacity) {
               if (device && isIPv4(remote) && !nonInternet.check(remote) && !clients.has(remote) &&
                   !intf.addresses?.has(remote) && remote!==intf.ip_address)
                 charge.run(new Date(activity*1000).setHours(0,0,0,0),target,bytes.upload,bytes.download);
+              if (device) recordApp(target,activity,flow,bytes,old?0:1,now);
               recordBytes(target,activity,bytes.upload,bytes.download,old ? 0 : 1);
             }
           }
@@ -302,7 +370,7 @@ function openHistory(file, limit = capacity) {
     if (prefs.days<7) return targets;
     return [...new Set([...targets,...older.all(now/1000-prefs.days*day).map(row=>row.target)])].sort();
   }
-  return {storage,configure,compact,maintain,ingest,prune,fingerprints,usage,page,targets,chart,recordLinks,bandwidth,close:()=>db.close()};
+  return {storage,configure,compact,maintain,ingest,prune,fingerprints,usage,page,targets,chart,applications,recordLinks,bandwidth,close:()=>db.close()};
 }
 
 module.exports = {openHistory,interfaceTarget,chartRanges,capacity,maxPages:Math.ceil(capacity/pageSize)};

@@ -344,6 +344,17 @@ function createApp({digest, store, deviceControl = control, now = Date.now, read
       res.status(503).json({error:'Waiting for a recent FireMain snapshot'});
     }
   });
+  app.get('/v1/app-usage/:hours/:device',(req,res)=>{
+    const {hours,device}=req.params,range=Number(hours);
+    if (String(range)!==hours||!chartRanges.has(range)) return res.sendStatus(400);
+    const target=device==='all'?null:device.toUpperCase();
+    if (target&&!validMac(target)) return res.sendStatus(400);
+    const at=now(),saved=history.targets(at,true);
+    const {devices,offlineDevices}=res.locals.snapshot;
+    if (target&&!saved.includes(target)&&![...devices,...offlineDevices].some(d=>d.mac===target))
+      return res.sendStatus(404);
+    res.json({...history.applications(range,target,at),saved});
+  });
   app.get('/v1/traffic/:hours/:kind/:name',(req,res)=>{
     const {kind,name,hours}=req.params,range=Number(hours);
     if (String(range)!==hours||!chartRanges.has(range)) return res.sendStatus(400);

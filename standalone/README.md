@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 10B
+## Project checklist through Phase 10C
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -46,6 +46,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [ ] Verify two Ubuntu sites, traffic in both directions, prefix isolation, peer outage and reboot recovery.
 - [x] 10A. [Openwalla dashboard redesign](../CHG-NOTES/phase-10a-dashboard.md). Upgrade a confirmed router with `sudo bash install-firewalla-ubuntu.sh --dashboard`.
 - [x] 10B. [Historical traffic charts](../CHG-NOTES/phase-10b-traffic-history.md) for interfaces and devices with ranked usage.
+- [x] 10C. [Application usage reports](../CHG-NOTES/phase-10c-app-usage.md) with local app matching, category and device filters and persistent reports.
+- [ ] Compare a known app on a LAN device against Zeek flows on Ubuntu and check the report after reboot.
 - [ ] Verify traffic history across an Ubuntu reboot and compare WAN and routed VLAN totals with live counters.
 - [ ] Verify resource gauges and a confirmed reboot on the Ubuntu router during a maintenance window.
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
@@ -1007,3 +1009,9 @@ After connecting, check `sudo wg show fwsite0`, `ip -4 route show dev fwsite0` a
 Run `sudo bash install-firewalla-ubuntu.sh --traffic-history` on a managed router. On 10A this updates the API, local archive and dashboard, restarting FireApi and ending active dashboard sessions. Earlier supported routers use the cumulative network upgrade. Interactive installation includes the charts.
 
 FireApi records traffic every 15 seconds without requiring an open browser. The existing flows.sqlite stores minute totals for the current hour window and hourly totals for up to 30 days independently of raw flow retention. No additional daemon, package or cloud account is required. See [Traffic History](DASHBOARD.md#traffic-history).
+
+### Phase 10C — Application usage reports
+
+Run `sudo bash install-firewalla-ubuntu.sh --app-usage`. A managed 10A or 10B installation uses the API-only upgrade and signs out active sessions. Older supported routers use the cumulative network upgrade. Interactive installs include the report.
+
+Configure Zeek on the monitored LAN for device attribution. The report works independently of blocking rules. FireApi stores minute totals for an hour and hourly totals for 30 days in flows.sqlite. First startup imports retained device records once. The report tables contain app IDs and device aggregates without hostnames. See [Application Usage](DASHBOARD.md#application-usage).

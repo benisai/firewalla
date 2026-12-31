@@ -537,10 +537,10 @@ fieldset,.bar>label,.bar>div{min-width:0;max-width:100%}
 /* Historical traffic */
 #historyPanel{scroll-margin-top:72px}
 #historySource{width:min(100%,330px);text-overflow:ellipsis}
-#historyRange,.historyTotals{display:grid;gap:4px;margin:16px 0;grid-template-columns:repeat(4,minmax(0,1fr))}
-#historyRange{background:var(--bg);padding:4px;border-radius:12px}
-#historyRange button{border:0;background:transparent;color:var(--muted);padding:9px 0;font-size:13px}
-#historyRange [aria-pressed=true]{color:#ff929b;background:rgba(255,77,92,.16)}
+.usageRange,.historyTotals{display:grid;gap:4px;margin:16px 0;grid-template-columns:repeat(4,minmax(0,1fr))}
+.usageRange{background:var(--bg);padding:4px;border-radius:12px}
+.usageRange button{border:0;background:transparent;color:var(--muted);padding:9px 0;font-size:13px}
+.usageRange [aria-pressed=true]{color:#ff929b;background:rgba(255,77,92,.16)}
 .historyTotals{grid-template-columns:repeat(3,minmax(0,1fr));font-size:13px;color:var(--muted)}
 .historyTotals div:first-child{color:var(--blue)}
 .historyTotals div:nth-child(2){color:var(--orange)}
@@ -553,4 +553,20 @@ fieldset,.bar>label,.bar>div{min-width:0;max-width:100%}
 #historyTop strong{overflow-wrap:anywhere}
 #historyTop small{grid-column:span 2;color:var(--muted)}
 #historyTop b{color:#8ec6ff}
-@media(max-width:480px){.historyAxis span:nth-child(even){display:none}#historyRange button{font-size:12px}}
+@media(max-width:480px){.historyAxis span:nth-child(even){display:none}.usageRange button{font-size:12px}}
+
+/* Application usage */
+#appUsage{scroll-margin-top:72px}
+#appUsage .bar select{max-width:min(100%,300px)}
+#usageRows{margin:12px 0 16px}
+#usageRows details{padding:14px 0;border-top:1px solid var(--border)}
+#usageRows summary{display:grid;grid-template-columns:1fr auto;gap:3px 12px;cursor:pointer;font-size:15px}
+#usageRows summary::after{content:'+';grid-area:1/2;justify-self:end;color:var(--blue);font-size:18px}
+#usageRows details[open] summary::after{content:'−'}
+#usageRows summary b{grid-area:1/2;margin-right:24px;color:var(--text)}
+#usageRows summary small,#usageRows .appBar{grid-column:1/-1;font-weight:500;letter-spacing:0}
+#usageRows .appBar{display:block;width:100%;height:7px;border-radius:6px;background:var(--border);margin:6px 0}
+#usageRows p{color:var(--muted);font-size:13px;margin:10px 0}
+#usageRows button{display:flex;justify-content:space-between;gap:8px;width:100%;margin-top:6px;text-align:left;overflow-wrap:anywhere}
+#usageRows button small{white-space:nowrap}
+@media(max-width:540px){#appUsage .bar select{width:100%;max-width:100%}#usageRows summary{font-size:14px}}

@@ -33,6 +33,7 @@
     <a href="#/nat" aria-label="NAT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18l-5-5M21 17H3l5 5"/></svg>NAT</a>
     <a href="#/addressing" aria-label="Addressing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3zM3 14h18v6H3zM6 7h2m-2 10h2M12 10v4"/></svg>Addressing</a>
     <a href="#/vlans" aria-label="VLANs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v5H8zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"/></svg>VLANs</a>
+    <a href="#/app-usage" aria-label="Application Usage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10H12zM16 2v6h6a10 10 0 0 0-6-6Z"/></svg>Application Usage</a>
     <a href="#/traffic" aria-label="Traffic History"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 17v-5m5 5V5m5 12V9"/></svg>Traffic History</a>
     <a href="#/flows" aria-label="Flows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m4 4-4 4 M21 17H4l4 4m-4-4 4-4"/></svg>Flows</a>
     <a href="#/adblock" aria-label="Ad Block"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M6 18 18 6"/></svg>Ad Block</a>
@@ -379,9 +380,27 @@
       <canvas id="trafficChart" aria-label="Receive and transmit rates in Mbps"></canvas>
       <div class="bar"><span id="trafficInfo" role="status"></span><a id="historyLink" href="#/traffic">Traffic History ›</a></div>
     </section>
+    <section class="panel" data-pages="app-usage" hidden id="appUsage">
+      <div class="bar"><h2>Usage by app</h2>
+        <select id="usageDevice" aria-label="Report device"><option value="all">All devices</option></select>
+        <select id="usageCategory" aria-label="Application category"><option value="">All categories</option></select>
+      </div>
+      <div id="usageRange" class="usageRange" role="group" aria-label="Report period">
+        <button value="1" aria-pressed="false">1 hour</button><button value="24" aria-pressed="true">24 hours</button>
+        <button value="168" aria-pressed="false">7 days</button><button value="720" aria-pressed="false">30 days</button>
+      </div>
+      <div class="historyTotals">
+        <div>↓ Download<strong id="usageDown">—</strong></div>
+        <div>↑ Upload<strong id="usageUp">—</strong></div>
+        <div>Total<strong id="usageTotal">—</strong></div>
+      </div>
+      <p id="usageStatus" class="historyHelp" role="status"></p>
+      <div id="usageRows"></div>
+      <small>Zeek estimates apps from hostnames observed on the monitored LAN. Background traffic counts. Each device adds one minute per app for each minute with recorded activity. This can exceed elapsed time.</small>
+    </section>
     <section class="panel" data-pages="traffic" hidden id="historyPanel">
       <div class="bar"><h2>Data usage</h2><select id="historySource" aria-label="Interface or device"></select></div>
-      <div id="historyRange" role="group" aria-label="History period">
+      <div id="historyRange" class="usageRange" role="group" aria-label="History period">
         <button value="1" aria-pressed="false">1 hour</button><button value="24" aria-pressed="true">24 hours</button>
         <button value="168" aria-pressed="false">7 days</button><button value="720" aria-pressed="false">30 days</button>
       </div>
@@ -398,7 +417,7 @@
       <small id="historyNote"></small>
     </section>
     <section class="panel" data-pages="traffic" hidden>
-      <h2>Top devices</h2>
+      <div class="bar"><h2>Top devices</h2><a href="#/app-usage">Application Usage ›</a></div>
       <p class="historyHelp">Across all Zeek captures for this period. Choose a device to see its history.</p>
       <div id="historyTop"></div>
     </section>

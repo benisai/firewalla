@@ -79,6 +79,7 @@ function refreshPage() {
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'dashboard') refreshDashboardOverview();
   if (page === 'traffic') refreshHistory();
+  if (page === 'app-usage') loadUsage();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
   if (page==='vpn-routing' && !vpnState) loadVpnRoutes();
@@ -236,6 +237,11 @@ function session(active) {
     el('dashboardPerfLabels').replaceChildren();
     for (const id of ['dashboardCpu','dashboardMem','dashboardLoad']) el(id).textContent = '—';
     for (const id of ['gaugeCpu','gaugeMem','gaugeLoad']) el(id).style.setProperty('--pct','0');
+    usageSeq++;
+    usageHours=24;
+    el('usageDevice').replaceChildren(new Option('All devices','all'));
+    el('usageCategory').replaceChildren(new Option('All categories',''));
+    clearUsage('');
     historySeq++;
     historySelection='';
     historyHours=24;
@@ -1542,6 +1548,108 @@ async function refreshDashboardOverview() {
     }
   } catch (_) {}
 }
+
+let usageSeq=0,usageHours=24,usageReport=null;
+function clearUsage(message) {
+  usageReport=null;
+  el('usageRows').replaceChildren();
+  el('usageStatus').textContent=message;
+  for (const id of ['usageDown','usageUp','usageTotal']) el(id).textContent='—';
+}
+function drawUsage() {
+  if (!usageReport) return;
+  const {apps,labels}=usageReport;
+  const category=el('usageCategory').value;
+  const selected=apps.filter(a=>!category||category===a.category);
+  const sum=field=>selected.reduce((n,a)=>n+a[field],0);
+  const down=sum('download'),up=sum('upload'),total=down+up;
+  el('usageDown').textContent=bytes(down);
+  el('usageUp').textContent=bytes(up);
+  el('usageTotal').textContent=bytes(total);
+  const known=selected.filter(a=>a.id!=='unknown').length;
+  const live=data.zeek?.state==='running'&&!data.zeek.flowError;
+  el('usageStatus').textContent=(live?'':'Capture offline · ')+(selected.length?
+    known+' identified '+(known===1?'app':'apps')+' · '+sum('connections').toLocaleString()+' connections':
+    'No recorded device traffic for this period.');
+  const rows=el('usageRows');
+  const expanded=new Set([...rows.querySelectorAll('details[open]')].map(d=>d.dataset.app));
+  const focused=rows.contains(document.activeElement)?document.activeElement.closest('details')?.dataset.app:null;
+  rows.replaceChildren();
+  function add(parent,tag,text) {
+    const node=document.createElement(tag);
+    if (text!==undefined) node.textContent=text;
+    parent.append(node);
+    return node;
+  }
+  for (const a of selected) {
+    const details=add(rows,'details');
+    details.dataset.app=a.id;
+    details.open=expanded.has(a.id);
+    const summary=add(details,'summary');
+    add(summary,'span',a.name);
+    add(summary,'b',bytes(a.download+a.upload));
+    const share=total?100*(a.download+a.upload)/total:0;
+    add(summary,'small',a.category+' · '+share.toFixed(1)+'% · '+a.devices+(a.devices===1?' device':' devices'));
+    const track=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    summary.append(track);
+    track.setAttribute('class','appBar');
+    track.setAttribute('aria-hidden','true');
+    for (const [offset,value,color] of [[0,a.download,'blue'],[a.download,a.upload,'orange']]) {
+      const segment=document.createElementNS(track.namespaceURI,'rect');
+      segment.setAttribute('x',100*offset/(total||1)+'%');
+      segment.setAttribute('width',100*value/(total||1)+'%');
+      segment.setAttribute('height','100%');
+      segment.setAttribute('fill','var(--'+color+')');
+      track.append(segment);
+    }
+    add(summary,'small','↓ '+bytes(a.download)+'   ↑ '+bytes(a.upload));
+    add(details,'p',a.minutes.toLocaleString()+' device-minutes · '+a.connections.toLocaleString()+
+      ' connections · Last seen '+new Date(a.seen*1000).toLocaleString());
+    if (a.id==='unknown') add(details,'p','No matching local app signature. Includes DNS, inbound and unnamed traffic.');
+    if (el('usageDevice').value==='all') {
+      if (a.devices>10) add(details,'p','Top 10 devices');
+      for (const device of a.top) {
+        const button=add(details,'button');
+        add(button,'span',labels.get(device.target)||device.target);
+        add(button,'small',bytes(device.upload+device.download)+' · '+device.minutes+' min');
+        button.onclick=()=>{
+          el('usageDevice').value=device.target;
+          el('usageDevice').focus({preventScroll:true});
+          el('appUsage').scrollIntoView();
+          loadUsage(true);
+        };
+      }
+    }
+    if (focused===a.id) summary.focus({preventScroll:true});
+  }
+}
+async function loadUsage(changed=false) {
+  const seq=++usageSeq;
+  const menu=el('usageDevice'),target=menu.value;
+  for (const b of el('usageRange').children) b.setAttribute('aria-pressed',String(Number(b.value)===usageHours));
+  if (changed) clearUsage('Loading report…');
+  const response=await api('/v1/app-usage/'+usageHours+'/'+encodeURIComponent(target)).catch(()=>null);
+  const info=response?.ok?await response.json().catch(()=>null):null;
+  if (seq!==usageSeq||page!=='app-usage'||el('dashboard').hidden) return;
+  if (response?.status===401) return session(false);
+  if (!info) return clearUsage('Application report unavailable. Try refreshing.');
+  const labels=new Map();
+  for (const d of [...data.devices,...(data.offlineDevices||[])]) labels.set(d.mac,d.name||d.mac);
+  for (const mac of info.saved) if (!labels.has(mac)) labels.set(mac,mac);
+  menu.replaceChildren(new Option('All devices','all'));
+  for (const [mac,name] of labels) menu.add(new Option(name===mac?mac:name+' · '+mac,mac));
+  menu.value=target;
+  const filter=el('usageCategory'),category=filter.value;
+  const categories=new Set(info.apps.map(a=>a.category));
+  filter.replaceChildren(new Option('All categories',''));
+  for (const name of [...categories].sort()) filter.add(new Option(name,name));
+  if (categories.has(category)) filter.value=category;
+  usageReport={...info,labels};
+  drawUsage();
+}
+el('usageCategory').onchange=drawUsage;
+el('usageDevice').onchange=()=>loadUsage(true);
+for (const button of el('usageRange').children) button.onclick=()=>{usageHours=Number(button.value);loadUsage(true);};
 
 let historySeq=0,historyHours=24,historySelection='',historyData=null;
 const historyButtons=[...el('historyRange').querySelectorAll('button')];
