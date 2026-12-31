@@ -5,14 +5,14 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
 For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing and a VPN kill switch (9A–9E). Running without flags selects observation only.
+It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). Running without flags selects observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-9e) tracks live
-hardware checks separately. **Current phase — 9E. Next proposed phase — 9F.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-9f) tracks live
+hardware checks separately. **Current phase — 9F. Next proposed phase — 10A.**
 
 ### Phase 1 — Repository audit
 
@@ -112,7 +112,7 @@ hardware checks separately. **Current phase — 9E. Next proposed phase — 9F.*
 - [x] 9C — [OpenVPN server and client](CHG-NOTES/phase-9c-openvpn.md)
 - [x] 9D — [Per-device VPN routing](CHG-NOTES/phase-9d-vpn-routing.md)
 - [x] 9E — [VPN kill switch](CHG-NOTES/phase-9e-vpn-kill-switch.md)
-- [ ] 9F — Site-to-site VPN
+- [x] 9F — [Site-to-site VPN](CHG-NOTES/phase-9f-site-to-site.md)
 
 ### Phase 10 — Dashboard and reporting
 

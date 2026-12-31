@@ -61,10 +61,13 @@ function changeServer(old,input,ctx) {
   if (action==='enable'&&!value) return s;
   return checkServer(s,ctx);
 }
+function listener(wan,port) {
+  return ['FIREWALLA_IN','-i',wan,'-p','udp','--dport',String(port),'-m','addrtype','--dst-type','LOCAL',
+    '--limit-iface-in','-m','conntrack','--ctstate','NEW','-j','RETURN'];
+}
 function serverPlan(s,{plan:{lan,wan,gateway,network}},dev='fwgs0') {
   const tunnel=subnet(s.address);
-  const filter=[['FIREWALLA_IN','-i',wan,'-p','udp','--dport',String(s.listenPort),'-m','addrtype','--dst-type','LOCAL',
-    '--limit-iface-in','-m','conntrack','--ctstate','NEW','-j','RETURN']];
+  const filter=[listener(wan,s.listenPort)];
   for (const proto of ['udp','tcp']) filter.push(['FIREWALLA_IN','-i',dev,'-s',tunnel.network,'-d',gateway,'-p',proto,'--dport','53','-j','RETURN']);
   const nat=[];
   for (const peer of s.peers) {
@@ -163,7 +166,69 @@ function parseProfile(text) {
     endpoint:host,port:Number(udp),allowedIPs:peer.allowedIPs,keepalive:Number(peer.persistentKeepalive)}};
 }
 const client={id:'client',dev:'fwgc0',empty:defaults,change:changeClient,check:checkClient,plan:clientPlan};
-const roles=[server,client];
+const siteDefaults={revision:0,enabled:false,remote:'',listenPort:51822,endpoint:'',port:51822,publicKey:''};
+function privateLan(n) {
+  return network(n)&&Number(n.split('/')[1])<=30&&
+    ['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'].some(prefix=>new Address4(n).isInSubnet(new Address4(prefix)));
+}
+function checkSite(s,ctx) {
+  if (!exact(s,Object.keys(siteDefaults))||typeof s.enabled!=='boolean'||!Number.isSafeInteger(s.revision)||
+      !keyOK(s.publicKey)||s.publicKey===ctx.publicKey||!port(s.port)||!port(s.listenPort)||s.listenPort<1024||
+      s.endpoint!==''&&!endpoint(s.endpoint)) throw Error('Check peer public key, host and UDP ports');
+  if (!privateLan(s.remote)||ctx.networks.some(n=>overlap(s.remote,n))||
+      isIPv4(s.endpoint)&&overlap(s.remote,s.endpoint+'/32'))
+    throw Error('Use a distinct private IPv4 network outside local routes and the peer endpoint');
+  if (ctx.ports.includes(s.listenPort)) throw Error('UDP port already in use');
+  return s;
+}
+function changeSite(old,input,ctx) {
+  if (!exact(input,['revision','action','value'])||input.revision!==old.revision) throw Error('Refresh site settings');
+  const {action,value}=input,s={...old,revision:old.revision+1};
+  if (action==='key'&&value===true&&!ctx.publicKey&&!s.enabled) return s;
+  if (action==='enable'&&typeof value==='boolean') {
+    s.enabled=value;
+    if (!value) return s;
+  } else if (action==='save'&&!s.enabled&&exact(value,['remote','listenPort','endpoint','port','publicKey']))
+    Object.assign(s,value);
+  else throw Error('Disconnect before editing and use only public settings');
+  return checkSite(s,ctx);
+}
+function sitePlan(s,{plan:{lan,wan,network,gateway}}) {
+  const dev=site.dev;
+  const filter=[listener(wan,s.listenPort)];
+  for (const [from,to,src,dst] of [[lan,dev,network,s.remote],[dev,lan,s.remote,network]]) {
+    const pair=['FIREWALLA_FWD','-i',from,'-o',to,'-s',src,'-d',dst,'-m','conntrack','--ctdir'];
+    const original=[...pair,'ORIGINAL','--ctstate','NEW,ESTABLISHED','-j'];
+    filter.push([...original,'FIREWALLA_POLICY'],[...original,'ACCEPT'],
+      [...pair,'REPLY','--ctstate','ESTABLISHED,RELATED','-j','ACCEPT']);
+  }
+  return {dev,listenPort:s.listenPort,filter,nat:[],
+    source:gateway,route:[...routeArgs(s.remote,null,dev,'main').slice(1),'src',gateway,'proto','197'],
+    peers:[{publicKey:s.publicKey,allowedIPs:[s.remote],endpoint:s.endpoint?s.endpoint+':'+s.port:undefined,
+      persistentKeepalive:s.endpoint?25:0}]};
+}
+const site={id:'site',dev:'fwsite0',empty:siteDefaults,change:changeSite,check:checkSite,plan:sitePlan};
+const roles=[server,client,site];
+
+// Independent of the link so startup failure cannot send site packets to WAN.
+const siteTable='firewalla_site',siteOwner=runtime+'site-owner';
+function siteGuard(s) {
+  if (!s?.enabled) return null;
+  if (!privateLan(s.remote)) throw Error('Invalid site network');
+  const target='ip '+siteTable;
+  return ['create table '+target,
+    'add chain '+target+' protect { type filter hook forward priority -11; policy accept; }',
+    'add rule '+target+' protect ip daddr '+s.remote+' oifname != "'+site.dev+'" drop',''].join('\n');
+}
+function protectSite(s=read(paths(site).file,null)) {
+  const {classifier,nft}=require('./policy-routing');
+  classifier(siteTable,siteOwner,nft)(siteGuard(s));
+}
+function checkSiteRoute(p) {
+  const routes=JSON.parse(ip('-j','-4','route','show','table','main','dev',p.dev));
+  if (routes.length!==1||routes[0].dst!==p.peers[0].allowedIPs[0]||routes[0].gateway||
+      routes[0].prefsrc!==p.source) throw Error('Site route changed');
+}
 
 function context(role) {
   const plan=render(read(root+'network.json'));
@@ -173,7 +238,10 @@ function context(role) {
   if (role!==server&&wgServer?.enabled) networks.push(subnet(wgServer.address).network);
   if (role!==client&&wgClient?.enabled) networks.push(wgClient.address+'/32');
   const ports=read(root+'nat.json',{items:[]}).items.filter(r=>r.protocol==='udp').map(r=>r.dport);
-  if (role===server||role===client) {
+  const other=read(paths(site).file);
+  if (role!==site&&other?.enabled) { networks.push(other.remote); ports.push(other.listenPort); }
+  if (role===site&&wgServer?.enabled) ports.push(wgServer.listenPort);
+  if (roles.includes(role)) {
     const ovpn=read(root+'openvpn.json');
     if (ovpn?.server.enabled) {
       networks.push(subnet(ovpn.server.address).network);
@@ -188,8 +256,10 @@ function context(role) {
   return {plan,networks,ports};
 }
 function reserved(port) {
-  const s=read(root+'wg-server.json',empty);
-  return s.enabled&&s.listenPort===port;
+  return [server,site].some(role=>{
+    const s=read(paths(role).file);
+    return s?.enabled&&s.listenPort===port;
+  });
 }
 function identity(path,create=false) {
   if (!fs.existsSync(path)) {
@@ -285,12 +355,13 @@ function engine(role,path,keys) {
       configure(p,keys);
       // Replies arrive on the tunnel even though the main default is WAN.
       if (role===client) fs.writeFileSync('/proc/sys/net/ipv4/conf/fwgc0/rp_filter','2\n');
-      ip('address','add',p.address,'dev',p.dev);
+      if (p.address) ip('address','add',p.address,'dev',p.dev);
       ip('link','set','dev',p.dev,'mtu',String(mtu));
       rules(p,true);
       p.installed=true;
       write(path,p);
       ip('link','set','dev',p.dev,'up');
+      if (p.route) { ip(...p.route); checkSiteRoute(p); }
       policy?.route(p.routes);
     } catch(err) {
       if (p.installed) rules(p,false);
@@ -337,7 +408,7 @@ function handle(role,input) {
   if (input==='list') {
     const running=!!old&&owned(old);
     const transfers=running?stats(role.dev):{};
-    const recent=role===client&&running&&profile.recent(old.peers[0],transfers[s.publicKey]?.last);
+    const recent=role!==server&&running&&profile.recent(old.peers[0],transfers[s.publicKey]?.last);
     return {settings:s,publicKey:ctx.publicKey,lan:ctx.plan.network,dns:ctx.plan.gateway,
       running,recent,stats:transfers};
   }
@@ -348,7 +419,12 @@ function handle(role,input) {
   if (role===client&&next.enabled) require('./vpn-routing').sync();
   const keys=current||identity(secret,!s.enabled&&(!s.revision||input.action==='key'||role===server&&!s.peers.length));
   if (next.enabled&&!keys) throw Error('Missing key');
-  transition(old,next.enabled?role.plan(next,ctx):null,engine(role,journal,keys),()=>write(file,next));
+  if (role===site&&next.enabled) protectSite(next);
+  try {
+    transition(old,next.enabled?role.plan(next,ctx):null,engine(role,journal,keys),()=>write(file,next));
+  } finally {
+    if (role===site) protectSite();
+  }
   return handle(role,'list');
 }
 function lifecycle(open) {
@@ -390,11 +466,17 @@ function audit() {
     const expected=role.plan(s,ctx);
     if (JSON.stringify(p.filter)!==JSON.stringify(expected.filter)||JSON.stringify(p.nat)!==JSON.stringify(expected.nat)||
         (expected.listenPort&&Number(wg('show',p.dev,'listen-port'))!==expected.listenPort)||
-        !JSON.parse(ip('-j','-4','addr','show','dev',p.dev))[0].addr_info.some(a=>a.local+'/'+a.prefixlen===expected.address)||
+        expected.address&&!JSON.parse(ip('-j','-4','addr','show','dev',p.dev))[0].addr_info.some(a=>a.local+'/'+a.prefixlen===expected.address)||
         wg('show',p.dev,'allowed-ips').split('\n').map(line=>line.split(/[\s,]+/).sort().join(' ')).sort().join()!==
           expected.peers.map(r=>[r.publicKey,...r.allowedIPs].sort().join(' ')).sort().join())
       throw Error('WireGuard '+role.id+' settings differ');
     for (const row of expected.nat) ipt('-t','nat','-C','POSTROUTING',...row);
+    if (expected.route) {
+      checkSiteRoute(expected);
+      const guard=require('./policy-routing').nft(['-n','list','chain','ip',siteTable,'protect']);
+      if (!fs.existsSync(siteOwner)||!guard.includes('ip daddr '+s.remote+' oifname != "'+site.dev+'" drop'))
+        throw Error('Site protection missing');
+    }
     if (expected.mark) {
       ipt('-t','mangle','-C','PREROUTING',...expected.mark);
       auditRoutes(expected.routes);
@@ -427,20 +509,35 @@ function selftest() {
     ip('link','add','testlan','type','dummy');
     ip('link','set','testlan','up');
     const c=engine(client,temp+'/client-state',clientKey);
+    function handshake(dev) {
+      const deadline=Date.now()+8000;
+      while (!stats(dev)[serverKey.publicKey]?.last) {
+        if (Date.now()>=deadline) throw Error('Isolated WireGuard handshake timed out');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);
+      }
+    }
     const settings={...defaults,enabled:true,address:peer.ip,publicKey:serverKey.publicKey,endpoint:'127.0.0.1',keepalive:1};
     for (const allowedIPs of [['0.0.0.0/0'],['192.0.2.0/24','198.51.100.1/32']]) {
       const plan=clientPlan(checkClient({...settings,allowedIPs},ctx),ctx);
       c.up(plan);
       auditRoutes(plan.routes);
-      const deadline=Date.now()+8000;
-      while (!stats(plan.dev)[serverKey.publicKey]?.last) {
-        if (Date.now()>=deadline) throw Error('Isolated WireGuard handshake timed out');
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);
-      }
+      handshake(plan.dev);
       for (const row of plan.filter) ipt('-C',...row);
       c.down();
     }
+    ip('address','add',ctx.plan.gateway+'/24','dev','testlan');
+    const pair=engine(site,temp+'/site',clientKey);
+    const remote=checkSite({...siteDefaults,enabled:true,remote:'10.191.0.0/24',
+      endpoint:'127.0.0.1',port:p.listenPort,publicKey:serverKey.publicKey},ctx);
+    const guard=require('./policy-routing').classifier(siteTable,temp+'/owner');
+    guard(siteGuard(remote));
+    const linkPlan=sitePlan(remote,ctx);
+    pair.up(linkPlan);
+    handshake(linkPlan.dev);
+    for (const row of linkPlan.filter) ipt('-C',...row);
+    pair.down();
     ops.down();
+    guard(null);
     routing.guards();
   } finally { fs.rmSync(temp,{recursive:true,force:true}); }
 }
@@ -466,7 +563,7 @@ function importClient(path) {
   }
 }
 // The CLI self-test loads vpn-routing, which needs our mark and client interface.
-module.exports={bit,configure,configDir,context,network,overlap,endpoint,rules,ip,ipt,table,auditRoutes,client,changeClient,checkClient,clientPlan,layout,parseProfile,server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};
+module.exports={site,siteGuard,protectSite,bit,configure,configDir,context,network,overlap,endpoint,rules,ip,ipt,table,auditRoutes,client,changeClient,checkClient,clientPlan,layout,parseProfile,server,changeServer,checkServer,serverPlan,transaction,transition,handle,lifecycle,reserved,audit};
 
 if (require.main===module&&process.argv[2]==='import-client') {
   try {

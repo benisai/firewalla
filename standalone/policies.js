@@ -459,6 +459,8 @@ function main(action, arg) {
     require('./vpn-routing').handle(message.vpnRoutes) :
     Object.hasOwn(message||{},'openvpn') && Object.keys(message).length===1 ?
     require('./openvpn').handle(message.openvpn) :
+    Object.hasOwn(message||{},'wgSite') && Object.keys(message).length===1 ?
+    require('./wireguard').handle(require('./wireguard').site,message.wgSite) :
     Object.hasOwn(message||{},'wgClient') && Object.keys(message).length===1 ?
     require('./wireguard').handle(require('./wireguard').client,message.wgClient) :
     Object.hasOwn(message||{},'wgServer') && Object.keys(message).length===1 ?

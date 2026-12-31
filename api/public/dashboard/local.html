@@ -27,6 +27,7 @@
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
     <a href="#/ipv6" aria-label="IPv6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7zM15 8h-3a3 3 0 0 0-3 3v3a3 3 0 1 0 3-3H9"/></svg>IPv6</a>
     <a href="#/wireguard" aria-label="WireGuard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/></svg>WireGuard</a>
+    <a href="#/site-to-site" aria-label="Site-to-site"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h6v8H2zM16 8h6v8h-6zM8 12h8"/></svg>Site-to-site</a>
     <a href="#/openvpn" aria-label="OpenVPN"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/></svg>OpenVPN</a>
     <a href="#/vpn-routing" aria-label="VPN Routing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-6q0-4 4-4h8q4 0 4-4V3m-4 4 4-4 4 4M4 10V3M1 6l3-3 3 3"/></svg>VPN Routing</a>
     <a href="#/nat" aria-label="NAT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18l-5-5M21 17H3l5 5"/></svg>NAT</a>
@@ -155,6 +156,31 @@
     </form>
   </section>
   <p data-pages="openvpn" hidden id="ovError" role="alert"></p>
+  <section class="panel" data-pages="site-to-site" hidden>
+    <div class="bar"><h2>Site-to-site VPN</h2><button id="siteRefresh">Refresh</button><button id="siteToggle" disabled>Connect</button></div>
+    <p id="siteStatus" role="status"></p>
+    <h3>This router</h3>
+    <p>Generate a WireGuard key on each router. Exchange public keys and main LAN networks over a trusted channel.</p>
+    <div class="bar"><label>Main LAN <input id="siteLan" readonly></label>
+      <label>Public key <input id="siteLocal" size="34" readonly></label>
+      <button id="siteKey" disabled>Generate site key</button></div>
+    <form id="siteForm">
+      <fieldset id="siteFields" disabled>
+        <label>Local UDP listen port <input id="siteListen" type="number" min="1024" max="65535" required></label>
+        <h3>Remote router</h3>
+        <label>Remote public key <input id="sitePeer" class="form-control" required maxlength="44" size="34"></label>
+        <div class="bar">
+          <label>Remote LAN <input id="siteRemote" placeholder="10.20.0.0/24" maxlength="18" required></label>
+          <label>Remote hostname or IPv4 <input id="siteEndpoint" maxlength="253" placeholder="Listen only if blank"></label>
+          <label>Remote UDP port <input id="sitePort" type="number" min="1" max="65535" required></label>
+        </div>
+        <p>Enter a reachable endpoint on at least one router. Forward UDP on the upstream router if needed. Save and connect both ends.</p>
+        <button class="primary" id="siteSave">Save site</button>
+      </fieldset>
+    </form>
+    <p>Both main LANs can initiate IPv4 connections. Internet access stays separate. Devices covered by the VPN kill switch cannot initiate site traffic.</p>
+    <p id="siteError" role="alert"></p>
+  </section>
   <section class="panel" data-pages="wireguard" hidden>
     <div class="bar"><h2>WireGuard server</h2><button id="wgRefresh">Refresh</button><button id="wgToggle" disabled>Enable server</button></div>
     <p id="wgStatus" role="status"></p>

@@ -58,7 +58,7 @@ async function fixture(t) {
   const ov=require('./openvpn');
   let ovState=structuredClone(ov.empty);
   ovState.client.remote='provider.example:1194';
-  let serverState=wg.server.empty,clientState=wg.client.empty;
+  let siteState=wg.site.empty,serverState=wg.server.empty,clientState=wg.client.empty;
   const deviceControl = {
     openvpn:input=>{
       if (input!=='list') {
@@ -66,6 +66,14 @@ async function fixture(t) {
         catch(err) {return {error:err.message};}
       }
       return {...ovState,status:{server:{connected:[]},client:{ip:ovState.client.enabled?'10.8.0.3':''}}};
+    },
+    wgSite:input=>{
+      if (input!=='list') {
+        try {siteState=wg.site.change(siteState,input,{networks:['10.0.0.0/24'],ports:[]});}
+        catch(err) {return {error:err.message};}
+      }
+      return {settings:siteState,lan:'10.0.0.0/24',publicKey:siteState.revision?Buffer.alloc(32,5).toString('base64'):null,
+        running:siteState.enabled,stats:{}};
     },
     wgClient:input=>{
       if (input!=='list') {
@@ -386,6 +394,18 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   page.once('dialog',d=>d.accept());
   await page.click('#wcToggle');
   await page.waitForSelector('#wcStatus:text("Client off")');
+  await visit('Site-to-site');
+  await page.click('#siteKey');
+  await page.fill('#siteRemote','10.20.0.0/24');
+  await page.fill('#sitePeer',Buffer.alloc(32,4).toString('base64'));
+  await page.click('#siteSave');
+  page.once('dialog',d=>d.accept());
+  await page.click('#siteToggle');
+  await page.waitForSelector('#siteStatus:text("No recent handshake")');
+  assert.ok(await page.isDisabled('#sitePeer'));
+  page.once('dialog',d=>d.accept());
+  await page.click('#siteToggle');
+  await page.waitForSelector('#siteStatus:text("Site off")');
   await visit('OpenVPN');
   await page.waitForSelector('#ovSave:enabled');
   await page.fill('#ovHost','vpn.example.com');
@@ -1270,9 +1290,9 @@ test('WireGuard server rejects unauthenticated changes, private key fields and s
   assert.doesNotMatch(await (await request(path)).text(),/privateKey/);
 });
 
-test('WireGuard client authenticates changes and refuses browser private material',async t=>{
+for (const role of ['wgClient','wgSite']) test(role+' authenticates changes and refuses browser private material',async t=>{
   const {request,login}=await fixture(t);
-  const path='/v1/wgClient',body={revision:0,action:'key',value:true};
+  const path='/v1/'+role,body={revision:0,action:'key',value:true};
   for (const input of [undefined,body]) assert.equal((await request(path,input)).status,401);
   await login();
   assert.equal((await request(path,{...body,privateKey:'unexpected'})).status,409);

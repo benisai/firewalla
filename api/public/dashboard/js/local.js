@@ -77,6 +77,7 @@ function refreshPage() {
   if (page === 'devices') devices();
   if (page==='vpn-routing' && !vpnState) loadVpnRoutes();
   if (page==='openvpn' && !ovState) loadOpenvpn();
+  if (page==='site-to-site' && !siteState) loadSite();
   if (page==='wireguard' && !wgState) {loadWg(); loadClient();}
   if (page==='local-dns' && !localDnsState) loadLocalDns();
   if (page==='ipv6' && !v6State) loadIPv6();
@@ -102,6 +103,7 @@ function route() {
   page = link.hash.slice(2);
   if (page==='vpn-routing') vpnState=null;
   if (page==='openvpn') ovState=null;
+  if (page==='site-to-site') siteState=null;
   if (page==='wireguard') wcState=wgState=null;
   if (page==='local-dns') localDnsState=null;
   if (page==='ipv6') v6State=null;
@@ -142,7 +144,7 @@ function session(active) {
     natState=null;
     v6State=null;
     localDnsState=null;
-    vpnState=ovState=wcState=wgState=null;
+    siteState=vpnState=ovState=wcState=wgState=null;
     el('vpnKillStatus').textContent='';
     el('vpnKill').disabled=true;
     vpnTarget='';
@@ -150,9 +152,9 @@ function session(active) {
     for (const id of ['ovPeers','ovServerStatus','ovClientStatus','ovError']) el(id).replaceChildren();
     el('ovServerForm').reset();
     el('ovClientForm').reset();
-    for (const id of ['wgServerForm','wgPeerForm','wgClientForm']) el(id).reset();
-    for (const id of ['wgPublic','wgTemplate','wcLocal']) el(id).value='';
-    for (const id of ['wgPeers','wcStatus','wgStatus']) el(id).replaceChildren();
+    for (const id of ['wgServerForm','wgPeerForm','wgClientForm','siteForm']) el(id).reset();
+    for (const id of ['wgPublic','wgTemplate','wcLocal','siteLocal','siteLan']) el(id).value='';
+    for (const id of ['wgPeers','wcStatus','wgStatus','siteStatus','siteError']) el(id).replaceChildren();
     for (const id of ['reservationRows','staticRows','reservationDevice','reservationLan','staticLan','reservationStatus','staticStatus'])
       el(id).replaceChildren();
     el('reservationForm').reset();
@@ -2797,6 +2799,57 @@ el('wgPeerForm').onsubmit=e=>{
       ip:el('wgIp').value.trim(),internet:el('wgInternet').checked});
 };
 
+function peerStatus(recent,info) {
+  return (recent?'Recent handshake':'No recent handshake')+(info?.last?' · '+new Date(info.last*1000).toLocaleString():'')+
+    (info?' · Received '+bytes(info.rx)+' · Sent '+bytes(info.tx):'');
+}
+let siteState=null,siteBusy=false;
+async function loadSite(action,value) {
+  if (siteBusy) return;
+  siteBusy=true;
+  el('siteToggle').disabled=el('siteKey').disabled=el('siteFields').disabled=true;
+  const error=el('siteError');
+  error.textContent='';
+  try {
+    const reply=await api('/v1/wgSite',action?{revision:siteState.settings.revision,action,value}:undefined);
+    if (reply.status===401) return session(false);
+    if (page!=='site-to-site'||el('dashboard').hidden) return;
+    if (reply.status===409) {error.textContent=(await reply.json()).error;return;}
+    if (!reply.ok) throw Error();
+    siteState=await reply.json();
+    const {settings:s,lan,publicKey,running,stats,recent}=siteState;
+    el('siteLan').value=lan;
+    el('siteLocal').value=publicKey||'';
+    el('siteListen').value=s.listenPort;
+    el('siteEndpoint').value=s.endpoint;
+    el('sitePort').value=s.port;
+    el('siteRemote').value=s.remote;
+    el('sitePeer').value=s.publicKey;
+    el('siteStatus').textContent=running?peerStatus(recent,stats[s.publicKey]):
+      s.enabled?'Site failed to start. Disconnect and review the network journal.':'Site off';
+    el('siteToggle').textContent=s.enabled?'Disconnect':'Connect';
+    el('siteKey').hidden=!!publicKey;
+  } catch {error.textContent='Site update failed. Refresh and check the network service journal.';}
+  finally {
+    siteBusy=false;
+    el('siteFields').disabled=!siteState?.publicKey||siteState.settings.enabled;
+    el('siteKey').disabled=!siteState||!!siteState.publicKey;
+    el('siteToggle').disabled=!siteState?.settings.enabled&&(!siteState?.publicKey||!siteState.settings.publicKey);
+  }
+}
+el('siteRefresh').onclick=()=>loadSite();
+el('siteKey').onclick=()=>loadSite('key',true);
+el('siteToggle').onclick=()=>{
+  const s=siteState.settings;
+  if (confirm(s.enabled?'Disconnect and remove the site route and fallback protection?':
+    'Allow two-way IPv4 access between '+siteState.lan+' and saved site '+s.remote+' over UDP '+s.listenPort+'?'))
+    loadSite('enable',!s.enabled);
+};
+el('siteForm').onsubmit=e=>{
+  e.preventDefault();
+  if (siteState) loadSite('save',{remote:el('siteRemote').value.trim(),endpoint:el('siteEndpoint').value.trim(),
+    port:Number(el('sitePort').value),listenPort:Number(el('siteListen').value),publicKey:el('sitePeer').value.trim()});
+};
 let wcState=null,wcBusy=false;
 async function loadClient(action,value) {
   if (wcBusy) return;
@@ -2820,9 +2873,7 @@ async function loadClient(action,value) {
     el('wcRemote').value=s.publicKey;
     el('wcKeep').value=s.keepalive;
     el('wcRoutes').value=s.allowedIPs.join(', ');
-    el('wcStatus').textContent=running?
-      (recent?'Recent handshake':'No recent handshake')+(info?.last?' · '+new Date(info.last*1000).toLocaleString():'')+
-      (info?' · Received '+bytes(info.rx)+' · Sent '+bytes(info.tx):''):
+    el('wcStatus').textContent=running?peerStatus(recent,info):
       s.enabled?'Client failed to start. Disconnect and check the network journal.':'Client off';
     el('wcToggle').textContent=s.enabled?'Disconnect':'Connect';
     el('wcKey').hidden=!!publicKey;

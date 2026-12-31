@@ -744,3 +744,11 @@ Open **VPN Routing → VPN kill switch**. To protect just one device, set **Norm
 Protection stays on after a reboot or manual disconnect. Without a tunnel, protected devices lose forwarded internet access. With a split tunnel, only destinations reached through the VPN are available. Forwarded IPv6, routed access to other LANs and replies through WAN port forwards are blocked for those devices.
 
 Same-LAN traffic and local gateway services remain available. The router’s own DNS queries can still use WAN. VLAN clients and devices assigned to Normal WAN are outside the switch. As with other MAC-based policies, a randomized MAC can change which rule applies.
+
+## Site-to-site VPN
+
+1. On both routers, open **Site-to-site** and select **Generate site key**. Verify the public keys through a trusted channel. Private keys stay on the routers.
+2. Enter the other router’s public key and main LAN network on each side. For example, site A at 10.10.0.0/24 enters 10.20.0.0/24 and site B enters 10.10.0.0/24. The two networks must be distinct and must not overlap existing routes.
+3. Give at least one side the other’s reachable hostname or IPv4 address and UDP port. The other can leave the hostname blank to wait for an incoming handshake. If the listener is behind NAT, forward its UDP port (default 51822) to its primary WAN address. No dashboard port forward is required.
+4. Select **Save site**, then **Connect** on both routers. Refresh to check the last handshake and byte counters. Test a permitted service on a LAN host in each direction. The gateway itself remains protected.
+5. Disconnect before editing. Disconnect both ends to retire the link.

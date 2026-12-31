@@ -106,6 +106,7 @@ function sync(groups=memberships()) {
 }
 // Call before forwarding is enabled, outside optional VPN startup recovery.
 function prepare() {
+  require('./wireguard').protectSite();
   if (!settings().strictVPN) return;
   try {audit();}
   catch {sync();audit();}

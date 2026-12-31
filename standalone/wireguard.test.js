@@ -143,3 +143,44 @@ test('wg setconf uses a private file, removes it on failure and never echoes rej
     }
   }
 });
+
+test('site accepts only a distinct private LAN and public peer settings',()=>{
+  const site=wg.site;
+  const values={remote:'10.20.0.0/24',listenPort:51822,endpoint:'',port:51822,publicKey:peer.publicKey};
+  const update=(s,action,value)=>site.change(s,{revision:s.revision,action,value},ctx);
+  const initial=update(site.empty,'key',true);
+  for (const remote of ['0.0.0.0/0','10.0.0.0/8','10.10.0.0/25','10.20.0.1/24','10.20.0.1/32',
+    '192.168.0.0/15','172.32.0.0/16','::/0','bad'])
+    assert.throws(()=>update(initial,'save',{...values,remote}));
+  for (const patch of [{privateKey:'secret'},{publicKey:'bad'},{endpoint:'10.20.0.1'},{endpoint:'bad;host'},
+    {listenPort:51821},{listenPort:53},{port:65536}])
+    assert.throws(()=>update(initial,'save',{...values,...patch}));
+  const s=update(initial,'save',values);
+  assert.equal(s.enabled,false);
+  assert.throws(()=>site.check(s,{...ctx,publicKey:peer.publicKey}));
+  const live=update(s,'enable',true);
+  assert.throws(()=>update(live,'save',values));
+  assert.throws(()=>site.change(live,{revision:s.revision,action:'enable',value:false},ctx));
+  assert.equal(update(live,'enable',false).enabled,false);
+  assert.equal(wg.siteGuard(s),null);
+  assert.match(wg.siteGuard(live),/ip daddr 10\.20\.0\.0\/24 oifname != "fwsite0" drop/);
+});
+test('site routes only the remote prefix, preserving addresses and policy checks both ways',()=>{
+  for (const endpoint of ['','site.example.org']) {
+    const s={...wg.site.empty,publicKey:peer.publicKey,endpoint,enabled:true,remote:'172.16.0.0/16'};
+    const p=wg.site.plan(wg.site.check(s,ctx),ctx);
+    assert.deepEqual(p.nat,[]);
+    assert.deepEqual(p.route,['-4','route','add','unicast',s.remote,'dev','fwsite0','table','main','src','10.10.0.1','proto','197']);
+    assert.deepEqual(p.peers[0].allowedIPs,[s.remote]);
+    assert.equal(p.peers[0].persistentKeepalive,endpoint?25:0);
+    assert.equal(p.peers[0].endpoint,endpoint?endpoint+':51822':undefined);
+    assert.equal(p.filter.length,7);
+    assert.match(p.filter[0].join(' '),/wan0 -p udp --dport 51822/);
+    for (const [i,src,dst] of [[1,ctx.plan.network,s.remote],[4,s.remote,ctx.plan.network]]) {
+      assert.deepEqual(p.filter[i].slice(5,9),['-s',src,'-d',dst]);
+      assert.equal(p.filter[i].at(-1),'FIREWALLA_POLICY');
+      assert.deepEqual(p.filter[i+1],[...p.filter[i].slice(0,-1),'ACCEPT']);
+      assert.match(p.filter[i+2].join(' '),/REPLY --ctstate ESTABLISHED,RELATED -j ACCEPT/);
+    }
+  }
+});

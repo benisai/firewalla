@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 9E
+## Project checklist through Phase 9F
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -42,6 +42,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 9C. [OpenVPN server and client](../CHG-NOTES/phase-9c-openvpn.md).
 - [x] 9D. [Per-device VPN routing](../CHG-NOTES/phase-9d-vpn-routing.md).
 - [x] 9E. [VPN kill switch](../CHG-NOTES/phase-9e-vpn-kill-switch.md).
+- [x] 9F. [WireGuard site-to-site VPN](../CHG-NOTES/phase-9f-site-to-site.md).
+- [ ] Verify two Ubuntu sites, traffic in both directions, prefix isolation, peer outage and reboot recovery.
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -985,3 +987,13 @@ Open **VPN Routing → VPN kill switch**. To protect just one device, set **Norm
 Protection stays on after a reboot or manual disconnect. Without a tunnel, protected devices lose forwarded internet access. With a split tunnel, only destinations reached through the VPN are available. Forwarded IPv6, routed access to other LANs and replies through WAN port forwards are blocked for those devices.
 
 Same-LAN traffic and local gateway services remain available. The router’s own DNS queries can still use WAN. VLAN clients and devices assigned to Normal WAN are outside the switch. As with other MAC-based policies, a randomized MAC can change which rule applies.
+
+### Phase 9F — WireGuard site-to-site VPN
+
+Upgrade each confirmed router with `sudo bash install-firewalla-ubuntu.sh --site-to-site`. Interactive installs include this feature. No listener or route is added until you connect. See [pairing instructions](DASHBOARD.md#site-to-site-vpn).
+
+One remote private IPv4 LAN per router is supported. The peer’s AllowedIPs and the main routing table use that exact prefix. Source addresses are preserved. Each direction passes through FIREWALLA_POLICY for newly initiated connections. No VLAN access, internet exit, remote dashboard exception or DNS forwarding is added.
+
+While enabled, a separate nftables forward rule drops traffic for the remote subnet if it would leave by any other interface. It is installed before forwarding at boot. Disconnecting removes this protection and the route. The client VPN kill switch still restricts selected devices. Site settings and the root-only key live in /etc/firewalla/wg-site.json and /etc/firewalla/wg-site.key outside dashboard backups.
+
+After connecting, check `sudo wg show fwsite0`, `ip -4 route show dev fwsite0` and `sudo nft list table ip firewalla_site`. Test from hosts on both LANs. Check `sudo journalctl -u firewalla-network -b` if the tunnel fails to return after reboot.
