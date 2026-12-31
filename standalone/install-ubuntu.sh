@@ -103,7 +103,7 @@ launch_trial() {
 interactive=0
 report_upgrade=
 case ${1:-} in
-  --traffic-history|--app-usage|--security-timeline|--device-details) report_upgrade=$1 ;;
+  --traffic-history|--app-usage|--security-timeline|--device-details|--topology) report_upgrade=$1 ;;
 esac
 zeek_interface=
 if [[ ${1:-} == --lans || ${1:-} == --segments || ${1:-} == --multi-wan || ${1:-} == --policy-routing || ${1:-} == --addressing || ${1:-} == --nat || ${1:-} == --ipv6 || ${1:-} == --local-dns || ${1:-} == --wg-server || ${1:-} == --wg-client || ${1:-} == --openvpn || ${1:-} == --vpn-routing || ${1:-} == --vpn-kill-switch || ${1:-} == --site-to-site || ${1:-} == --dashboard || -n $report_upgrade ]]; then shift; set -- --vlans "$@"; fi
@@ -184,7 +184,7 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--audit|--security|--watchdog|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--restore FILE|--preflight|--check|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -502,7 +502,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     workers=(firewalla@api.service)
     capture=0
     panel=storageForm
-    endpoint=storage
+    endpoint=v1/storage
     feature=Storage
     # A 10A host already has the router modules. Use the API-only update
     # transaction there. Older installations still get the cumulative upgrade.
@@ -532,14 +532,15 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       modprobe tun || die 'Missing kernel TUN support'
       unshare --net "$app/bin/node" --no-addons "$work/app/standalone/openvpn.js" selftest
       panel=dashboardResources
-      endpoint=system/resources
+      endpoint=v1/system/resources
       feature='Dashboard'
     fi
     case $report_upgrade in
-      --traffic-history) panel=historyPanel; endpoint=traffic/24/interface/lan0; feature='Traffic History' ;;
-      --app-usage) panel=appUsage; endpoint=app-usage/24/all; feature='Application Usage' ;;
-      --device-details) panel=deviceDetail; endpoint=app-usage/24/all; feature='Device details' ;;
-      --security-timeline) panel=securityTimeline; endpoint=security-events; feature='Security Timeline' ;;
+      --traffic-history) panel=historyPanel; endpoint=v1/traffic/24/interface/lan0; feature='Traffic History' ;;
+      --app-usage) panel=appUsage; endpoint=v1/app-usage/24/all; feature='Application Usage' ;;
+      --topology) panel=topologyPanel; endpoint=dashboard/json/stats.json; feature='Network Map' ;;
+      --device-details) panel=deviceDetail; endpoint=v1/app-usage/24/all; feature='Device details' ;;
+      --security-timeline) panel=securityTimeline; endpoint=v1/security-events; feature='Security Timeline' ;;
     esac
     changes=(sensor/retentionCore.js standalone/alerts.js standalone/apps.js standalone/app-domains.json standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
     if [[ $1 == --vlans ]]; then
@@ -605,7 +606,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     if [[ $1 == --storage || $1 == --vlans ]]; then
       if systemctl is-active --quiet firewalla@api &&
         curl -q --noproxy '*' -fs --max-time 3 http://127.0.0.1:8838/dashboard/ 2>/dev/null | grep -F "id=\"$panel\"" >/dev/null &&
-        [[ $(curl -q --noproxy '*' --max-time 3 -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8838/v1/$endpoint") == 401 ]]; then
+        [[ $(curl -q --noproxy '*' --max-time 3 -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8838/$endpoint") == 401 ]]; then
         for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc"; done
         trap cleanup EXIT
         echo "$feature ready. Sign back in and open $feature."

@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 10E
+## Project checklist through Phase 10F
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -49,6 +49,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 10C. [Application usage reports](../CHG-NOTES/phase-10c-app-usage.md) with local app matching, category and device filters and persistent reports.
 - [x] 10D. [Security event timeline](../CHG-NOTES/phase-10d-security-timeline.md) with persistent history, filters and device details.
 - [x] 10E. [Device detail pages](../CHG-NOTES/phase-10e-device-details.md) with network identity, controls and device reports.
+- [x] 10F. [Network Map](../CHG-NOTES/phase-10f-network-map.md) with WAN, LAN and VLAN branches, device search and detail links.
+- [ ] On Ubuntu, check both network ports against FireRouter, confirm LAN and VLAN clients appear under their own interface and compare offline clients with Devices.
 - [ ] On Ubuntu, compare the Pixel and access point pages with their leases, traffic and alarms. Check a saved offline client and verify controls on a test device.
 - [ ] On Ubuntu, compare a test device access change with Alerts and verify the timeline after reboot.
 - [ ] Compare a known app on a LAN device against Zeek flows on Ubuntu and check the report after reboot.
@@ -1031,3 +1033,9 @@ The [timeline](DASHBOARD.md#security-timeline) reuses local alarms and FireRoute
 Run `sudo bash install-firewalla-ubuntu.sh --device-details` on a managed router. Sign in again and select a device name under **Devices**. Interactive installs include the pages. The upgrade restarts only FireApi on Phase 10A and later. Earlier supported versions use the cumulative network upgrade.
 
 [Device details](DASHBOARD.md#device-details) uses existing local services and retention settings. No new daemon, database or remote lookup is required.
+
+### Phase 10F — Network topology map
+
+Run `sudo bash install-firewalla-ubuntu.sh --topology`, sign in again and open **Network Map**. On Phase 10A and later the installer restarts only FireApi. Earlier supported installations use the cumulative network upgrade. Interactive installs include the map.
+
+The [map](DASHBOARD.md#network-map) reads the same authenticated snapshot as Devices and Network. It adds no discovery probes, dependencies, storage or cloud services.

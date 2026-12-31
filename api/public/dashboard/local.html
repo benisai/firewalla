@@ -25,6 +25,7 @@
     <a href="#/protect" aria-label="Active Protect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6ZM8 12l3 3 5-6"/></svg>Active Protect</a>
     <a href="#/quotas" aria-label="Quotas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a9 9 0 1 0 11 11H10zM14 2v8h8a9 9 0 0 0-8-8Z"/></svg>Quotas</a>
     <a href="#/qos" aria-label="Smart Queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h12m4 0h2"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Smart Queue</a>
+    <a href="#/topology" aria-label="Network Map"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="3"/><path d="M12 8v4M4 16v-4h16v4M12 12v4"/><circle cx="4" cy="19" r="2.5"/><circle cx="12" cy="19" r="2.5"/><circle cx="20" cy="19" r="2.5"/></svg>Network Map</a>
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
     <a href="#/ipv6" aria-label="IPv6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7zM15 8h-3a3 3 0 0 0-3 3v3a3 3 0 1 0 3-3H9"/></svg>IPv6</a>
     <a href="#/wireguard" aria-label="WireGuard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/></svg>WireGuard</a>
@@ -451,7 +452,7 @@
       <div id="historyTop"></div>
     </section>
     <section class="panel" data-pages="dashboard">
-      <div class="bar"><h2>Network links</h2><a href="#/network">View network →</a></div>
+      <div class="bar"><h2>Network links</h2><a href="#/topology">Network map →</a><a href="#/network">View network →</a></div>
       <div id="linkSummary"></div>
     </section>
     <section class="panel" data-pages="speed" id="speedPanel">
@@ -506,6 +507,15 @@
         <div class="bar"><span>24 hours ago</span><span>Now</span></div>
         <details><summary id="eventSummary">Quality events</summary><ol id="qualityEvents"></ol></details>
       </div>
+    </section>
+    <section class="panel" data-pages="topology" id="topologyPanel" hidden>
+      <div class="bar">
+        <h2>Network topology</h2>
+        <input type="search" id="mapSearch" placeholder="Device, IP, MAC or network" aria-label="Filter network map">
+      </div>
+      <p id="mapCount" role="status"></p>
+      <div id="mapTree"></div>
+      <p>Lines show logical networks. Physical switch ports and Wi-Fi connections are unknown. Link state describes the interface, not internet reachability.</p>
     </section>
     <section class="panel" data-pages="device" id="deviceDetail" hidden>
       <a href="#/devices">← Devices</a>
@@ -885,7 +895,7 @@
       <p>Anyone who can reach the WAN IPv4 address can open the login page. HTTP sends the administrator key and session cookie unencrypted. Use only on a trusted test network.</p>
       <p>Stays enabled across reboots until you turn it off. LAN access stays on.</p>
     </section>
-    <section class="panel" data-pages="network"><h2>Interfaces</h2>
+    <section class="panel" data-pages="network"><div class="bar"><h2>Interfaces</h2><a href="#/topology">Network map →</a></div>
       <div class="table-responsive"><table class="table table-hover">
         <thead><tr><th>Interface</th><th>Role</th><th>Address</th><th>Link</th><th>Received</th><th>Sent</th></tr></thead>
         <tbody id="interfaces"></tbody>

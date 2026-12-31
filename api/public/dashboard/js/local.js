@@ -84,6 +84,7 @@ function refreshPage() {
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
   if (page === 'device') renderDetail();
+  if (page === 'topology') renderTopology();
   if (page==='vpn-routing' && !vpnState) loadVpnRoutes();
   if (page==='openvpn' && !ovState) loadOpenvpn();
   if (page==='site-to-site' && !siteState) loadSite();
@@ -159,6 +160,11 @@ function session(active) {
     menu();
     page = '';
     deviceScroll = 0;
+    el('mapSearch').value='';
+    el('mapTree').replaceChildren();
+    el('mapCount').textContent='';
+    mapLimits.clear();
+    mapClosed.clear();
     clearDetail();
     document.title = 'Openwalla · Local firewall';
     clearAlerts();
@@ -635,10 +641,7 @@ function devices() {
   for (const d of matches.slice(first,first+deviceLimit)) {
     const tr = row('devices',[d.name,d.ip || '—',d.mac,d.status,
       d.lastActiveTimestamp ? new Date(d.lastActiveTimestamp*1000).toLocaleString() : '—']);
-    const link=document.createElement('a');
-    link.href='#/devices/'+d.mac;
-    link.textContent=d.name||d.mac;
-    tr.cells[0].replaceChildren(link);
+    tr.cells[0].replaceChildren(deviceLink(d));
     if (d.status === 'recent') tr.cells[3].className = 'recent';
     if (d.fingerprint) {
       const details=document.createElement('button');
@@ -1696,7 +1699,7 @@ function historySources(saved=[]) {
   links.label='Interfaces';
   clients.label='Devices';
   for (const i of data.interfaces) {
-    const role=i.type==='lan'&&/^fwv\d+$/.test(i.name)?'VLAN '+i.name.slice(3):i.type.toUpperCase();
+    const role=interfaceRole(i);
     links.append(new Option(role+' · '+i.name,'interface/'+i.name));
   }
   const labels=new Map();
@@ -3740,3 +3743,115 @@ el('detailTimeline').onclick=()=>{
   el('eventSearch').value=detailMac;
   eventControls();
 };
+
+function deviceLink(d) {
+  const link=document.createElement('a');
+  link.href='#/devices/'+d.mac;
+  link.textContent=d.name||d.mac;
+  return link;
+}
+function interfaceRole(i) {
+  return i.type==='lan'&&/^fwv\d+$/.test(i.name)?'VLAN '+i.name.slice(3):i.type.toUpperCase();
+}
+
+const mapLimits=new Map(),mapClosed=new Set();
+el('mapSearch').oninput=()=>{
+  mapLimits.clear();
+  if (data && page==='topology') renderTopology();
+};
+function renderTopology() {
+  const tree=el('mapTree'),q=el('mapSearch').value.trim().toLowerCase();
+  const focus=tree.contains(document.activeElement)?document.activeElement.dataset.key:null;
+  const links=new Map(data.links?.map(l=>[l.name,l.state]));
+  const lans=data.interfaces.filter(i=>i.type==='lan');
+  const wans=data.interfaces.filter(i=>i.type==='wan');
+  const other=data.interfaces.filter(i=>!['lan','wan'].includes(i.type));
+  const members=new Map(lans.filter(i=>i.uuid).map(i=>[i.uuid,[]]));
+  const unknown=[],saved=[];
+  const inventory=deviceInventory(false,true);
+  const blocked=new Set(data.blocks),isolated=new Set(data.quarantined),pending=new Set(data.auto?.pending);
+  for (const d of inventory) {
+    if (d.saved || d.status==='offline') saved.push(d);
+    else (members.get(d.intf)||unknown).push(d);
+  }
+  tree.replaceChildren();
+  let matches=0;
+  function add(parent,tag,cls,text) {
+    const node=document.createElement(tag);
+    node.className=cls;
+    if (text!=null) node.textContent=text;
+    parent.append(node);
+    return node;
+  }
+  function address(i) {
+    return i.subnet||i.ip_address||i.ip6_subnets?.[0]||'';
+  }
+  function port(parent,i) {
+    const state=links.get(i.name);
+    const node=add(parent,'div','mapPort');
+    add(node,'b','',interfaceRole(i)+' · '+i.name);
+    add(node,'span',state==='UP'?'recent':state==='DOWN'?'mapDown':'',state||'Link unknown');
+    if (address(i)) add(node,'small','',address(i));
+    return node;
+  }
+  function branch(parent,key,label,clients,i) {
+    const network=i?[label,i.name,address(i)].join(' '):label;
+    const all=network.toLowerCase().includes(q);
+    const devices=all?clients:clients.filter(d=>[d.name,d.mac,d.ip,...(d.ipv6Addr||[])].join(' ').toLowerCase().includes(q));
+    if (!all&&!devices.length) return;
+    matches+=devices.length;
+    const wrap=add(parent,'div','mapBranch');
+    const group=add(wrap,'details','');
+    const title=add(group,'summary','');
+    title.dataset.key=key;
+    if (i) port(title,i);
+    else add(title,'b','',label);
+    add(title,'small','',devices.length+(devices.length===1?' device':' devices'));
+    group.open=q?true:!mapClosed.has(key);
+    group.ontoggle=()=>{
+      if (!q && group.isConnected) {
+        if (group.open) mapClosed.delete(key);
+        else mapClosed.add(key);
+      }
+    };
+    const limit=mapLimits.get(key)||deviceLimit;
+    for (const d of devices.slice(0,limit)) {
+      const a=deviceLink(d);
+      group.append(a);
+      a.dataset.key=d.mac;
+      const status=pending.has(d.mac)?'Pending approval':isolated.has(d.mac)?'Quarantined':
+        blocked.has(d.mac)?'Internet blocked':data.policies?.scheduled?.[d.mac];
+      add(a,'small','',d.ip||d.mac);
+      add(a,'span',status?'blockedBadge':d.status==='recent'?'recent':'',status||d.status);
+    }
+    if (devices.length>limit) {
+      const more=add(group,'button','','Show more · '+(devices.length-limit)+' remaining');
+      more.dataset.key='more-'+key;
+      more.onclick=()=>{
+        mapLimits.set(key,limit+deviceLimit);
+        renderTopology();
+        [...tree.querySelectorAll('a')].find(a=>a.dataset.key===devices[limit].mac)?.focus();
+      };
+    }
+  }
+  if (wans.length) {
+    const upstream=add(tree,'div','mapFork mapWan');
+    for (const i of wans) port(add(upstream,'div','mapBranch'),i);
+  }
+  const router=add(tree,'a','mapRouter','Openwalla');
+  router.href='#/network';
+  router.dataset.key='router';
+  add(router,'small','',wans.length+' WAN · '+lans.length+' LAN / VLAN');
+  const downstream=add(tree,'div','mapFork mapLan');
+  for (const i of lans) branch(downstream,'lan-'+i.name,interfaceRole(i),members.get(i.uuid)||[],i);
+  if (!downstream.childElementCount) downstream.remove();
+  if (other.length) {
+    const loose=add(tree,'div','mapLoose');
+    for (const i of other) port(loose,i);
+  }
+  if (unknown.length) branch(tree,'unknown','Network unknown',unknown);
+  if (saved.length) branch(tree,'saved','Saved offline',saved);
+  el('mapCount').textContent=q?matches+' of '+inventory.length+' devices match':
+    inventory.length+' devices · '+saved.length+' saved offline · '+unknown.length+' without a known network';
+  if (focus) [...tree.querySelectorAll('[data-key]')].find(n=>n.dataset.key===focus)?.focus({preventScroll:true});
+}

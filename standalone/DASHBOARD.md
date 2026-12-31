@@ -124,6 +124,7 @@ local sign-in.
 | Security Timeline | Active Protect, intrusion, device, access and monitoring events |
 | Application Usage | Ranked apps, transfer totals, observed minutes and top devices |
 | Traffic History | Interface and device volume by interval, period totals and top devices |
+| [Network Map](#network-map) | Logical WAN, LAN and VLAN branches, client search and device links |
 | Network | Interface traffic, roles, addresses, link state and counters |
 | Flows | Connections by device, history and pagination |
 | Rules | Preview and download an outbound policy draft |
@@ -811,3 +812,11 @@ Open **Devices** and select a name. Bookmark `#/devices/02:00:00:00:00:01` with 
 - Use the same controls as the list. Available actions depend on approval, device history and the installed services. Blocking internet access and quarantining a client remain separate actions.
 - Review 24-hour traffic and the four largest application totals. Open either report for the selected MAC. Missing readings appear as dashes. Zeek needs visibility into the client's traffic.
 - Review up to four recent security events from the past 30 days. Open the timeline to search by MAC. A saved offline device may have no current address or retained traffic.
+
+### Network Map
+
+Open **Network Map** from the menu, Dashboard or Network. Select Openwalla to inspect network settings or a device name to open its detail page. Expand a LAN or VLAN to see its clients. Search by network name, device name, MAC or IP address. Use **Show more** for branches with more than 12 matches.
+
+The map refreshes with the dashboard every 15 seconds. It shows logical membership by FireRouter interface UUID. A bridged access point and its clients can appear side by side. The map cannot determine physical switch ports or Wi-Fi associations. WAN link state alone cannot establish internet reachability or which uplink a policy selects.
+
+Unassigned interfaces, saved offline clients and clients without a matching LAN appear separately. A DHCP lease alone does not establish recent activity.

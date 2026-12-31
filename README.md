@@ -5,14 +5,14 @@ Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
 For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). The Openwalla dashboard (10A–10E) includes a 12-hour network timeline, system resource gauges, traffic and application usage reports, a searchable security timeline, and device detail pages. Running without flags selects observation only.
+It includes the features through 7D plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). The Openwalla dashboard (10A–10F) includes a 12-hour network timeline, system resource gauges, traffic and application usage reports, a searchable security timeline, device detail pages, and a logical network map. Running without flags selects observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-10e) tracks live
-hardware checks separately. **Current phase — 10E. Next proposed phase — 10F.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-10f) tracks live
+hardware checks separately. **Current phase — 10F. Next proposed phase — 10G.**
 
 ### Phase 1 — Repository audit
 
@@ -121,7 +121,7 @@ hardware checks separately. **Current phase — 10E. Next proposed phase — 10F
 - [x] 10C — [Application usage reports](CHG-NOTES/phase-10c-app-usage.md)
 - [x] 10D — [Security event timeline](CHG-NOTES/phase-10d-security-timeline.md)
 - [x] 10E — [Device detail pages](CHG-NOTES/phase-10e-device-details.md)
-- [ ] 10F — Network topology map
+- [x] 10F — [Network topology map](CHG-NOTES/phase-10f-network-map.md)
 - [ ] 10G — Mobile-friendly interface
 - [ ] 10H — System diagnostics and logs
 
