@@ -1002,6 +1002,30 @@
       </div>
     </div>
     <p id="rebootStatus" role="status"></p>
+    <div id="operationsGuide">
+      <h3>Router maintenance</h3>
+      <p>Run these commands in the Ubuntu terminal with the matching installer. Keep a console available during maintenance.</p>
+      <details><summary>Check this router</summary>
+        <p>Compare <a href="#/diagnostics">Diagnostics</a> with the <a href="#/topology">Network Map</a>. Confirm your uplink and a LAN client before changing policy.</p>
+        <pre>bash install-firewalla-ubuntu.sh --hardware
+bash install-firewalla-ubuntu.sh --check-dashboard
+sudo bash install-firewalla-ubuntu.sh --audit</pre>
+      </details>
+      <details><summary>Back up settings</summary>
+        <p>Choose a new file name and a unique passphrase. Store a copy away from the router. Keep the installer and your network and VPN configuration separately.</p>
+        <pre>sudo bash install-firewalla-ubuntu.sh --backup home.fwb
+sudo bash install-firewalla-ubuntu.sh --verify-backup home.fwb</pre>
+      </details>
+      <details><summary>Plan a recovery</summary>
+        <p>On a replacement router, finish setup with the same LAN gateway and subnet. Check compatibility before restoring. This command leaves live settings unchanged.</p>
+        <pre>sudo bash install-firewalla-ubuntu.sh --recovery-check home.fwb</pre>
+        <p>Review the changed sections. Restore only from the terminal during a maintenance window. Check DHCP, DNS, client access and device restrictions afterward.</p>
+      </details>
+      <details><summary>Monitor stability</summary>
+        <p>On a fully installed router, keep this command running in a persistent terminal for 24 hours. Choose a new log name each time. Check the final summary for 1,441 samples and zero failures.</p>
+        <pre>bash install-firewalla-ubuntu.sh --soak 1440 &gt; "soak-$(date +%s).log"</pre>
+      </details>
+    </div>
   </section>
   <dialog id="rebootDialog" aria-labelledby="rebootTitle">
     <h2 id="rebootTitle">Reboot router?</h2>

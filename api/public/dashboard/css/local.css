@@ -756,3 +756,6 @@ fieldset,.bar>label,.bar>div{min-width:0;max-width:100%}
 .diagFailed{color:#ff929b}
 #systemDiagnostics .bar h3{margin:16px 0}
 @media(max-width:540px){#diagMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}#diagMetrics strong{font-size:17px}}
+#operationsGuide details{border-top:1px solid var(--border);padding:9px 0}
+#operationsGuide summary{color:var(--blue);font-size:15px;line-height:44px}
+#operationsGuide pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}

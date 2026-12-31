@@ -42,6 +42,20 @@ test('authenticated settings round trip and verification from the packaged CLI',
   assert.match(result,/1 groups/);
   assert.doesNotMatch(result,/Pixel/);
 });
+test('recovery plan compares compatible sections without writing or exposing names',t=>{
+  const before=mock(),next=structuredClone(before);
+  const path=temp(t)+'/verified.fwb';
+  backup.saveVerified(path,before,password);
+  assert.match(backup.recoveryPlan(before,backup.load(path,password)),/sections: none/);
+  next.names[mac]='Private tablet';
+  next.policy.blocked=[];
+  const plan=backup.recoveryPlan(before,next);
+  assert.match(plan,/blocked, names/);
+  assert.doesNotMatch(plan,/Pixel|Private tablet|02:00/);
+  assert.deepEqual(before.policy.blocked,[mac]);
+  next.dns=null;
+  assert.throws(()=>backup.recoveryPlan(before,next));
+});
 test('reject invalid settings and unknown paths before writing',()=>{
   const data=mock();
   backup.validate(data);

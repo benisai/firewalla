@@ -41,3 +41,41 @@ assert trial(True)==1
 assert trial(delay=21)==1
 assert trial(errors=True)==1
 `));
+
+test('release comparison rejects changed or absent packaged code and ignores unrelated files',()=>check(`
+import tempfile
+from pathlib import Path
+compare=runpy.run_path('standalone/release.py')['compare']
+with tempfile.TemporaryDirectory() as d:
+  base=Path(d).resolve()
+  source,installed=base/'candidate',base/'installed'
+  for tree in (source,installed):
+    tree.mkdir()
+    (tree/'main.js').write_text('original')
+  (installed/'settings.json').write_text('private')
+  compare(source,installed)
+  for value in ['drift',None]:
+    if value: (installed/'main.js').write_text(value)
+    else: (installed/'main.js').unlink()
+    try: compare(source,installed)
+    except SystemExit as err: assert 'main.js' in str(err)
+    else: raise AssertionError('drift ignored')
+`));
+
+test('upstream review compares vendored router paths separately from Firewalla',()=>check(`
+import tempfile,io,contextlib
+from pathlib import Path
+from unittest.mock import patch
+review=runpy.run_path('standalone/release.py')['review']
+with tempfile.TemporaryDirectory() as d:
+  base=Path(d)
+  (base/'firerouter').mkdir()
+  (base/'firerouter/network.js').touch()
+  (base/'hosts.js').touch()
+  for project,expected in [('firewalla','hosts.js'),('firerouter','network.js')]:
+    out=io.StringIO()
+    with patch('subprocess.check_output',side_effect=[b'a',b'b',b'',b'network.js'+bytes(1)+b'hosts.js'+bytes(1)]) as git,contextlib.redirect_stdout(out):
+      review(base,project,d,'a','b')
+    assert 'packaged 1' in out.getvalue() and expected in out.getvalue()
+    assert all(call.kwargs['env']['GIT_ALLOW_PROTOCOL']=='' for call in git.call_args_list)
+`));

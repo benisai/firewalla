@@ -204,17 +204,23 @@ function replaceFile(undo,file,body,mode) {
   write(file,body,mode);
   undo(()=>old===undefined?fs.unlinkSync(root+file):write(file,old,mode));
 }
-async function restoreDns(undo,old,d) {
-  if (!d || JSON.stringify(old)===JSON.stringify(d)) return;
+function dnsPrerequisites(old,d) {
+  if (!d || JSON.stringify(old)===JSON.stringify(d)) return null;
   requireValid(ads.resolverPID(),'Attach LAN DNS before restoring');
+  if (!d.settings) return {};
+  const owner=JSON.parse(fs.readFileSync('/run/firewalla-dns-policy/owner.json','utf8'));
+  const native=fs.existsSync('/run/firewalla-dns-policy/native');
+  const needsFamily=family.types.some(k=>family.needed(d.settings[k]));
+  if (needsFamily) requireValid(native && owner.familyCapable && owner.bypassCapable,'Enable native family DNS first');
+  return {owner,native,needsFamily};
+}
+async function restoreDns(undo,old,d) {
+  const ready=dnsPrerequisites(old,d);
+  if (!ready) return;
   const settings=d.settings;
   if (settings) {
-    const owner=JSON.parse(fs.readFileSync('/run/firewalla-dns-policy/owner.json','utf8'));
-    const native=fs.existsSync('/run/firewalla-dns-policy/native');
-    if (family.types.some(k=>family.needed(settings[k]))) {
-      requireValid(native && owner.familyCapable && owner.bypassCapable,'Enable native family DNS first');
-      await family.ensure(settings,owner.gateway);
-    }
+    const {owner,native,needsFamily}=ready;
+    if (needsFamily) await family.ensure(settings,owner.gateway);
     dns.install(owner,settings,old.settings,undefined,native);
     undo(()=>dns.install(owner,old.settings,settings,undefined,native));
     replaceFile(undo,'adblock/devices.json',JSON.stringify(settings));
@@ -293,6 +299,21 @@ function load(path,password) {
     return open(bytes,password);
   } finally { fs.closeSync(fd); }
 }
+function saveVerified(path,data,password) {
+  save(path,data,password);
+  const saved=load(path,password);
+  requireValid(JSON.stringify(saved)===JSON.stringify(data),'Backup readback failed');
+}
+function recoveryPlan(before,next) {
+  const mapped=compatible(before,next);
+  const changes=[];
+  for (const key of Object.keys(files))
+    if (!require('node:util').isDeepStrictEqual(before.policy[key],mapped.policy[key])) changes.push(key);
+  for (const key of ['names','quality','dns'])
+    if (!require('node:util').isDeepStrictEqual(before[key],mapped[key])) changes.push(key);
+  return 'Compatible settings. Changed sections: '+(changes.join(', ')||'none')+
+    '. Network, credentials and VPN profiles stay on this router.';
+}
 function summary(data) {
   const {wan,lan,gateway,network}=validate(data);
   const p=data.policy;
@@ -304,20 +325,21 @@ function summary(data) {
     'Ad Block '+(data.dns?.mode || 'absent')+', DoH '+(data.dns?.provider || 'off')].join('\n');
 }
 async function main(action,path) {
+  const restoring=action==='--restore'||action==='--recovery-check';
   const password=fs.readFileSync(0,'utf8');
   const next=action==='--backup'?null:load(path,password);
   if (next) console.log(summary(next));
-  if (action==='--restore' && next.policy.intrusion.revision)
+  if (restoring && next.policy.intrusion.revision)
     requireValid(fs.existsSync('/opt/firewalla/standalone/intrusion.js'),'Install --intrusion before restoring IDS settings');
-  if (action==='--restore' && next.policy.protect.revision)
+  if (restoring && next.policy.protect.revision)
     requireValid(fs.existsSync('/opt/firewalla/standalone/protect.js'),'Install --protect before restoring threat intelligence');
-  if (action==='--restore' && next.policy.quotas.rules.length)
+  if (restoring && next.policy.quotas.rules.length)
     requireValid(fs.existsSync('/opt/firewalla/standalone/quotas.js'),'Install --quotas before restoring data limits');
-  if (action==='--restore' && next.policy.rules.items.some(rules.geo.managed))
+  if (restoring && next.policy.rules.items.some(rules.geo.managed))
     requireValid(fs.existsSync('/opt/firewalla/standalone/geo.js'),'Install --regions before restoring geographic rules');
   if (action==='--verify-backup') return;
-  requireValid(action==='--backup' || action==='--restore');
-  if (next) {
+  requireValid(action==='--backup' || restoring);
+  if (action==='--restore') {
     console.log('Replace device, policy, DNS and monitor settings? This can disconnect LAN devices.');
     const tty=fs.openSync('/dev/tty','r+');
     const answer=Buffer.alloc(128);
@@ -339,19 +361,23 @@ async function main(action,path) {
     if (!client.ready) await require('node:events').once(client,'ready',{signal:AbortSignal.timeout(8000)});
     const before=await capture(call);
     if (!next) {
-      save(path,before,password);
+      saveVerified(path,before,password);
       console.log(summary(before)+'\nSaved '+path);
       return;
     }
-    compatible(before,next);
+    const plan=recoveryPlan(before,next);
+    dnsPrerequisites(before.dns,next.dns);
+    require('./lan-web').profile();
+    console.log(plan);
+    if (action==='--recovery-check') return;
     const recovery=path+'.before-'+Date.now()+'.fwb';
-    save(recovery,before,password);
+    saveVerified(recovery,before,password);
     console.log('Recovery copy saved with the same passphrase at '+recovery);
     await restore(before,next,call);
     console.log('Settings restored. Refresh the dashboard. Network and management access settings unchanged.');
   } finally { client.end(true); }
 }
-module.exports={seal,open,validate,compatible,capture,restore,transaction,preferences,save,load,summary};
+module.exports={saveVerified,recoveryPlan,seal,open,validate,compatible,capture,restore,transaction,preferences,save,load,summary};
 if (require.main===module) main(...process.argv.slice(2)).catch(err=>{
   console.error(err.message,err.cause?.message || '');
   process.exitCode=1;

@@ -1,6 +1,6 @@
 # Phase 10 — Dashboard verification
 
-All eight roadmap features from 10A through 10H are implemented. The [verification checklist](../standalone/README.md#project-checklist-through-phase-10h) tracks router, reboot and physical phone checks separately.
+All eight roadmap features from 10A through 10H are implemented. The [verification checklist](../standalone/README.md#project-checklist-through-phase-11) tracks router, reboot and physical phone checks separately.
 
 Run `bash install-firewalla-ubuntu.sh --check-dashboard` on the Ubuntu host using a bundle with the same dashboard version. The check requires no sudo, login or service restart.
 

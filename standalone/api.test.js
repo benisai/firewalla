@@ -429,6 +429,8 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#dashboardMem:text("%")');
   assert.equal(await page.locator('.timelineSegment').count(),12);
   await page.click('#bottomNav a[href="#/settings"]');
+  await page.click('#operationsGuide summary:text("Plan a recovery")');
+  assert.match(await page.textContent('#operationsGuide details[open] pre'),/--recovery-check/);
   await page.click('#rebootRouter');
   await page.click('#rebootCancel');
   assert.ok(!await page.isVisible('#rebootDialog'));

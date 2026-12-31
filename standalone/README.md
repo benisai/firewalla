@@ -1,8 +1,8 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 10H
+## Project checklist through Phase 11
 
-[Phase 11 release checklist](#phase-11-release-checklist)
+[Phase 11 release checklist](#phase-11-release-checklist) · [Operations guide](OPERATIONS.md)
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -1066,3 +1066,10 @@ FireApi samples a fixed set of systemd units every 30 seconds. Service state and
 - [ ] Run `bash install-firewalla-ubuntu.sh --hardware` on each target. Record Ubuntu/kernel, drivers, speed, DHCP, DNS, NAT, Zeek, failover where configured, and post-reboot connectivity. A port inventory alone cannot qualify a target.
 - [x] 11C. Implement read-only minute sampling and simulations of restarts and missed readings.
 - [ ] Run `bash install-firewalla-ubuntu.sh --soak 1440 > soak.log` on an installed two-port router under representative load. Check for 1,441 samples, zero failures and exit zero. Retain the log outside the repository. Check throughput and client connectivity separately.
+- [x] 11D. Add backup readback and a non-applying recovery check for a confirmed router.
+- [ ] Restore on an isolated replacement, verify behavior after reboot, restore the recovery copy and record results.
+- [x] 11E. Publish the [operator guide](OPERATIONS.md) and local Settings instructions.
+- [x] 11F. Add [local upstream impact review](OPERATIONS.md#upstream-review) for both repositories. Record actual upstream baselines before importing changes.
+- [x] 11G. Add `--release-check` for a clean candidate. A local pass is one part of qualification.
+- [ ] Run clean installation, interrupted safeguard, upgrade and rollback tests. Verify exposure, quarantine, IPv6, DNS, mobile and the earlier deferred 7E–7G scope. Resolve release blockers and document remaining limitations.
+- [ ] Run the full test suite and release check on the exact candidate. Review the hardware, soak and disaster recovery evidence before declaring a stable version. No stable tag or release has been published.

@@ -838,3 +838,7 @@ Open **Diagnostics** from the menu or Settings. The page reports uptime, CPU, me
 **Local services** shows systemd states and automatic restart counts. An active unit can still have application errors. Optional units may be absent or stopped. The dashboard refreshes every 15 seconds and the service sampler runs every 30 seconds. Brief changes between samples may be missed.
 
 **System log** includes the initial service sample after FireApi starts, subsequent changes, and up to 25 recent FireMain and Zeek outage or recovery alarms. Search by service or state, select **Failures only**, or save all matching rows as JSON. Timestamps in the download are Unix milliseconds. The export excludes raw journal messages, credentials, device records and packet data. For detailed service messages use Ubuntu locally, for example `sudo journalctl -u firewalla@main -n 50 --no-pager`.
+
+### Router maintenance
+
+Open **Settings → Router maintenance** for local checks, encrypted backups, recovery planning and stability monitoring. The commands run in the Ubuntu terminal. The dashboard never asks for a backup passphrase. See the [operator guide](OPERATIONS.md) for the full replacement and rollback procedure.

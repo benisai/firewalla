@@ -11,8 +11,10 @@ Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check 
 ## Roadmap
 
 Checked items are implemented. Unchecked items are proposed work. The
-[verification checklist](standalone/README.md#project-checklist-through-phase-10h) tracks live
-hardware checks separately. **Phase 11 — production readiness in progress.**
+[verification checklist](standalone/README.md#project-checklist-through-phase-11) tracks live
+hardware checks separately. **Phase 11 — production readiness in progress.** See the
+[operations guide](standalone/OPERATIONS.md) and [release gates](standalone/README.md#phase-11-release-checklist).
+No stable release has been declared.
 
 ### Phase 1 — Repository audit
 
@@ -132,10 +134,10 @@ hardware checks separately. **Phase 11 — production readiness in progress.**
 - [x] 11A — [Performance optimization](CHG-NOTES/phase-11abc-readiness.md)
 - [ ] 11B — [Hardware compatibility testing](CHG-NOTES/phase-11abc-readiness.md) · checks implemented, hardware runs pending
 - [ ] 11C — [Extended stability testing](CHG-NOTES/phase-11abc-readiness.md) · sampler implemented, extended Ubuntu run pending
-- [ ] 11D — Disaster recovery
-- [ ] 11E — Documentation
-- [ ] 11F — Upstream Firewalla synchronization strategy
-- [ ] 11G — First stable release
+- [x] 11D — [Disaster recovery tooling](standalone/OPERATIONS.md#recovery-drill) · live drill pending
+- [x] 11E — [Operator documentation](standalone/OPERATIONS.md)
+- [x] 11F — [Upstream Firewalla and FireRouter synchronization](standalone/OPERATIONS.md#upstream-review)
+- [ ] 11G — [First stable release](standalone/OPERATIONS.md#release-decision) · pending hardware, stability and recovery evidence
 
 ---
 
