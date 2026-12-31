@@ -97,7 +97,7 @@ function render(config) {
     nat:masquerade(local.network, wan, 'firewalla-router')};
 }
 
-module.exports = {render};
+module.exports = {render,subnet};
 if (require.main === module) {
   console.log(JSON.stringify(render(JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))), null, 2));
 }

@@ -215,6 +215,39 @@ Disabling failover pauses preferences. They resume when a backup is enabled.
 Changes can interrupt connections. Local routes, router-generated traffic,
 gateway DNS lookups, IPv6 policy and LAN access permissions are unchanged.
 
+## Addressing
+
+### DHCP reservations
+
+Select a known device to fill in its MAC, current address and network, or
+enter a MAC manually. Choose **Reserve IP** to keep the current IP or change
+it to a free address on that LAN. Addresses may be inside or outside the
+dynamic pool. The router rejects the gateway, network and broadcast addresses,
+duplicates and conflicts with another client's active lease or neighbor entry.
+Check manually configured devices too, since an offline static host may be invisible.
+
+If the page shows **Reboot pending**, reboot the upgraded router once.
+After that, changes reload the affected dnsmasq instance. Renew the client's
+lease or reconnect it. Existing leases are left intact. For phones, use the
+MAC the phone actually presents on this Wi-Fi network. **Remove** releases
+the reservation. To change a saved entry, remove it and reserve the new value.
+
+### Static routes
+
+For example, if a downstream router at 10.10.0.2 serves 192.168.50.0/24,
+select **Main LAN**, enter `192.168.50.0/24` and `10.10.0.2`, then choose
+**Add route**. Use `/32` for a single host. The next hop must be reachable
+on the selected interface. Ensure the downstream router has a return path.
+Test with a client and check `ip -4 route get 192.168.50.1` on Ubuntu.
+
+LAN routes allow clients on that same LAN to initiate connections through
+the downstream router, subject to device policy. They add no cross-LAN
+permission. WAN routes use existing forwarding and NAT. More specific routes
+take precedence over WAN preferences. A static route does not switch gateways
+during failover. Remove dependent entries before disabling or renumbering a
+VLAN or disabling the backup WAN. If a route is inactive, check the interface
+and gateway before removing and re-adding it.
+
 ## VLANs
 
 Use **VLANs** to create a tagged interface on the confirmed LAN. Leave the

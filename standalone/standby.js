@@ -44,6 +44,7 @@ function handle(request) {
   if (fs.existsSync('/etc/firewalla/safeguard-checkpoint') || !request || Object.keys(request).length!==2 ||
       request.previous!==(config?.name||null)) return {error:'refresh'};
   if (request.backup===null && config) {
+    if (require('./addressing').referenced(config.name)) return {error:'route'};
     system('stop');
     if (fs.existsSync(live)||fs.existsSync(journal)) throw Error('Standby cleanup incomplete');
     fs.unlinkSync(file);

@@ -173,21 +173,7 @@ async function removePolicyRoutingRule(from, iif, tableName, priority, fwmark, a
 const {wanNamesOfRoutingConfig} = require('./wan_names');
 
 async function addRouteToTable(dest, gateway, intf, tableName, preference, af = 4, replace = false, type = "unicast") {
-  dest = dest || "default";
-  // pass argv explicitly, dest/gateway/intf/tableName come from network config and must not reach a shell
-  const args = ["ip", `-${af}`, "route", replace ? 'replace' : 'add', type, String(dest)];
-  tableName = tableName || "main";
-  if (intf) {
-    if (gateway) {
-      args.push("via", String(gateway), "dev", String(intf));
-    } else {
-      args.push("dev", String(intf));
-    }
-  }
-  args.push("table", String(tableName));
-  if (preference)
-    args.push("preference", String(preference));
-
+  const args = require('./route_args')(dest, gateway, intf, tableName, preference, af, replace, type);
   log.debug('[routing] add route to table:', args.join(' '));
   let result = await execFile("sudo", args);
   if (result.stderr !== "") {

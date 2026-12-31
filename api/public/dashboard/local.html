@@ -25,6 +25,7 @@
     <a href="#/quotas" aria-label="Quotas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a9 9 0 1 0 11 11H10zM14 2v8h8a9 9 0 0 0-8-8Z"/></svg>Quotas</a>
     <a href="#/qos" aria-label="Smart Queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h12m4 0h2"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Smart Queue</a>
     <a href="#/network" aria-label="Network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4"/></svg>Network</a>
+    <a href="#/addressing" aria-label="Addressing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3zM3 14h18v6H3zM6 7h2m-2 10h2M12 10v4"/></svg>Addressing</a>
     <a href="#/vlans" aria-label="VLANs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v5H8zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"/></svg>VLANs</a>
     <a href="#/flows" aria-label="Flows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m4 4-4 4 M21 17H4l4 4m-4-4 4-4"/></svg>Flows</a>
     <a href="#/adblock" aria-label="Ad Block"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M6 18 18 6"/></svg>Ad Block</a>
@@ -56,6 +57,31 @@
     <p>Latest 500 events on this firewall. Notifications appear here while you’re signed in.</p>
     <p id="alertStatus" role="status"></p>
     <div id="alertRows"></div>
+  </section>
+  <section class="panel" data-pages="addressing" hidden>
+    <div class="bar"><h2>DHCP reservations</h2><button id="addressRefresh">Refresh</button></div>
+    <p>Choose a known device or enter its MAC. Reserve a usable IPv4 address on its LAN, then renew the client lease.</p>
+    <form class="bar" id="reservationForm">
+      <label>Known device <select id="reservationDevice"></select></label>
+      <label>LAN <select id="reservationLan" required></select></label>
+      <label>MAC address <input id="reservationMac" required maxlength="17" placeholder="02:00:00:00:00:01" size="18"></label>
+      <label>IPv4 address <input id="reservationIp" required maxlength="15" placeholder="10.10.0.50" size="15"></label>
+      <button class="primary" id="reservationSave" disabled>Reserve IP</button>
+    </form>
+    <p id="reservationStatus" role="status"></p>
+    <div class="adScroll"><table class="table"><thead><tr><th>Network</th><th>Device</th><th>MAC</th><th>Reserved IP</th><th>Status</th><th>Actions</th></tr></thead><tbody id="reservationRows"></tbody></table></div>
+  </section>
+  <section class="panel" data-pages="addressing" hidden>
+    <h2>Static routes</h2>
+    <p>Route a network or a single host (/32) through a directly connected router. LAN routes allow clients on the selected LAN to reach the downstream network. Inter-LAN isolation stays in place.</p>
+    <form class="bar" id="staticForm">
+      <label>Destination CIDR <input id="staticDst" required maxlength="18" placeholder="192.168.50.0/24" size="18"></label>
+      <label>Interface <select id="staticLan" required></select></label>
+      <label>Next hop <input id="staticVia" required maxlength="15" placeholder="10.10.0.2" size="15"></label>
+      <button class="primary" id="staticSave" disabled>Add route</button>
+    </form>
+    <p id="staticStatus" role="status"></p>
+    <div class="adScroll"><table class="table"><thead><tr><th>Destination</th><th>Interface</th><th>Next hop</th><th>Status</th><th>Actions</th></tr></thead><tbody id="staticRows"></tbody></table></div>
   </section>
   <section class="panel" data-pages="vlans" hidden>
     <div class="bar"><h2>LAN networks and tagged interfaces</h2><button id="vlanRefresh">Refresh</button></div>

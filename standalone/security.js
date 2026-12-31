@@ -29,7 +29,7 @@ function inputRules(lines,{network,gateway,lan},warn=console.warn) {
   return unique;
 }
 
-function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null) {
+function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null,staticRows=[]) {
   const profile = JSON.parse(text);
   const plan = render(profile);
   const guards = Object.fromEntries(['ip6tables','iptables'].map(t=>[t,rules(profile,settings.connection,t)]));
@@ -50,6 +50,7 @@ function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null)
     v4.push(...extra.filter,...require('../firerouter/core/standby').host(plan.network,backup));
     for (const row of extra.nat) exec('iptables','-w','5','-t','nat','-C','POSTROUTING',...row);
   }
+  v4.push(...staticRows);
   if (access.length) v4.push(...require('./segments').rules({items:vlans,access},plan));
   if (wan) v4.push(['FIREWALLA_IN',...web.rule(wan)]);
   for (const [tool,stem,expected] of [
@@ -69,7 +70,7 @@ function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null)
       if (chain==='FIREWALLA_FWD')
         requireState(lines[0].endsWith(' -j FW_DNS_FORWARD') && lines[1].endsWith(' -j FIREWALLA_POLICY'),
           'DNS and device policies must precede forwarding');
-      if (chain==='FIREWALLA_FWD' && access.length) {
+      if (chain==='FIREWALLA_FWD' && (access.length || staticRows.length)) {
         for (const [i,line] of lines.entries()) {
           if (line.includes('--ctdir ORIGINAL') && line.endsWith(' -j ACCEPT'))
             requireState(lines[i-1]===line.replace(/ -j ACCEPT$/, ' -j FIREWALLA_POLICY'),
@@ -127,7 +128,7 @@ function main() {
     if (fs.existsSync('/etc/firewalla/wan-policies.json'))
       require('./policy-routing').audit(JSON.parse(read('wan-policies.json')),status,run);
   }
-  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup);
+  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup,require('./addressing').audit());
   listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
   requireState(run('redis-cli','-h','127.0.0.1','--raw','CONFIG','GET','protected-mode')==='protected-mode\nyes',
     'Redis protected mode unavailable');

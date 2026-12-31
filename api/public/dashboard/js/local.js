@@ -75,6 +75,7 @@ function refreshPage() {
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'flows') refreshFlows();
   if (page === 'devices') devices();
+  if (page==='addressing' && !addressState) loadAddressing();
   if (page === 'groups') renderGroups();
   if (page === 'intrusion') renderIntrusion();
   if (page === 'protect') renderProtect();
@@ -93,6 +94,7 @@ function route() {
   const previous = page;
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = link.hash.slice(2);
+  if (page==='addressing') addressState=null;
   if (page==='vlans') refreshVlans();
   if (page==='storage') refreshStorage();
   if (page==='alerts') { el('alertBanner').hidden=true; drawAlerts(); }
@@ -124,6 +126,11 @@ function session(active) {
     document.title = 'Firewalla · Local firewall';
     clearAlerts();
     resetVlan();
+    addressState=null;
+    for (const id of ['reservationRows','staticRows','reservationDevice','reservationLan','staticLan','reservationStatus','staticStatus'])
+      el(id).replaceChildren();
+    el('reservationForm').reset();
+    el('staticForm').reset();
     standbyState=null;
     wanPolicyState=null;
     for (const id of ['wanPolicyStatus','wanPolicyScope','wanPolicyRows']) el(id).replaceChildren();
@@ -2211,7 +2218,7 @@ async function refreshVlans(change) {
     const reply=await api('/v1/vlans',change);
     if (reply.status===401) return session(false);
     if (reply.status===409) {
-      status.textContent='Check VLAN settings and subnet overlap. Revoke access before disabling, deleting or moving a LAN. Avoid duplicate or overlapping rules and refresh after other edits.';
+      status.textContent='Check VLAN settings and subnet overlap. Remove dependent rules, reservations and routes before disabling, deleting or moving a LAN. Avoid duplicate or overlapping rules and refresh after other edits.';
       return;
     }
     if (!reply.ok) throw Error();
@@ -2305,6 +2312,10 @@ async function loadStandby(change) {
   try {
     const reply=await api('/v1/standby',change);
     if (reply.status===401) return session(false);
+    if (reply.status===409 && change?.backup===null) {
+      status.textContent='Remove static routes using this backup first, then refresh.';
+      return;
+    }
     if (!reply.ok) throw Error();
     const state=await reply.json();
     if (el('dashboard').hidden || page!=='network') return;
@@ -2400,4 +2411,78 @@ el('wanPolicyForm').onsubmit=e=>{
   if (i<0 && rules.length>=64) { el('wanPolicyStatus').textContent='Remove a preference before adding another.'; return; }
   rules[i<0?rules.length:i]={scope,wan};
   loadWanPolicies(rules);
+};
+
+let addressState=null,addressBusy=false;
+function drawAddressing(state) {
+  const {links,reservations,routes}=state;
+  const byName=new Map(links.map(l=>[l.lan,l]));
+  const names=new Map(data.devices.map(d=>[d.mac,d.name]));
+  const devices=el('reservationDevice');
+  devices.replaceChildren(new Option('Manual entry',''));
+  for (const d of data.devices) if (byName.has(data.interfaces.find(i=>i.uuid===d.intf && i.type==='lan')?.name))
+    devices.add(new Option(d.name+' · '+d.ip,d.mac));
+  for (const id of ['reservationLan','staticLan']) {
+    const select=el(id),old=select.value;
+    select.replaceChildren();
+    for (const l of links) if (l.online && (id==='staticLan'||!l.wanOnly))
+      select.add(new Option(l.label+' · '+l.network,l.lan,false,l.lan===old));
+  }
+  const remove=(tr,kind,index,label)=>{
+    const button=document.createElement('button');
+    button.textContent='Remove';
+    button.onclick=()=>{if (confirm('Remove '+label+'?')) loadAddressing({kind,index,item:null,revision:state.revision});};
+    tr.insertCell().append(button);
+  };
+  el('reservationRows').replaceChildren();
+  reservations.forEach((r,i)=>{
+    const p=byName.get(r.lan);
+    remove(row('reservationRows',[p?.label||r.lan,names.get(r.mac),r.mac,r.ip,
+      p?.ready?'Ready':p?.online?'Reboot pending':'Offline']),'reservations',i,'reservation for '+r.ip);
+  });
+  el('staticRows').replaceChildren();
+  routes.forEach((r,i)=>remove(row('staticRows',[r.dst,byName.get(r.lan)?.label||r.lan,r.via,
+    r.active?'Active':'Inactive']),'routes',i,'route to '+r.dst));
+  const pending=links.some(l=>!l.wanOnly && l.online && !l.ready);
+  el('reservationStatus').textContent=reservations.length+' of 512 reservations.'+
+    (pending?' Reboot once to activate reservations on upgraded networks.':'');
+  el('staticStatus').textContent=routes.length+' of 64 static routes.';
+}
+async function loadAddressing(edit) {
+  if (addressBusy) return;
+  addressBusy=true;
+  el('reservationSave').disabled=el('staticSave').disabled=true;
+  const status=el(edit?.kind==='routes'?'staticStatus':'reservationStatus');
+  try {
+    const reply=await api('/v1/addressing',edit);
+    if (reply.status===401) return session(false);
+    if (page!=='addressing'||el('dashboard').hidden) return;
+    if (reply.status===409) {status.textContent=(await reply.json()).error+'. Refresh and try again.';return;}
+    if (!reply.ok) throw Error();
+    addressState=await reply.json();
+    if (edit) el(edit.kind==='routes'?'staticForm':'reservationForm').reset();
+    drawAddressing(addressState);
+  } catch { status.textContent='Unable to update addressing. Check the network service and refresh.'; }
+  finally {
+    el('reservationSave').disabled=!addressState||!el('reservationLan').value;
+    el('staticSave').disabled=!addressState||!el('staticLan').value;
+    addressBusy=false;
+  }
+}
+el('addressRefresh').onclick=()=>loadAddressing();
+el('reservationDevice').onchange=()=>{
+  const d=data.devices.find(d=>d.mac===el('reservationDevice').value);
+  el('reservationMac').value=d?.mac||'';
+  el('reservationIp').value=d?.ip||'';
+  if (d) el('reservationLan').value=data.interfaces.find(i=>i.uuid===d.intf)?.name||'';
+};
+el('reservationForm').onsubmit=e=>{
+  e.preventDefault();
+  if (addressState) loadAddressing({revision:addressState.revision,kind:'reservations',index:null,
+    item:{lan:el('reservationLan').value,mac:el('reservationMac').value.trim().toUpperCase(),ip:el('reservationIp').value.trim()}});
+};
+el('staticForm').onsubmit=e=>{
+  e.preventDefault();
+  if (addressState) loadAddressing({revision:addressState.revision,kind:'routes',index:null,
+    item:{lan:el('staticLan').value,dst:el('staticDst').value.trim(),via:el('staticVia').value.trim()}});
 };

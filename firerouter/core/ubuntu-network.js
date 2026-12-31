@@ -34,7 +34,7 @@ function apply(config, sys) {
   if (addresses(lan).length) throw Error('LAN must be unaddressed before activation');
   const previous = addresses(wan);
   if (previous.some(addr => !addr.dynamic)) throw Error('WAN already has a static IPv4 address');
-  write(dir + '/dnsmasq.conf', plan.dnsmasq);
+  write(dir + '/dnsmasq.conf', sys.prepareDHCP ? sys.prepareDHCP(plan) : plan.dnsmasq);
   execute('dnsmasq', '--test', '--conf-file=' + dir + '/dnsmasq.conf');
   if (previous.length && !netplan.network.ethernets[wan].dhcp4)
     throw Error('Static WAN requires an unaddressed interface');
@@ -108,6 +108,7 @@ function rollback(actions, execute, restore) {
 }
 
 function down() {
+  if (fs.existsSync('/etc/firewalla/addressing.json')) require('../../standalone/addressing').lifecycle(false);
   for (const file of ['active.json', 'pending.json', 'dnsmasq.conf', 'policies.json'])
     fs.rmSync(dir + '/' + file, {force:true});
   if (!fs.existsSync(journal)) return;
@@ -147,6 +148,7 @@ async function main(action) {
     const active = apply(JSON.parse(text), {
       standby:fs.existsSync(backup) && fs.existsSync(confirmed) &&
         read(confirmed).trim()===createHash('sha256').update(text).digest('hex') ? JSON.parse(read(backup)) : null,
+      prepareDHCP:require('../../standalone/addressing').prepare,
       execute:run,
       write:(file, data) => fs.writeFileSync(file, data, {mode:0o600, flag:'wx'}),
       remember:action => { actions.push(action); save(journal, actions); }

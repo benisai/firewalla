@@ -62,14 +62,21 @@ test('read-only firewall audit checks approved rules, hook order, exceptions and
     const [c,...args]=hook.split(' ');
     fixture[c].unshift(args.join(' '));
   }
-  const check=(tables,remote=null,vlans=[],access=[],backup=null)=>firewall(JSON.stringify(profile),settings,plan,remote,(tool,w,timeout,op,c,...args)=>{
+  const check=(tables,remote=null,vlans=[],access=[],backup=null,staticRows=[])=>firewall(JSON.stringify(profile),settings,plan,remote,(tool,w,timeout,op,c,...args)=>{
     assert.equal(w,'-w');
     if(op==='-t') {assert.equal(c,'nat');assert.equal(args[0],'-C');return;}
     if(op==='-C') {assert.ok(tables[c].includes(args.join(' ')));return;}
     assert.equal(op,'-S');
     return tables[c].map(line=>'-A '+c+' '+(tool==='ip6tables'?line.replace('FIREWALLA_','FIREWALLA6_'):line)).join('\n');
-  },vlans,access,backup);
+  },vlans,access,backup,staticRows);
   check(fixture);
+  const downstream=structuredClone(fixture);
+  const staticRows=require('./addressing').filterRows({dst:'192.0.2.0/24'},plan);
+  downstream.FIREWALLA_FWD.splice(2,0,...staticRows.map(r=>r.slice(1).join(' ')));
+  check(downstream,null,[],[],null,staticRows);
+  assert.throws(()=>check(downstream),/expected/);
+  downstream.FIREWALLA_FWD.splice(2,2,...downstream.FIREWALLA_FWD.slice(2,4).reverse());
+  assert.throws(()=>check(downstream,null,[],[],null,staticRows),/device policy/);
   const segmented=structuredClone(fixture);
   const guest={vid:20,enabled:true,ipv4:{gateway:'10.20.0.1',from:'10.20.0.100',to:'10.20.0.249'}};
   const access=[{from:0,to:20,protocol:'tcp',port:443}];

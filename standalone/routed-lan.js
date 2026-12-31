@@ -81,7 +81,7 @@ function prepare(p,v,parent) {
   const index=owned(v,parent);
   if (JSON.parse(ip('-j','-4','address','show','dev',p.lan)).some(i=>i.addr_info?.length))
     throw Error('VLAN already numbered');
-  fs.writeFileSync(p.root+'.conf',p.dnsmasq,{mode:0o600});
+  fs.writeFileSync(p.root+'.conf',require('./addressing').prepare(p),{mode:0o600});
   run('/usr/sbin/dnsmasq',['--test','--conf-file='+p.root+'.conf']);
   fs.writeFileSync(p.root+'.active',JSON.stringify({v,parent,index,wan:p.wan}),{mode:0o600,flag:'wx'});
   ip('link','set','dev',p.lan,'arp','on');
@@ -99,6 +99,8 @@ function open(p) {
       require('./standby').vlan(p,true);
       try { fs.writeFileSync(p.root+'.ready','1',{flag:'wx'}); }
       catch(err) { require('./standby').vlan(p,false); throw err; }
+      try { require('./addressing').lifecycle(true,p.lan); }
+      catch(err) { console.error('Static VLAN routes:',err.message); }
     }
     catch(err) { filter(p,false); throw err; }
   } catch(err) { nat(p,'-D'); throw err; }
@@ -110,6 +112,7 @@ function close(id) {
   const p=plan(v,wan);
   if (p.vid!==id) throw Error('Mismatched VLAN journal');
   if (fs.existsSync(base+'.ready')) {
+    require('./addressing').lifecycle(false,p.lan);
     p.filter.push(...require('./segments').incident(id));
     require('./standby').vlan(p,false);
     try { filter(p,false); }

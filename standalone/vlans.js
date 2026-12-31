@@ -163,6 +163,10 @@ function handle(request,locked=false) {
   let next;
   try {
     next=change(current,request);
+    if (request.original && require('./addressing').referenced(name(request.original)) &&
+        !next.items.some(v=>v.vid===request.original && routing.routed(v) &&
+          v.ipv4.gateway===current.items.find(old=>old.vid===request.original).ipv4.gateway))
+      throw Error('Remove static routes and reservations first');
     if (request.original && !next.items.some(v=>v.vid===request.original && routing.routed(v)) &&
         require('./policy-routing').referenced('vlan:'+request.original))
       throw Error('Remove the WAN preference first');
@@ -235,6 +239,14 @@ if (require.main===module) {
     access:[{from:0,to:20,protocol:'tcp',port:443},{from:20,to:0,protocol:'icmp',port:null}]};
   check(state,'testlan');
   p.filter.push(...segments.rules(state,{lan:'testlan',network:'10.10.0.0/24'}));
+  const addressing=require('./addressing');
+  const route={lan:p.lan,dst:'192.0.2.0/24',via:'10.20.0.2'};
+  const hosts=addressing.hostText({reservations:[{lan:p.lan,mac:'02:00:00:00:00:01',ip:'10.20.0.8'}]},p);
+  execFileSync('/usr/sbin/dnsmasq',['--test','--conf-file=-'],{input:p.dnsmasq+'dhcp-host='+hosts});
+  ip(...addressing.args(route,true));
+  if (!routing.routes().some(row=>addressing.matches(route,row))) throw Error('Static route missing');
+  ip(...addressing.args(route,false));
+  p.filter.push(...addressing.filterRows(route,p));
   routing.filter(p,true);
   for (const rule of p.filter) ipt('-C',...rule);
   routing.filter(p,false);

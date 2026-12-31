@@ -15,6 +15,7 @@
 
 'use strict';
 
+const reservation = require('./reservation');
 let instance = null;
 const log = require("../../net2/logger.js")(__filename);
 
@@ -2085,7 +2086,7 @@ module.exports = class DNSMASQ {
       // app will take care of reserved IP conflict since 1.60. Box will no longer take care of reserved IP conflict
       this.reservedIPHost[reservedIp] = host;
       reservedIPs.push(reservedIp)
-      lines.push(`${mac},tag:${intf.name.endsWith(":0") ? intf.name.substring(0, intf.name.length - 2) : intf.name},${reservedIp}`)
+      lines.push(reservation.hostLine(mac, intf.name, reservedIp))
     }
 
     if (_.isEmpty(lines)) {
@@ -2798,7 +2799,7 @@ module.exports = class DNSMASQ {
 
   // whether the lease file, as columns grouped by IP, gives any of these IPs to a MAC other than this one
   leaseHeldByOtherMac(mac, ips, leases) {
-    return ips.some(ip => (leases[ip] || []).some(column => column[1].toUpperCase() !== mac.toUpperCase()))
+    return reservation.leaseHeldByOtherMac(mac, ips, leases);
   }
 
   async readLeaseFileLines() {

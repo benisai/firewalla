@@ -42,7 +42,17 @@ async function fixture(t) {
   const family={native:true,updated:{},family:{default:false,devices:{}},safeSearch:{default:false,devices:{}}};
   let vlans={parent:'lan0',revision:0,items:[]};
   let backup=null,wanState={revision:0,rules:[]};
+  const addressing=require('./addressing');
+  let addressState=addressing.empty;
+  const links=[{lan:'lan0',gateway:'10.0.0.1',network:'10.0.0.0/24',label:'Main LAN',online:true,ready:true}];
   const deviceControl = {
+    addressing:input=>{
+      if (input!=='list') {
+        try { addressState=addressing.change(addressState,input,links); }
+        catch (err) { return {error:err.message}; }
+      }
+      return {...addressState,links};
+    },
     wanPolicies:input=>{
       if (input!=='list') {
         if (!backup) return {error:'invalid'};
@@ -261,6 +271,21 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.keyboard.press('Escape');
   assert.ok(!await page.isVisible('#navigation'));
   await page.waitForSelector('#alertBanner');
+  await visit('Addressing');
+  await page.waitForSelector('#reservationSave:enabled');
+  await page.selectOption('#reservationDevice',mac);
+  assert.equal(await page.inputValue('#reservationIp'),'10.0.0.8');
+  await page.click('#reservationSave');
+  await page.waitForSelector('#reservationRows td:text("10.0.0.8")');
+  await page.fill('#staticDst','192.168.50.0/24');
+  await page.fill('#staticVia','10.0.0.2');
+  await page.click('#staticSave');
+  await page.waitForSelector('#staticRows td:text("192.168.50.0/24")');
+  for (const id of ['staticRows','reservationRows']) {
+    page.once('dialog',d=>d.accept());
+    await page.click('#'+id+' button');
+    await page.waitForSelector('#'+id+' tr',{state:'detached'});
+  }
   await visit('VLANs');
   await page.waitForSelector('#vlanSave:enabled');
   await page.fill('#vlanId','20');
@@ -1002,4 +1027,16 @@ test('WAN preferences authenticate, validate LAN targets and reject stale reques
   assert.equal((await request(path,body)).status,200);
   assert.equal((await request(path,body)).status,409);
   assert.deepEqual((await (await request(path)).json()).state.rules,body.rules);
+});
+
+test('addressing requires login, rejects malformed and stale edits, and lists reservations',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/addressing',body={revision:0,index:null,kind:'reservations',item:{lan:'lan0',mac,ip:'10.0.0.8'}};
+  for (const input of [undefined,body]) assert.equal((await request(path,input)).status,401);
+  await login();
+  assert.equal((await request(path,{...body,revision:'0'})).status,400);
+  assert.equal((await request(path,{...body,kind:'unknown'})).status,409);
+  assert.equal((await request(path,body)).status,200);
+  assert.equal((await request(path,body)).status,409);
+  assert.deepEqual((await (await request(path)).json()).reservations,[body.item]);
 });
