@@ -36,9 +36,18 @@ test('appliance DHCP mode still resolves the gateway and calls the writer', asyn
   assert.equal(result[0].gatewayMac, '02:00:00:00:00:01');
 });
 
-test('packaged Ubuntu platform and SysManager work without appliance services',()=>{
-  require('node:child_process').execFileSync(process.execPath,['--no-addons','standalone/check-runtime.js'],{
-    env:{...process.env,FIREWALLA_STANDALONE:'1'},timeout:5000
+test('packaged Ubuntu platform and SysManager work without appliance services',t=>{
+  const fs=require('node:fs');
+  const {execFileSync}=require('node:child_process');
+  // Test the actual installer payload, including its extracted local data and
+  // segmentation modules. A checkout falls back to the appliance config.
+  const dir=fs.mkdtempSync(require('node:os').tmpdir()+'/firewalla-stage-');
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const cwd=execFileSync('bash',['standalone/stage.sh','--sources'],{
+    env:{...process.env,FIREWALLA_STAGE_PARENT:dir},encoding:'utf8'
+  }).trim();
+  execFileSync(process.execPath,['--no-addons','standalone/check-runtime.js'],{
+    cwd,env:{...process.env,FIREWALLA_STANDALONE:'1'},timeout:5000
   });
 });
 

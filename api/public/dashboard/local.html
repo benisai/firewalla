@@ -60,7 +60,7 @@
   <section class="panel" data-pages="vlans" hidden>
     <div class="bar"><h2>LAN networks and tagged interfaces</h2><button id="vlanRefresh">Refresh</button></div>
     <p>The main LAN stays untagged. Configure matching 802.1Q tags on your switch or access point.
-      Enable IPv4 routing for a private /24 with DHCP, gateway DNS and WAN access. Other LANs remain unreachable through the router.</p>
+      Enable IPv4 routing for a private /24 with DHCP, gateway DNS and WAN access. Routing between LANs is blocked by default.</p>
     <form id="vlanForm" class="bar">
       <label>Parent LAN <output id="vlanParent"></output></label>
       <label>Name <input id="vlanName" required maxlength="32" placeholder="Guest" size="14"></label>
@@ -81,6 +81,22 @@
     </form>
     <p id="vlanStatus" role="status"></p>
     <div class="adScroll"><table class="table"><thead><tr><th>Name</th><th>ID</th><th>Interface</th><th>Gateway / DNS</th><th>DHCP range</th><th>Status</th><th>Received</th><th>Sent</th><th>Actions</th></tr></thead><tbody id="vlanRows"></tbody></table></div>
+  </section>
+  <section class="panel" data-pages="vlans" hidden>
+    <h2>Inter-LAN access</h2>
+    <p>Allow connections from one LAN to another and their replies. Rules cover all devices on each network. Same-LAN traffic stays on your switch or AP.</p>
+    <form id="segmentForm" class="bar">
+      <label>From <select id="segmentFrom" required></select></label>
+      <label>To <select id="segmentTo" required></select></label>
+      <label>Service <select id="segmentProtocol">
+        <option value="tcp">TCP</option><option value="udp">UDP</option>
+        <option value="icmp">Ping</option><option value="all">All IPv4</option>
+      </select></label>
+      <label id="segmentPortLabel">Destination port <input id="segmentPort" type="number" required min="1" max="65535" placeholder="443"></label>
+      <button id="segmentAdd" class="primary" disabled>Allow access</button>
+    </form>
+    <p id="segmentSummary"></p>
+    <div class="adScroll"><table class="table"><thead><tr><th>From</th><th>To</th><th>Service</th><th>Status</th><th>Actions</th></tr></thead><tbody id="segmentRows"></tbody></table></div>
   </section>
   <section class="panel" data-pages="storage" hidden>
     <div class="bar"><h2>Local storage</h2><button id="storageReload">Refresh usage</button></div>

@@ -125,6 +125,9 @@ function session(active) {
     clearAlerts();
     resetVlan();
     vlanState=null;
+    for (const id of ['segmentRows','segmentFrom','segmentTo','segmentSummary']) el(id).replaceChildren();
+    el('segmentForm').reset();
+    segmentFields();
     el('vlanRows').replaceChildren();
     el('pendingCount').hidden = true;
     el('pendingCount').textContent = '';
@@ -2203,7 +2206,7 @@ async function refreshVlans(change) {
     const reply=await api('/v1/vlans',change);
     if (reply.status===401) return session(false);
     if (reply.status===409) {
-      status.textContent='Check the ID, name, private subnet and DHCP range. Avoid overlapping routes. Refresh after other edits.';
+      status.textContent='Check VLAN settings and subnet overlap. Revoke access before disabling, deleting or moving a LAN. Avoid duplicate or overlapping rules and refresh after other edits.';
       return;
     }
     if (!reply.ok) throw Error();
@@ -2228,6 +2231,7 @@ async function refreshVlans(change) {
       };
       actions.append(edit,remove);
     }
+    renderSegments(state);
     status.textContent=state.items.length?state.items.length+' of 32 VLANs configured.':'No VLANs configured.';
   } catch { status.textContent='VLAN request failed. Check the parent interface and refresh before retrying.'; }
   finally { vlanBusy=false; el('vlanSave').disabled=!vlanState; }
@@ -2241,4 +2245,48 @@ el('vlanForm').onsubmit=event=>{
   if (el('vlanRoute').checked) item.ipv4={gateway:el('vlanGateway').value.trim(),
     from:el('vlanFrom').value.trim(),to:el('vlanTo').value.trim()};
   refreshVlans({revision:vlanState.revision,parent:vlanState.parent,original:vlanOriginal,item});
+};
+
+
+function segmentFields() {
+  el('segmentPortLabel').hidden=el('segmentPort').disabled=!['tcp','udp'].includes(el('segmentProtocol').value);
+  el('segmentAdd').disabled=!el('segmentTo').value || el('segmentFrom').value===el('segmentTo').value;
+}
+function serviceLabel(r) {
+  return r.protocol==='all'?'All IPv4':r.protocol==='icmp'?'Ping':r.protocol.toUpperCase()+' '+r.port;
+}
+function renderSegments(state) {
+  const labels=new Map([[0,'Main LAN']]),online=new Set([0]);
+  for (const v of state.items) if (v.enabled && v.ipv4) {
+    labels.set(v.vid,v.name+' · VLAN '+v.vid);
+    if (v.online && v.status==='enabled') online.add(v.vid);
+  }
+  el('segmentForm').reset();
+  for (const id of ['segmentFrom','segmentTo']) {
+    el(id).replaceChildren();
+    for (const vid of online) el(id).add(new Option(labels.get(vid),String(vid)));
+  }
+  el('segmentTo').selectedIndex=online.size>1?1:-1;
+  segmentFields();
+  const rules=state.access||[];
+  el('segmentSummary').textContent=online.size<2?'Bring a routed VLAN online to add access.':
+    rules.length?rules.length+' of 64 rules. All other inter-LAN connections are blocked.':'No rules. All LANs are isolated from one another.';
+  el('segmentRows').replaceChildren();
+  rules.forEach((r,revoke)=>{
+    const remove=document.createElement('button');
+    remove.textContent='Revoke';
+    remove.onclick=()=>refreshVlans({parent:state.parent,revision:state.revision,revoke});
+    row('segmentRows',[labels.get(r.from),labels.get(r.to),serviceLabel(r),
+      online.has(r.from)&&online.has(r.to)?'Online':'Offline']).insertCell().append(remove);
+  });
+}
+for (const id of ['segmentProtocol','segmentFrom','segmentTo']) el(id).onchange=segmentFields;
+el('segmentForm').onsubmit=event=>{
+  event.preventDefault();
+  if (!vlanState || vlanBusy) return;
+  const grant={from:Number(el('segmentFrom').value),to:Number(el('segmentTo').value),
+    protocol:el('segmentProtocol').value,port:el('segmentPort').disabled?null:Number(el('segmentPort').value)};
+  if (confirm('Allow '+serviceLabel(grant)+' from '+el('segmentFrom').selectedOptions[0].text+
+      ' to '+el('segmentTo').selectedOptions[0].text+'?'))
+    refreshVlans({parent:vlanState.parent,revision:vlanState.revision,grant});
 };

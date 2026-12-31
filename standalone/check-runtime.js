@@ -67,6 +67,7 @@ async function check() {
       sp:[1234],dp:443,pr:'tcp',ob:10,rb:30}]},{name:'inside',ip_address:'192.0.2.1'},[],now);
     assert.equal(archive.page('self',0,now).summary.daily[0].download,30);
   } finally { archive.close(); }
+  require('./vlans');
   require('./main');
   require('./monitor');
   require('./speed');

@@ -29,7 +29,7 @@ function inputRules(lines,{network,gateway,lan},warn=console.warn) {
   return unique;
 }
 
-function firewall(text,settings,lan,wan,exec=run,vlans=[]) {
+function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[]) {
   const profile = JSON.parse(text);
   const plan = render(profile);
   const guards = Object.fromEntries(['ip6tables','iptables'].map(t=>[t,rules(profile,settings.connection,t)]));
@@ -44,6 +44,7 @@ function firewall(text,settings,lan,wan,exec=run,vlans=[]) {
     v4.push(...p.filter);
     exec('iptables','-w','5','-t','nat','-C','POSTROUTING',...p.nat);
   }
+  if (access.length) v4.push(...require('./segments').rules({items:vlans,access},plan));
   if (wan) v4.push(['FIREWALLA_IN',...web.rule(wan)]);
   for (const [tool,stem,expected] of [
     ['iptables','FIREWALLA',v4],
@@ -62,6 +63,13 @@ function firewall(text,settings,lan,wan,exec=run,vlans=[]) {
       if (chain==='FIREWALLA_FWD')
         requireState(lines[0].endsWith(' -j FW_DNS_FORWARD') && lines[1].endsWith(' -j FIREWALLA_POLICY'),
           'DNS and device policies must precede forwarding');
+      if (chain==='FIREWALLA_FWD' && access.length) {
+        for (const [i,line] of lines.entries()) {
+          if (line.includes('--ctdir ORIGINAL') && line.endsWith(' -j ACCEPT'))
+            requireState(lines[i-1]===line.replace(/ -j ACCEPT$/, ' -j FIREWALLA_POLICY'),
+              'Inter-LAN accept must follow device policy');
+        }
+      }
       if (chain==='FIREWALLA_IN') {
         const index = token=>lines.findIndex(l=>l.includes(token));
         requireState(index(' -j DROP') >= 0 && index(' -j DROP') < index('--ctstate INVALID') &&
@@ -98,13 +106,14 @@ function main() {
   const lan = web.profile();
   const wan = fs.existsSync('/etc/firewalla/wan-web.enabled') ? web.profile(true) : null;
   if (wan) console.warn('WARNING: WAN HTTP enabled for all reachable sources. Disable under Network after testing.');
-  const vlans=fs.existsSync('/etc/firewalla/vlans.json') ?
-    require('./vlans').handle('list').items.filter(v=>v.enabled && v.ipv4):[];
+  const state=fs.existsSync('/etc/firewalla/vlans.json') ?
+    require('./vlans').handle('list'):{items:[]};
+  const vlans=state.items.filter(v=>v.enabled && v.ipv4);
   for (const v of vlans) {
     requireState(v.online && v.status==='enabled','VLAN '+v.vid+' routing unavailable');
     run('systemctl','is-active','--quiet','firewalla-vlan@'+v.vid+'.service');
   }
-  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans);
+  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access);
   listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
   requireState(run('redis-cli','-h','127.0.0.1','--raw','CONFIG','GET','protected-mode')==='protected-mode\nyes',
     'Redis protected mode unavailable');

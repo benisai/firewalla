@@ -1,6 +1,6 @@
 # Ubuntu standalone startup
 
-## Project checklist through Phase 8B
+## Project checklist through Phase 8C
 
 See the [full roadmap](../README.md#roadmap). Checked items describe implemented features. The detailed sections below track remaining tests separately.
 
@@ -30,6 +30,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [ ] 7E–7G. On hold.
 - [x] 8A. [Tagged LAN interfaces](../CHG-NOTES/phase-8a-vlans.md).
 - [x] 8B. [Multiple IPv4 LANs on tagged interfaces](../CHG-NOTES/phase-8b-lans.md).
+- [x] 8C. [Network segmentation and inter-LAN access](../CHG-NOTES/phase-8c-segments.md).
 - [x] Reported on the dual-NIC Ubuntu host. DHCP, NAT, client internet, device flows and routing after reboot.
 - [ ] Validate interrupted and completed fresh installs, recovery, offline restart and repeat upgrades.
 - [ ] Exercise IPv6 drops, quarantine and release, dashboard exposure, load, retention and reboot persistence.
@@ -760,7 +761,6 @@ Fresh interactive installs include the same check and start with no VLANs.
 - [x] Verify ownership and reject stale changes. Roll back link operations on errors.
 - [x] Save settings, restore on router startup and verify saved links during `--audit`.
 - [ ] Verify tagged traffic, link counters, carrier status and reboot on the physical router.
-- [ ] 8C. Configurable network segmentation and isolation policies.
 
 ### Phase 8B — Multiple LAN networks
 
@@ -775,6 +775,20 @@ New interactive installs include 8B. No VLAN is created automatically.
 - [x] Include managed LANs in interface, lease and neighbor discovery.
 - [x] Test browser editing, independent DNS configurations, rollback and repeated installation.
 - [ ] Confirm two tagged clients receive the right leases, resolve DNS and reach the WAN on Ubuntu.
-- [ ] Verify main LAN connectivity, lack of inter-LAN forwarding, cleanup and reboot restoration.
+- [ ] Verify main LAN connectivity, default isolation, cleanup and reboot restoration.
 
 See [VLAN setup](DASHBOARD.md#vlans) for the first client test.
+
+### Phase 8C — Network segmentation
+
+Run `sudo bash install-firewalla-ubuntu.sh --segments` on a confirmed 6Z or
+later router with device controls. This includes 8A and 8B. The interactive
+installer and the VLAN upgrade options include 8C. Sign back in and open
+[VLANs → Inter-LAN access](DASHBOARD.md#inter-lan-access).
+
+- [x] Preserve isolation on upgrade. Allow only explicitly selected routed IPv4 connections and replies.
+- [x] Bind rules to both interfaces and subnets, with device policies checked before accepting the original direction.
+- [x] Apply and revoke rules without restarting routing. Roll back failed saves and restore rules when both networks are ready.
+- [x] Check rule presence and policy order in the firewall audit.
+- [ ] Verify TCP, UDP and ping between two physical VLAN clients in each direction, including revocation and reboot.
+- [ ] Confirm WAN, DHCP, DNS and management access remain unchanged. Run `sudo bash install-firewalla-ubuntu.sh --security`.

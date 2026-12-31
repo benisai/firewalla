@@ -47,7 +47,7 @@ async function fixture(t) {
         try { vlans=require(process.cwd()+'/standalone/vlans').change(vlans,request); }
         catch { return {error:'invalid'}; }
       }
-      return {...vlans,items:vlans.items.map(v=>({...v,interface:'fwv'+v.vid,status:v.enabled?'enabled':'disabled',carrier:true}))};
+      return {...vlans,items:vlans.items.map(v=>({...v,interface:'fwv'+v.vid,online:!!v.ipv4 && v.enabled,status:v.enabled?'enabled':'disabled',carrier:true}))};
     },
     adblock:({action,list,domain,mac,value,name,url,id})=>{
       if (action==='familyStatus') return family;
@@ -255,6 +255,12 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.equal(await page.inputValue('#vlanTo'),'10.20.0.249');
   await page.click('#vlanSave');
   await page.waitForSelector('#vlanRows td:text("fwv20")');
+  await page.fill('#segmentPort','443');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#segmentAdd');
+  await page.waitForSelector('#segmentRows td:text("TCP 443")');
+  await page.click('#segmentRows button:text("Revoke")');
+  await page.waitForSelector('#segmentSummary:text("No rules")');
   await page.click('#vlanRows button:text("Edit")');
   assert.equal(await page.inputValue('#vlanGateway'),'10.20.0.1');
   await page.uncheck('#vlanEnabled');

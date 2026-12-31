@@ -189,8 +189,26 @@ A carrier signal alone does not verify the switch or AP configuration.
 Each routed VLAN uses its own DNS cache forwarding to Ubuntu's local resolver.
 Main-LAN DNS filtering, DoH selection and Zeek attribution are not extended
 to these networks. The main dashboard listener stays on its existing address.
-New forwarding permissions are limited to the WAN and established return
+Default forwarding permissions are limited to the WAN and established return
 traffic. Clients on the same VLAN can still communicate at layer 2.
+
+### Inter-LAN access
+
+In **VLANs → Inter-LAN access**, select **From** and **To**. Choose TCP or
+UDP and a destination port, Ping, or All IPv4. Review the direction and
+confirm **Allow access**. Up to 64 rules can link the main LAN and routed
+VLANs. Both networks must be online to grant access.
+
+For example, to reach printers from the main LAN, select **Main LAN → Printers**
+and **TCP 631**. Test using a printer's IP. All main LAN devices can now
+connect to that port on any device in Printers, subject to device policies.
+Replies are allowed. Printers cannot initiate connections back without a
+separate rule. Discovery broadcasts do not cross LANs.
+
+**Revoke** removes the exception, including forwarding for existing connections.
+Revoke dependent rules before deleting, disabling, retagging or renumbering
+a VLAN. Rules survive reboot. These controls do not open router services,
+change IPv6 forwarding or isolate clients sharing a LAN.
 
 ## Storage
 

@@ -1,9 +1,10 @@
 'use strict';
 
-// Serialized by the policy socket's flock. No networkd changes or IP services.
+// Serialized by the policy socket's flock.
 const fs=require('node:fs');
 const {execFileSync}=require('node:child_process');
 const {add}=require('../firerouter/plugins/interface/vlan');
+const segments=require('./segments');
 const file='/etc/firewalla/vlans.json';
 const read=path=>JSON.parse(fs.readFileSync(path,'utf8'));
 const ip=(...args)=>execFileSync('/usr/sbin/ip',args,{encoding:'utf8',timeout:3000});
@@ -11,7 +12,7 @@ const name=id=>'fwv'+id;
 const alias=(parent,id)=>'firewalla:'+parent+':'+id;
 const exact=(v,keys)=>v && typeof v==='object' && Object.keys(v).length===keys.length && keys.every(k=>Object.hasOwn(v,k));
 function check(state,parent) {
-  if (!exact(state,['revision','parent','items']) || !Number.isSafeInteger(state.revision) ||
+  if (!exact(state,['revision','parent','items',...(state?.access!==undefined?['access']:[])]) || !Number.isSafeInteger(state.revision) ||
       state.revision<0 || state.parent!==parent || !/^[A-Za-z][A-Za-z0-9_-]{0,14}$/.test(parent) ||
       !Array.isArray(state.items) || state.items.length>32) throw Error('Invalid VLAN profile');
   const ids=new Set(),labels=new Set();
@@ -24,16 +25,30 @@ function check(state,parent) {
     labels.add(v.name.toLowerCase());
   }
   if (state.items.some(v=>v.ipv4)) require('./routed-lan').validate(state,'uplink',[]);
+  if (state.access!==undefined) segments.validate(state);
   return state;
 }
 function change(state,request) {
+  if (exact(request,['revision','parent','grant']) || exact(request,['revision','parent','revoke'])) {
+    if (request.parent!==state.parent || request.revision!==state.revision) throw Error('Refresh VLANs');
+    const access=[...(state.access||[])];
+    if (Object.hasOwn(request,'grant')) access.push(request.grant);
+    else {
+      if (!Number.isInteger(request.revoke) || !access[request.revoke]) throw Error('Unknown access rule');
+      access.splice(request.revoke,1);
+    }
+    return check({...state,revision:state.revision+1,access},state.parent);
+  }
   if (!exact(request,['revision','parent','original','item']) || request.parent!==state.parent ||
       request.revision!==state.revision) throw Error('Refresh VLANs');
   const {original,item}=request;
   if (original===null ? item===null : !state.items.some(v=>v.vid===original)) throw Error('Unknown VLAN');
+  if (state.access?.some(r=>r.from===original || r.to===original) &&
+      (item?.vid!==original || item.ipv4?.gateway!==state.items.find(v=>v.vid===original).ipv4.gateway))
+    throw Error('Revoke access before changing the network');
   const items=state.items.filter(v=>v.vid!==original);
   if (item!==null) items.push(item);
-  return check({parent:state.parent,revision:state.revision+1,items},state.parent);
+  return check({...state,revision:state.revision+1,items},state.parent);
 }
 
 function manager(parent,run=ip) {
@@ -129,7 +144,11 @@ function manager(parent,run=ip) {
   return {view,apply};
 }
 
-function handle(request) {
+function handle(request,locked=false) {
+  const accessEdit=request && typeof request==='object' && ('grant' in request || 'revoke' in request);
+  if (accessEdit && !locked)
+    return JSON.parse(segments.locked(__filename,['access'],JSON.stringify(request)));
+  if (locked && !accessEdit) throw Error('Expected access request');
   const {lan,network}=require('./lan-web').profile();
   const current=check(fs.existsSync(file)?read(file):{revision:0,parent:lan,items:[]},lan);
   const driver=manager(lan);
@@ -144,7 +163,7 @@ function handle(request) {
   let next;
   try {
     next=change(current,request);
-    if (next.items.some(v=>v.ipv4)) {
+    if (!accessEdit && next.items.some(v=>v.ipv4)) {
       const {wan}=read('/run/firewalla-network/active.json');
       const old=current.items.find(v=>v.vid===request.original);
       const routes=routing.routes().filter(r=>!(routing.routed(old) && r.dev===name(old.vid) &&
@@ -152,10 +171,18 @@ function handle(request) {
       routing.validate(next,wan,[...routes,{dst:network}]);
     }
   } catch { return {error:'invalid'}; }
-  return status(routing.transition(current,next,request.original,request.item,driver.apply,data=>{
+  function persist(data) {
     fs.writeFileSync(file+'.new',JSON.stringify(data)+'\n',{mode:0o600,flush:true});
     fs.renameSync(file+'.new',file);
-  }));
+  }
+  if (accessEdit) {
+    const view=driver.view(next);
+    if (request.grant && view.items.some(v=>[request.grant.from,request.grant.to].includes(v.vid) && v.status!=='enabled'))
+      return {error:'offline'};
+    segments.edit(current,next,{lan,network},persist);
+    return status(view);
+  }
+  return status(routing.transition(current,next,request.original,request.item,driver.apply,persist));
 }
 function lifecycle(action) {
   if (!fs.existsSync(file)) return;
@@ -173,6 +200,10 @@ function lifecycle(action) {
 }
 module.exports={check,change,manager,handle,lifecycle};
 if (require.main===module) {
+  if (process.argv[2]==='access' && process.argv[3]==='locked') {
+    fs.writeFileSync(1,JSON.stringify(handle(JSON.parse(fs.readFileSync(0,'utf8')),true)));
+    return;
+  }
   if (process.argv[2]!=='selftest' || fs.readlinkSync('/proc/self/ns/net')===fs.readlinkSync('/proc/1/ns/net'))
     throw Error('Isolated network namespace required');
   ip('link','add','testlan','type','dummy');
@@ -197,6 +228,10 @@ if (require.main===module) {
   for (const chain of ['FIREWALLA_IN','FIREWALLA_FWD','FIREWALLA_POLICY']) ipt('-N',chain);
   for (let i=0;i<3;i++) ipt('-A','FIREWALLA_FWD','-j','DROP');
   routing.nat(p,'-A');
+  const state={...one,items:[{...one.items[0],ipv4:{gateway:p.gateway,from:'10.20.0.100',to:'10.20.0.249'}}],
+    access:[{from:0,to:20,protocol:'tcp',port:443},{from:20,to:0,protocol:'icmp',port:null}]};
+  check(state,'testlan');
+  p.filter.push(...segments.rules(state,{lan:'testlan',network:'10.10.0.0/24'}));
   routing.filter(p,true);
   for (const rule of p.filter) ipt('-C',...rule);
   routing.filter(p,false);

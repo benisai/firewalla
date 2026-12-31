@@ -91,6 +91,7 @@ function open(p) {
   const state=read(p.root+'.active');
   if (owned(state.v,state.parent)!==state.index) throw Error('VLAN replaced');
   guards();
+  p.filter.push(...require('./segments').incident(p.vid));
   nat(p,'-A');
   try {
     filter(p,true);
@@ -105,6 +106,7 @@ function close(id) {
   const p=plan(v,wan);
   if (p.vid!==id) throw Error('Mismatched VLAN journal');
   if (fs.existsSync(base+'.ready')) {
+    p.filter.push(...require('./segments').incident(id));
     filter(p,false);
     nat(p,'-D');
     fs.unlinkSync(base+'.ready');
@@ -134,4 +136,8 @@ function main(action,arg) {
   throw Error('Unknown VLAN action');
 }
 module.exports={guards,routed,validate,routes,start,transition,transaction,filter,nat};
-if (require.main===module) main(process.argv[2],process.argv[3]);
+if (require.main===module) {
+  const [action,id,mode]=process.argv.slice(2);
+  if (mode!=='locked' && ['open','close'].includes(action)) require('./segments').locked(__filename,[action,id]);
+  else main(action,id);
+}
