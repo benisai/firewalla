@@ -75,7 +75,7 @@ def apply(phase, choices, folder=ROOT, execute=run, fetch=fetch_ips):
     if phase == 'prepare':
         if choices['ads']:
             execute(ADS, 'bootstrap')
-        if choices['ipsum']:
+        if choices['ipsum'] and not (folder/'adblock/protect/subscriptions.json').exists():
             save(folder/'adblock/ipsum.enabled',True)
             refresh(folder/'adblock',fetch)
         initial = {

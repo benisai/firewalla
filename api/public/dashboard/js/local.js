@@ -126,7 +126,7 @@ function refreshPage() {
   if (page==='addressing' && !addressState) loadAddressing();
   if (page === 'groups') renderGroups();
   if (page === 'intrusion') renderIntrusion();
-  if (page === 'protect') renderProtect();
+  if (page === 'protect') { renderProtect(); refreshThreats(); }
   if (page === 'quotas') renderQuotas();
   if (page === 'qos') renderQueue();
   if (page === 'rules') renderRules();
@@ -262,6 +262,10 @@ function session(active) {
     for (const id of ['idsStatus','idsResult','idsRules']) el(id).replaceChildren();
     protectEdit=null;
     el('protectForm').reset();
+    threatSeq++;
+    el('threatForm').reset();
+    el('threatRows').replaceChildren();
+    el('threatStatus').textContent='';
     el('protectStatus').textContent=el('protectResult').textContent='';
     quotaEdit=null;
     queueDirty=false;
@@ -1950,10 +1954,10 @@ function openAdDevice(d) {
   adTab('Clients');
   location.hash='/adblock';
 }
-function adButton(cell,text,fn) {
+function adButton(cell,text,fn,disabled=adState.busy) {
   const b=document.createElement('button');
   b.textContent=text;
-  b.disabled=adState.busy;
+  b.disabled=disabled;
   b.onclick=fn;
   cell.append(b);
 }
@@ -2623,6 +2627,65 @@ async function saveQuotas(revision,rules,modal) {
   }
 }
 
+let threatSeq=0;
+async function refreshThreats(feed) {
+  const seq=++threatSeq, rows=el('threatRows'), status=el('threatStatus');
+  if (feed) {
+    rows.inert=el('threatForm').inert=true;
+    status.textContent='Updating subscriptions…';
+  }
+  try {
+    const s=await adRequest(feed?{action:'threatFeed',feed}:{action:'threatStatus'});
+    if (seq!==threatSeq) return;
+    rows.inert=el('threatForm').inert=s.busy;
+    if (s.busy) {
+      status.textContent='Updating subscriptions…';
+      setTimeout(()=>{ if (seq===threatSeq && page==='protect') refreshThreats(); },1000);
+      return;
+    }
+    status.textContent=s.lastError || 'Failed updates keep the last good copy for up to 72 hours from download.';
+    el('threatAdd').disabled=s.subscriptions.length>=8;
+    rows.replaceChildren();
+    if (!s.subscriptions.length) rows.textContent='No threat subscriptions yet.';
+    for (const {id,name,url,count,enabled,interval,updated,failed,expired,next} of s.subscriptions) {
+      const item=document.createElement('article'), title=document.createElement('strong');
+      title.textContent=name+' · '+count+' IPs · '+(!enabled?'Paused':expired?'Unavailable':'Enabled');
+      item.append(title);
+      adLabel(item,url);
+      adLabel(item,(updated?'Downloaded '+new Date(updated).toLocaleString():'No download yet')+
+        (enabled?' · Next check '+new Date(next).toLocaleString():''));
+      if (failed) {
+        adLabel(item,'Update failed '+new Date(failed).toLocaleString()+(expired?' · No fresh addresses':' · Cached copy retained'));
+        item.lastChild.className='feedFailure';
+      }
+      const bar=document.createElement('div'), select=document.createElement('select');
+      bar.className='dnsTools';
+      select.setAttribute('aria-label','Refresh frequency for '+name);
+      select.add(new Option('Daily','daily'));
+      select.add(new Option('Hourly','hourly'));
+      select.value=interval;
+      select.onchange=()=>refreshThreats({action:'interval',id,interval:select.value});
+      bar.append(select);
+      adButton(bar,'Refresh',()=>refreshThreats({action:'refresh',id}),false);
+      adButton(bar,enabled?'Pause':'Resume',()=>refreshThreats({action:enabled?'pause':'resume',id}),false);
+      adButton(bar,'Remove',()=>{
+        if (confirm('Remove threat list '+name+'?')) refreshThreats({action:'unsubscribe',id});
+      },false);
+      item.append(bar);
+      rows.append(item);
+      if (!s.lastError && url===el('threatUrl').value.trim()) el('threatForm').reset();
+    }
+  } catch (err) {
+    if (seq!==threatSeq) return;
+    rows.inert=el('threatForm').inert=false;
+    status.textContent=err.message;
+  }
+}
+el('threatForm').onsubmit=e=>{
+  e.preventDefault();
+  refreshThreats({action:'subscribe',name:el('threatName').value.trim(),url:el('threatUrl').value.trim(),
+    interval:el('threatInterval').value});
+};
 let protectEdit=null;
 function renderProtect() {
   const p=data.policies?.protect||{revision:0,targets:[],mode:'monitor'};
@@ -2631,7 +2694,7 @@ function renderProtect() {
   const feed=data.policies?.ipsum;
   el('protectStatus').textContent=!data.blocks?'Device controls unavailable.':
     [p.mode==='block'?(p.targets.length||feed?.length?'Blocking':'No active indicators'):p.mode==='off'?'Off':'Monitoring',
-      p.targets.length+(p.targets.length===1?' indicator':' indicators')+' (local)',Array.isArray(feed)?(feed.length?feed.length+' IPsum addresses':'IPsum unavailable or expired'):'',
+      p.targets.length+(p.targets.length===1?' indicator':' indicators')+' (local)',Array.isArray(feed)?(feed.length?feed.length+' subscription addresses':'No fresh subscription addresses'):'',
       data.quotaLive?'LAN capture live':'Waiting for LAN capture',
       stale.length?'Stale or unresolved names (last addresses retained if available) — '+stale.join(', '):''].filter(Boolean).join(' · ');
   el('protectSave').disabled=!data.blocks;

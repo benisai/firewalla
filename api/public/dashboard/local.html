@@ -640,12 +640,24 @@
         <label>LAN protection <select id="protectMode"><option value="monitor">Monitor only</option><option value="block">Monitor and block</option><option value="off">Off</option></select></label>
         <p>Zeek reports threat matches and bursts of failed DNS queries. A match alone does not prove compromise. DNS bursts only generate alerts.</p>
         <label for="protectTargets">Local threat list</label>
-        <p>Paste one public IPv4 address or domain per line. Up to 512 entries, including 32 domains. The optional IPsum list refreshes daily and expires after 72 hours. Off stops enforcement of both lists.</p>
+        <p>Paste one public IPv4 address or domain per line. Up to 512 entries, including 32 domains. Off stops monitoring and blocking. Subscription downloads continue until paused.</p>
         <textarea id="protectTargets" rows="8" maxlength="9900" spellcheck="false" placeholder="example.test"></textarea>
         <p>Alerts include subdomains. Blocking looks up exact names through the router DNS service and drops traffic to their IPv4 addresses for all LAN devices. Shared addresses can affect unrelated sites. Manual firewall exceptions take priority.</p>
         <div class="bar"><button class="primary" id="protectSave">Save protection</button><button type="button" id="protectReset">Discard edits</button></div>
         <p role="status" id="protectResult"></p>
       </form>
+    </section>
+    <section class="panel" data-pages="protect">
+      <h2>Threat subscriptions</h2>
+      <p>Use a direct HTTPS link to a trusted text list with one public IPv4 address per line. Up to 8 lists, 64 KiB each and 512 distinct active addresses combined. Changes apply within a minute.</p>
+      <form id="threatForm" class="dnsTools">
+        <input id="threatName" required maxlength="48" aria-label="Threat list name" placeholder="List name">
+        <input id="threatUrl" type="url" required maxlength="512" pattern="https://.+" aria-label="Threat list URL" placeholder="https://example.org/ips.txt">
+        <select id="threatInterval" aria-label="Refresh frequency"><option value="daily">Daily</option><option value="hourly">Hourly</option></select>
+        <button class="primary" id="threatAdd">Subscribe</button>
+      </form>
+      <p role="status" id="threatStatus"></p>
+      <div id="threatRows"></div>
     </section>
     <section class="panel" data-pages="quotas" id="quotaPanel">
       <div class="bar"><h2>Data quotas</h2><button id="quotaNew" class="primary">Add quota</button></div>

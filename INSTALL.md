@@ -132,7 +132,7 @@ Resetting the owner revokes all administrator credentials.
 If the Normal ad list is unavailable, setup reports a pending download and the
 daily timer retries. Selecting another ad block mode cancels the pending retry.
 Fresh installs default to the [IPsum level 8 feed](https://github.com/stamparm/ipsum)
-from GitHub. Choose **c** to disable it before setup. It refreshes daily.
+from GitHub. Choose **c** to disable it before setup. It refreshes daily by default. In **Active Protect → Threat subscriptions**, change each list to hourly or daily, pause it, remove it or add another trusted IPv4 feed.
 After 72 hours without a successful refresh, the next policy tick removes the
 expired addresses. Your local indicators stay in effect. Review possible
 false positives under **Active Protect**. The summary flags empty lists.

@@ -628,9 +628,20 @@ Run `sudo bash install-firewalla-ubuntu.sh --protect` to upgrade a configured
 router. Sign back in and select **Active Protect**. Paste public IPv4 addresses
 and domains into the local list, one per line, then save. Fresh 7G.1 installs
 also offer the [IPsum level 8 list](https://github.com/stamparm/ipsum).
-Its addresses refresh daily, expire after 72 hours without a successful
-refresh and count separately from the local list. Monitor mode alerts on
-matches. Block mode applies both lists to LAN forwarding. Off stops both.
+Under **Threat subscriptions**, enter a name and a direct public HTTPS URL,
+choose **Hourly** or **Daily**, then select **Subscribe**. IPsum defaults to daily.
+Each list supports refresh, pause, resume, schedule changes and removal.
+Pausing stops automatic downloads and removes that list from protection.
+Off stops protection but leaves subscription updates scheduled.
+
+Use one public IPv4 address per line with optional # comments. No CIDRs,
+hostnames, redirects, credentials, query strings or compressed downloads.
+Limit each list to 64 KiB and all eight lists to 512 distinct enabled IPs.
+Failed downloads retain the last good copy for up to 72 hours from download.
+The router checks schedules every minute, even with the browser closed.
+Allow another minute for policy changes to take effect. Subscriptions and
+downloaded IPs are separate from local indicators and excluded from backups. Monitor mode alerts on
+matches. Block mode applies all lists to LAN forwarding. Off stops both.
 The list is downloaded separately from GitHub and may include false positives.
 The local list remains editable when the download fails.
 See **Alerts** for recent matches. Capture must be running on the LAN.

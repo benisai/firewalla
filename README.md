@@ -90,6 +90,7 @@ No stable release has been declared.
 - [x] 6V — [Device and group data quotas](CHG-NOTES/phase-6v-quotas.md)
 - [x] 6W — [Local device identification and fingerprinting](CHG-NOTES/phase-6w-identity.md)
 - [x] 6X — [Active Protect and local threat intelligence](CHG-NOTES/phase-6x-protect.md)
+- [x] 6X.1 — [Active Protect threat subscriptions](CHG-NOTES/phase-6x1-subscriptions.md)
 - [x] 6Y — [Intrusion detection and prevention for outbound TCP scans](CHG-NOTES/phase-6y-intrusion.md)
 - [x] 6Z — [Policy management and rule diagnostics](CHG-NOTES/phase-6z-policies.md)
 

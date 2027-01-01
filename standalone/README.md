@@ -708,6 +708,9 @@ See [Phase 6W](../CHG-NOTES/phase-6w-identity.md).
 
 ### Phase 6X — Active Protect
 
+- [x] 6X.1. Manage [hourly or daily IP subscriptions](../CHG-NOTES/phase-6x1-subscriptions.md) and migrate IPsum.
+- [ ] Verify scheduled downloads and live rule expiry across an Ubuntu reboot.
+
 - [x] Package monitor, block and off modes in fresh installs and `--protect` upgrades.
 - [x] Apply validated local IPv4 indicators and exact domain resolutions to LAN forwarding.
 - [x] Report LAN Zeek matches and DNS failure bursts in Alerts with persistent suppression.

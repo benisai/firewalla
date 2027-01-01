@@ -93,6 +93,12 @@ function detect(p,batch,devices,now,seen,notify) {
 // The downloaded list never enters the editable local policy or portable backup.
 function feed(folder,now) {
   const fs=require('node:fs');
+  const dir=folder+'adblock/protect';
+  if (fs.existsSync(dir+'/subscriptions.json')) {
+    const feeds=require('./subscriptions');
+    const items=feeds.active(feeds.read(dir));
+    return items.length ? feeds.threatAddresses(items,now) : null;
+  }
   if (!fs.existsSync(folder+'adblock/ipsum.enabled')) return null;
   try {
     const {at,ips}=JSON.parse(fs.readFileSync(folder+'adblock/ipsum.json','utf8'));

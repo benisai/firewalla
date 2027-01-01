@@ -105,7 +105,17 @@ function start() {
       } finally { fs.closeSync(fd); }
     } catch (err) { if (err.code!=='ENOENT') console.error('DNS statistics:',err.message); }
   }
+  const threats=feeds.threatManager(root);
+  const refreshThreats=()=>threats.run();
+  refreshThreats();
+  setInterval(refreshThreats,60000).unref();
   function handle(m) {
+    if (m?.action==='threatStatus') return threats.status();
+    if (m?.action==='threatFeed' && m.feed?.action) {
+      if (threats.status().busy) return {error:'A threat list update is running.'};
+      threats.run(m.feed);
+      return threats.status();
+    }
     if (m?.action==='familyStatus') {
       const {policy}=settings();
       const family=require('./family');

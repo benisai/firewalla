@@ -317,11 +317,11 @@ button.quarantine:hover{background:rgba(255,77,92,.16)}
 .dnsTools{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .dnsTools input,.dnsTools select{width:auto;max-width:100%;min-width:0}
 .dnsTools input{flex:1 1 220px}
-#feedRows article{padding:16px 0;border-top:1px solid rgba(255,255,255,.07);overflow-wrap:anywhere}
-#feedRows small{margin-top:6px}
-#feedRows .feedFailure{color:#ff8a94}
-#feedRows .dnsTools{margin-top:10px}
-#feedForm #feedUrl{flex-grow:3}
+:is(#feedRows,#threatRows) article{padding:16px 0;border-top:1px solid rgba(255,255,255,.07);overflow-wrap:anywhere}
+:is(#feedRows,#threatRows) small{margin-top:6px}
+:is(#feedRows,#threatRows) .feedFailure{color:#ff8a94}
+:is(#feedRows,#threatRows) .dnsTools{margin-top:10px}
+#feedForm #feedUrl,#threatForm #threatUrl{flex-grow:3}
 
 /* Family */
 #familyDefaults{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}

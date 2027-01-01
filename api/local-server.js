@@ -322,7 +322,7 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
   async function ads(req,res) {
     const message = req.method==='GET' ? {action:'status'} : req.body;
     if (!message || !['status','dnsLogs','dnsRetention','dnsClear','decide','list','add','remove','default','protect','encrypted','device',
-      'familyStatus','family','safeSearch','dohStatus','doh','subscribe','pause','resume','refresh','unsubscribe','subscriptions',
+      'threatStatus','threatFeed','familyStatus','family','safeSearch','dohStatus','doh','subscribe','pause','resume','refresh','unsubscribe','subscriptions',
       'enable','disable','local','update','apply','reset'].includes(message.action) ||
       JSON.stringify(message).length>1024 || (message.action==='device' && !validMac(message.mac)))
       return res.sendStatus(400);

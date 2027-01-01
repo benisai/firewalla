@@ -26,6 +26,7 @@ async function fixture(t,options={}) {
   const intel=require(process.cwd()+'/standalone/protect');
   let intrusion={revision:0,mode:'monitor'},containment=[];
   let protect=intel.empty;
+  const threats=[];
   let quotas=quotaCore.empty;
   let qos=require(process.cwd()+'/standalone/qos').empty;
   let groups=groupsCore.empty;
@@ -151,7 +152,12 @@ async function fixture(t,options={}) {
       }
       return {...vlans,items:vlans.items.map(v=>({...v,interface:'fwv'+v.vid,online:!!v.ipv4 && v.enabled,status:v.enabled?'enabled':'disabled',carrier:true}))};
     },
-    adblock:({action,list,domain,mac,value,name,url,id})=>{
+    adblock:({action,list,domain,mac,value,name,url,id,feed})=>{
+      if (action==='threatFeed' || action==='threatStatus') {
+        if (feed?.action==='subscribe') threats.push({...feed,id:'ip',updated:now,next:now+3600000,count:2,enabled:true});
+        if (feed?.action==='pause') threats[0].enabled=false;
+        return {subscriptions:threats,busy:false};
+      }
       if (action==='familyStatus') return family;
       if (action==='family'||action==='safeSearch') {
         if (mac==='default') family[action].default=value==='on';
@@ -685,6 +691,14 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#protectSave');
   await page.waitForSelector('#protectResult:text("Protection saved")');
   await page.waitForSelector('#protectStatus:text("1 indicator")');
+  await page.fill('#threatName','Test IPs');
+  await page.fill('#threatUrl','https://example.org/list');
+  await page.selectOption('#threatInterval','hourly');
+  await page.click('#threatAdd');
+  await page.waitForSelector('#threatRows strong:text("Test IPs")');
+  assert.equal(await page.inputValue('#threatRows select'),'hourly');
+  await page.click('#threatRows button:text("Pause")');
+  await page.waitForSelector('#threatRows strong:text("Paused")');
   await visit('Quotas');
   await page.click('#quotaNew');
   await page.selectOption('#quotaScope',mac);

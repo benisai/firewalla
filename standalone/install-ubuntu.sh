@@ -903,6 +903,7 @@ if [[ ${1:-} == --device-controls ]]; then
   changes=("${lanModules[@]}" standalone/vlans.js firerouter/plugins/interface/vlan.js sensor/retentionCore.js standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js standalone/firewalla-schedule.service standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json alarm/AlarmCore.js standalone/alerts.js standalone/system-log.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
            api/public/dashboard/local.html api/public/dashboard/css/local.css)
   [[ -f $app/standalone/watchdog.js ]] || changes+=(standalone/watchdog.js)
+  if (( ads )); then changes+=(standalone/subscriptions.js standalone/adblock-ui.js); fi
   # The API also imports flow history. Older routers lack the shared 6D modules.
   flow_changed=0
   for f in "${flowModules[@]}"; do
@@ -1038,7 +1039,7 @@ if [[ ${1:-} == --device-controls ]]; then
     elif [[ ${intrusion:-0} == 1 ]]; then
       echo 'Intrusion controls ready. Sign back in and check Intrusion Detection for live LAN capture.'
     elif [[ ${protect:-0} == 1 ]]; then
-      echo 'Active Protect ready. Sign back in and open Active Protect to review local indicators and mode.'
+      echo 'Active Protect ready. Sign back in and open Active Protect to review protection and threat subscriptions.'
     elif [[ ${identify:-0} == 1 ]]; then
       echo 'Device identification ready. Sign back in and open Devices > Identity.'
     elif [[ ${quotas:-0} == 1 ]]; then
