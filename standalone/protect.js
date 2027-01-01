@@ -90,4 +90,18 @@ function detect(p,batch,devices,now,seen,notify) {
       {'p.severity':'minor','p.dns.failed':set.size});
   return Object.fromEntries([...recent].slice(-1000));
 }
-module.exports={destinations,empty,check,change,resolve,lines,detect};
+// The downloaded list never enters the editable local policy or portable backup.
+function feed(folder,now) {
+  const fs=require('node:fs');
+  if (!fs.existsSync(folder+'adblock/ipsum.enabled')) return null;
+  try {
+    const {at,ips}=JSON.parse(fs.readFileSync(folder+'adblock/ipsum.json','utf8'));
+    if (Number.isSafeInteger(at) && at<=now && now-at<72*3600000 &&
+        Array.isArray(ips) && ips.length<=512 && ips.every(ip=>publicAddress(ip,{}))) return ips;
+  } catch {}
+  return [];
+}
+function effective(policy,ips) {
+  return ips?.length ? {...policy,targets:policy.targets.concat(ips)} : policy;
+}
+module.exports={feed,effective,destinations,empty,check,change,resolve,lines,detect};

@@ -31,6 +31,7 @@ failed() {
   systemctl stop firewalla-watchdog.timer || true
   systemctl stop "$network" "$guard" || exit 1
   recover
+  touch "$stage/reverted"
   systemctl daemon-reload
   exit 1
 }
@@ -52,6 +53,7 @@ trial() {
   systemctl start "$network"
   systemctl start firewalla-dns-policy firewalla-dns-plain firewalla-dns-native
   # --qos runs the complete device-controls installer and requires the queue test.
+  echo '[7/8] Configuring device controls, LAN dashboard and selected features' > "$stage/progress"
   bash "$stage/installer" --qos
   bash "$stage/installer" --lan-web
   python3 -IB "$app/standalone/full-install.py" activate "$stage/features.json"
@@ -68,6 +70,7 @@ trial() {
   sync -f "$settings"
   mv -f "$checkpoint" "$settings/trial-saved"
   trap - EXIT
+  rm -f "$settings/setup-pending.json"
   sync -f "$settings"
   touch "$stage/kept"
   echo 'Network settings kept. Boot startup enabled.'

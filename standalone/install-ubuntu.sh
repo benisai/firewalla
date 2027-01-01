@@ -11,7 +11,18 @@ flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{fing
 hostModules=(standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
   firerouter/sensors/wan_probe.js firerouter/core/{interface_queries,validate_config,standalone,ubuntu}.js)
+owner_notice=
+show_owner() {
+  if [[ -n $owner_notice ]]; then
+    printf '\n%s\n\n' "$owner_notice"
+    owner_notice=
+  fi
+}
+progress() {
+  if (( interactive )); then printf '\n[%s/8] %s\n' "$1" "$2"; fi
+}
 cleanup() {
+  show_owner
   if [[ -n $work && -d $work ]]; then rm -rf -- "$work"; fi
 }
 trap cleanup EXIT
@@ -63,7 +74,9 @@ install_updates() {
   install -d -m 0755 "$dir" "$dir/feed"
   install -d -m 0700 "$dir/private"
   install -m 0644 "$app/standalone/"firewalla-update{.timer,@.service,-recover.service} "$units/"
-  python3 -IB "$app/standalone/updates.py" init "${install_kind:-managed}"
+  local kind=${install_kind:-managed}
+  if (( interactive )) && [[ -f /etc/firewalla/setup-pending.json ]]; then kind=clean; fi
+  python3 -IB "$app/standalone/updates.py" init "$kind"
   systemctl daemon-reload
   systemctl enable firewalla-update-recover.service
   systemctl enable --now firewalla-update.timer
@@ -88,12 +101,20 @@ launch_trial() {
   echo 'Reboot before the checkpoint clears to revert. Disconnecting SSH alone will keep the settings.'
   flock -u 9
   systemd-run --unit=firewalla-trial --collect --service-type=exec /bin/bash "$helper" trial
+  local last='' step
   while [[ ! -e $stage/kept ]]; do
+    if [[ -s $stage/progress ]]; then
+      step=$(cat "$stage/progress")
+      if [[ $step != "$last" ]]; then echo "$step"; last=$step; fi
+    fi
     if [[ -e $stage/testing ]]; then
+      progress 8 'Firewall active. Testing for 300 seconds.'
       echo "LAN dashboard: http://$(cat "$stage/gateway")/"
+      show_owner
       echo '300-second test window started. Check a new SSH login, dashboard, DHCP, DNS and internet now.'
       echo 'Reboot to revert or leave powered on to keep. No confirmation needed.'
       local started=$SECONDS remaining
+      python3 -IB "$app/standalone/full-install.py" report || echo 'Optional status report unavailable.'
       while [[ -e $marker ]] && systemctl is-active --quiet firewalla-trial; do
         remaining=$((300 - SECONDS + started))
         if (( remaining > 0 )); then printf '\rApproximately %3d seconds remaining ' "$remaining"; fi
@@ -106,7 +127,12 @@ launch_trial() {
     sleep 1
   done
   for _ in {1..5}; do
-    if [[ -e $stage/kept ]]; then echo 'Setup saved. After a planned reboot, run sudo bash install-firewalla-ubuntu.sh --reboot-check.'; return; fi
+    if [[ -e $stage/kept ]]; then
+      echo 'Setup saved. Routing, firewall, Zeek and watchdog enabled at boot.'
+      python3 -IB "$app/standalone/full-install.py" report || echo 'Optional status report unavailable.'
+      echo 'After a planned reboot, run sudo bash install-firewalla-ubuntu.sh --reboot-check.'
+      return 0
+    fi
     sleep 1
   done
   die 'Trial did not finish. Check sudo journalctl -u firewalla-trial and reboot if the checkpoint remains.'
@@ -668,10 +694,10 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     changes=(sensor/retentionCore.js standalone/alerts.js standalone/system-log.js standalone/apps.js standalone/app-domains.json standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
     if [[ $report_upgrade == --updates ]]; then
       changes+=(standalone/updates.py standalone/firewalla-update{.timer,@.service,-recover.service})
-      if [[ $1 == --storage ]]; then changes+=(standalone/policies.js); fi
+      if [[ $1 == --storage ]]; then changes+=(standalone/policies.js standalone/protect.js); fi
     fi
     if [[ $1 == --vlans ]]; then
-      changes+=("${lanModules[@]}" firerouter/core/{standalone,ubuntu-network}.js firerouter/plugins/interface/vlan.js standalone/{doh,native-dns,dns-policy,vlans,policies,sensors,security,qos}.js)
+      changes+=("${lanModules[@]}" firerouter/core/{standalone,ubuntu-network}.js firerouter/plugins/interface/vlan.js standalone/{doh,native-dns,dns-policy,vlans,policies,protect,sensors,security,qos}.js)
     fi
   else
     workers=(firewalla@{router,main,api,monitor,speed}.service)
@@ -1105,9 +1131,25 @@ work=$(mktemp -d /opt/.firewalla-install.XXXXXXXX)
 if (( interactive )); then
   install_kind=clean
   if (( upgrade )) || [[ -e /etc/firewalla ]]; then install_kind=retry; fi
+  # A prior interrupted release may have created the base tree before any policy state.
+  wizard_kind=$install_kind
+  if [[ $install_kind == retry && ! -e /etc/firewalla/trial-saved &&
+        ! -e /etc/firewalla/protect.json && ! -e /etc/firewalla/intrusion.json &&
+        ! -e /etc/firewalla/new-devices.json && ! -e /etc/firewalla/adblock/devices.json &&
+        ! -e /etc/firewalla/adblock/normal.txt && ! -e /etc/firewalla/adblock/subscriptions.json ]] &&
+     { [[ ! -e /etc/firewalla/adblock/servers ]] || [[ $(head -n 1 /etc/firewalla/adblock/servers) == '# off' ]]; }; then
+    wizard_kind=clean
+  fi
+  if [[ $install_kind == retry && ! -e /etc/firewalla/setup-pending.json && $wizard_kind != clean ]]; then
+    echo 'Existing settings found without a pending feature record. Review protection settings after installation.'
+  fi
   install -m 0600 "$self" "$work/installer"
   self=$work/installer
   sources "$work/app"
+  if [[ -d /run/firewalla-setup && ! -L /run/firewalla-setup && -f /run/firewalla-setup/reverted &&
+        ! -e /etc/firewalla/safeguard-checkpoint ]] && ! systemctl is-active --quiet firewalla-trial; then
+    mv /run/firewalla-setup "$work/reverted"
+  fi
   for file in /etc/firewalla/{network.json,confirmed,hardening.json,safeguard-checkpoint} /run/firewalla-setup; do
     [[ ! -e $file && ! -L $file ]] || die "Existing router state at $file. Clean setup only."
   done
@@ -1129,10 +1171,12 @@ if (( interactive )); then
     [[ ! -L $units/$native ]] && cmp -s "$units/$native" "$work/app/standalone/$native" || die 'Unexpected native DNS unit'
   fi
   python3 -IB "$work/app/standalone/preflight.py" --hardware
-  python3 -IB "$work/app/standalone/wizard.py" "$work" "${2:-${SSH_CONNECTION:-}}" "$install_kind"
+  python3 -IB "$work/app/standalone/wizard.py" "$work" "${2:-${SSH_CONNECTION:-}}" "$wizard_kind"
   # No reads from the terminal after the wizard approves the full installation.
   export NEEDRESTART_MODE=l GIT_TERMINAL_PROMPT=0
   exec </dev/null
+  python3 -IB "$work/app/standalone/full-install.py" remember "$work/features.json"
+  progress 1 'Installing Ubuntu packages and checking kernel support'
   zeek_interface=$(cat "$work/lan")
 fi
 export DEBIAN_FRONTEND=noninteractive
@@ -1165,6 +1209,7 @@ if (( interactive )); then
   # Exercise the same time match used by intrusion prevention before changing ports.
   unshare --net iptables -A FORWARD -m time --datestop 2037-01-01T00:00:00 -j DROP
 fi
+progress 2 'Preparing Zeek, Node.js 24 and pinned dependencies'
 source "$new/standalone/zeek/setup.sh"
 if [[ -n $zeek_interface ]]; then
   zeek_interface=$(choose_interface "$zeek_interface")
@@ -1184,6 +1229,7 @@ mv "$bundle/.git" "$work/git-metadata"
 chmod 755 "$new" "$new/.standalone" "$bundle"
 (
   cd "$new"
+  progress 3 'Validating runtime, VPN and routing in isolated networks'
   bin/node --no-addons standalone/bundle-integrity.js
   export NODE_PATH="$bundle/node_modules" FIREWALLA_STANDALONE=1
   unshare --net bin/node --no-addons standalone/check-runtime.js full
@@ -1212,10 +1258,14 @@ getent group firewalla-flows >/dev/null || groupadd --system firewalla-flows
 install -d -m 0755 /etc/firewalla "$units/firewalla@api.service.d"
 credential=/etc/firewalla/admin.sha256
 if [[ ! -e $credential ]]; then
-  "$new/bin/node" "$new/standalone/admin.js" "$credential"
+  if (( interactive )); then
+    owner_notice=$("$new/bin/node" "$new/standalone/admin.js" "$credential")
+  else
+    "$new/bin/node" "$new/standalone/admin.js" "$credential"
+  fi
 else
   [[ -f $credential && ! -L $credential ]] && grep -Eq '^[a-f0-9]{64}$' "$credential" || die 'Invalid administrator digest'
-  echo 'Keeping existing administrator key.'
+  echo 'Keeping existing administrator key. If lost, use --reset-owner from a trusted terminal after setup.'
 fi
 chmod 600 "$credential"
 touch "$new/.firewalla-managed"
@@ -1268,6 +1318,7 @@ if (( upgrade )); then
 fi
 trap rollback EXIT
 mv "$new" "$app"
+progress 4 'Starting FireRouter, FireMain, dashboard and monitoring'
 install_units
 started=$(date +%s)
 systemctl enable --now "${services[@]}" firewalla@monitor.service firewalla@speed.service
@@ -1289,7 +1340,11 @@ ready() {
 for attempt in {1..30}; do
   if ready 2>/dev/null; then
     trap cleanup EXIT
-    echo 'Dashboard ready at http://127.0.0.1:8838/dashboard/ (local only). Routing remains off.'
+    if (( interactive )); then
+      progress 5 'Starting LAN capture and preparing native DNS and protection'
+    else
+      echo 'Dashboard ready at http://127.0.0.1:8838/dashboard/ (local only). Routing remains off.'
+    fi
     if [[ -n $zeek_interface ]]; then
       activate_zeek "$zeek_interface"
     elif systemctl is-active --quiet firewalla-zeek.service; then
@@ -1308,6 +1363,7 @@ for attempt in {1..30}; do
       python3 -IB "$app/standalone/full-install.py" prepare "$work/features.json"
       bash "$app/standalone/audit.sh" prepared
       install_updates
+      progress 6 "Starting protected routing and DHCP"
       launch_trial
     fi
     exit 0

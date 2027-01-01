@@ -57,8 +57,10 @@ function observe(previous, snapshot, now) {
     emit(type,title,name,{'p.intf.id':link?.uuid,'p.intf.name':link?.name,'p.device.mac':mac,'p.device.name':name,'p.device.ip':d?.ipv4Addr || d?.ipv4,...fields});
   }
   if (snapshot.scans) require('./intrusion').observe(state,snapshot,now,notify);
-  if (policy && snapshot.threatBatch)
-    state.threats=intel.detect(policy.protect||intel.empty,snapshot.threatBatch,snapshot.devices||[],now,state.threats,notify);
+  if (policy && snapshot.threatBatch) {
+    const effective=policy.ipsum?.length ? intel.effective(policy.protect,policy.ipsum) : policy.protect||intel.empty;
+    state.threats=intel.detect(effective,snapshot.threatBatch,snapshot.devices||[],now,state.threats,notify);
+  }
   if (policy) {
     const prior = new Set(state.isolated || []);
     for (const mac of new Set([...prior,...isolated])) {

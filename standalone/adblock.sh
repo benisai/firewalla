@@ -4,6 +4,9 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 unset NODE_OPTIONS NODE_PATH
 umask 022
 [[ $EUID == 0 ]] || { echo 'Run with sudo' >&2; exit 1; }
+if [[ ${1:-} == update && -f /etc/firewalla/adblock/ipsum.enabled ]]; then
+  python3 -IB /opt/firewalla/standalone/full-install.py refresh || echo 'IPsum refresh unavailable' >&2
+fi
 case "${1:-}" in
   doh)
     [[ $# == 2 ]] || exit 1

@@ -190,7 +190,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   let intrusion=priorIds;
   const priorHolds=current?.containment||[];
   let containment=changingIsolation?priorHolds:ids.active(priorHolds,now);
-  const oldLines=ids.lines(priorHolds).concat(intel.lines(protect,previousMaps),customCore.expand(custom,priorGroups,cache,validMac));
+  const oldLines=ids.lines(priorHolds).concat(intel.lines(intel.effective(protect,current?.ipsum),previousMaps),customCore.expand(custom,priorGroups,cache,validMac));
   const previous=combined(base,saved,current?.scheduled,oldLines);
   const prior=configuring?priorIds:protecting?savedIntel:metering?priorQuotas:shaping?oldQos:editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
   let blocked = saved;
@@ -267,15 +267,16 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   if (action==='init') for (const entry of Object.values(addresses)) entry.stale=true;
   const threatMaps=intel.resolve(protect,previousMaps,protecting?lookup:query,now);
   if (action==='init') for (const record of Object.values(threatMaps)) record.stale=true;
-  const lines=ids.lines(containment).concat(intel.lines(protect,threatMaps),customCore.expand(custom,groups,addresses,validMac));
+  const ipsum=changingIsolation?current.ipsum:intel.feed(config,now);
+  const lines=ids.lines(containment).concat(intel.lines(intel.effective(protect,ipsum),threatMaps),customCore.expand(custom,groups,addresses,validMac));
   const same=action==='tick' && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
     JSON.stringify(oldLines)===JSON.stringify(lines);
-  if (same && JSON.stringify(previousMaps)===JSON.stringify(threatMaps) && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
+  if (same && JSON.stringify(current.ipsum)===JSON.stringify(ipsum) && JSON.stringify(previousMaps)===JSON.stringify(threatMaps) && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
       JSON.stringify(cache)===JSON.stringify(addresses)) return current;
   const plan=combined(base,blocked,scheduled,lines);
   const rebuild=shaping || action==='init' || action==='reload' || (grouping && qos.enabled &&
     JSON.stringify(qosCore.classes(qos,groups))!==JSON.stringify(qosCore.classes(oldQos,priorGroups)));
-  const next = {intrusion,containment,protect,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
+  const next = {intrusion,containment,protect,ipsum,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
   const changed = action === 'device' && !containing;
   const content=configuring?intrusion:protecting?{protect,threatMaps}:metering?quotas:shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
   if (changed) fs.writeFileSync(file+'.new',JSON.stringify(content),{mode:0o600});

@@ -13,7 +13,7 @@ function directory(t) {
   return dir;
 }
 
-function wizard(t,answers,ssh='10.0.0.103 45678 10.0.5.252 22') {
+function wizard(t,answers,ssh='10.0.0.103 45678 10.0.5.252 22',saved=null) {
   const dir = directory(t);
   const program = `
 import sys, json
@@ -26,9 +26,9 @@ lan = {'ifname':'enp5s0','address':'bb','link_type':'ether','addr_info':[]}
 wizard.query = lambda *args: [{'dst':'default','dev':'enp4s0'},{'dst':'10.0.5.0/24'}]
 wizard.subprocess.check_output = lambda *args: json.dumps([wan,lan])
 with patch.object(Path,'exists',lambda path:path.name=='device'):
-    wizard.main(Path(sys.argv[1]),sys.argv[2])
+    wizard.main(Path(sys.argv[1]),sys.argv[2],sys.argv[3]=='null',json.loads(sys.argv[3]))
 `;
-  const result = spawnSync('python3',['-IB','-c',program,dir,ssh],{input:answers.join('\n')+'\n',encoding:'utf8'});
+  const result = spawnSync('python3',['-IB','-c',program,dir,ssh,JSON.stringify(saved)],{input:answers.join('\n')+'\n',encoding:'utf8'});
   if (answers.at(-1)==='n') {
     assert.match(result.stderr,/Cancelled/);
     assert.deepEqual(fs.readdirSync(dir),[]);
@@ -163,11 +163,14 @@ test('failed final audit rolls back instead of saving the router',t=>{
 
 test('one approval installs the full profile and custom settings are collected before approval',t=>{
   const basic=wizard(t,['','','','y']);
-  assert.deepEqual(basic.features,{ads:true,prevent:true,monitor:true,doh:'off',family:false,quarantine:false});
+  assert.deepEqual(basic.features,{ipsum:true,ads:true,prevent:true,monitor:true,doh:'off',family:false,quarantine:false});
   assert.match(basic.output,/Install now/);
-  const choices=wizard(t,['','','','c','n','n','n','y','y','quad9','y']);
-  assert.deepEqual(choices.features,{ads:false,prevent:false,monitor:false,doh:'quad9',family:true,quarantine:true});
+  const choices=wizard(t,['','','','c','n','n','n','y','y','n','quad9','y']);
+  assert.deepEqual(choices.features,{ipsum:false,ads:false,prevent:false,monitor:false,doh:'quad9',family:true,quarantine:true});
   assert.match(choices.output,/Approve the AP/);
+  const retry=wizard(t,['','','','y'],undefined,choices.features);
+  assert.match(retry.output,/Resume installation/);
+  assert.deepEqual(retry.features,choices.features);
   const dir=directory(t);
   const script=`
 import runpy,sys,json
@@ -177,9 +180,17 @@ apply=runpy.run_path('standalone/full-install.py')['apply']
 calls=[]
 def run(*args): calls.append(args)
 basic,custom=map(json.loads,sys.argv[2:])
-apply('prepare',basic,folder,run)
+(folder/'adblock').mkdir()
+apply('remember',basic,folder,run)
+assert json.loads((folder/'setup-pending.json').read_text())==basic
+apply('prepare',basic,folder,run,lambda:'9.9.9.9')
+cached=(folder/'adblock/ipsum.json').read_bytes()
+(folder/'protect.json').unlink()
+apply('prepare',basic,folder,run,lambda:'127.0.0.1')
+assert cached==(folder/'adblock/ipsum.json').read_bytes()
+calls.pop()
 apply('activate',basic,folder,run)
-assert calls[0][1:]==('enable',)
+assert calls[0][1:]==('bootstrap',)
 assert json.loads(calls[1][-2])==dict(enabled=True,target='1.1.1.1',minutes=5)
 calls.clear()
 apply('activate',custom,folder,run)
@@ -189,7 +200,7 @@ apply('prepare',None,folder,run)
 apply('activate',None,folder,run)
 assert not calls
 try: apply('prepare',custom,folder,run)
-except FileExistsError: pass
+except ValueError: pass
 else: raise Exception('overwrote existing rules')
 `;
   execFileSync('python3',['-IB','-c',script,dir,JSON.stringify(basic.features),JSON.stringify(choices.features)]);
@@ -205,4 +216,32 @@ test('feature activation error restores networking before the countdown',t=>{
   assert.match(actions(),/full-install.py activate[\s\S]*stop firewalla-network/);
   assert.doesNotMatch(actions(),/sleep 300/);
   assert.ok(!has('network.json') && !has('trial-saved'));
+});
+
+test('summary tolerates a delayed AP and offline WAN and does not print credentials',t=>{
+  const dir=directory(t);
+  const output=execFileSync('python3',['-IB','-c',`
+import runpy,sys,json,subprocess
+from pathlib import Path
+folder=Path(sys.argv[1])
+p=runpy.run_path('standalone/full-install.py')
+(folder/'adblock').mkdir()
+(folder/'adblock/servers').write_text('# off')
+(folder/'adblock/normal.pending').touch()
+(folder/'network.json').write_text(Path('firerouter/network/ubuntu.example.json').read_text())
+(folder/'admin.sha256').write_text('private')
+(folder/'policies.json').write_text(json.dumps(dict(intrusion=dict(mode='prevent'),protect=dict(mode='block',targets=[]),ipsum=[])))
+def offline(*args,**kwargs): raise subprocess.TimeoutExpired('probe',6)
+p['report'](folder,folder,offline)
+(folder/'leases').write_text('4102444800 aa:bb:cc:dd:ee:ff 10.10.0.110 device *')
+def ok(args,**kwargs):
+    if args[0].endswith('ping'): assert args[-1]=='10.10.0.110'
+    return subprocess.CompletedProcess(args,0)
+p['report'](folder,folder,ok)
+`,dir],{encoding:'utf8'});
+  assert.match(output,/unverified.*leases 0/);
+  assert.match(output,/Normal list pending/);
+  assert.match(output,/reachable.*leases 1.*Client reply yes/);
+  assert.match(output,/no active indicators/);
+  assert.doesNotMatch(output,/private/);
 });

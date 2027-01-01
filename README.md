@@ -103,6 +103,7 @@ No stable release has been declared.
 - [x] 7F — [Authentication and administrator management](CHG-NOTES/phase-7f-administrators.md) · individual keys and session revocation
 - [x] [Full two-NIC setup wizard](INSTALL.md) — one approval, automated installation and protected startup
 - [ ] 7G — [Clean installation and reboot testing](CHG-NOTES/phase-7g-reboot.md) · automated checks implemented, live Ubuntu runs pending
+- [x] 7G.1 — [Installer hardening](CHG-NOTES/phase-7g1-installer.md) · resumable setup, threat feed, connectivity checks and completion summary
 
 ### Phase 8 — Advanced networking
 

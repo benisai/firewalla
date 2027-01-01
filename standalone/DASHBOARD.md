@@ -625,8 +625,14 @@ separately. Estimates never change an administrator label, approval or policy.
 ### Active Protect
 
 Run `sudo bash install-firewalla-ubuntu.sh --protect` to upgrade a configured
-router. Sign back in and select **Active Protect**. Monitoring starts with an
-empty list. Paste public IPv4 addresses and domains, one per line, then save.
+router. Sign back in and select **Active Protect**. Paste public IPv4 addresses
+and domains into the local list, one per line, then save. Fresh 7G.1 installs
+also offer the [IPsum level 8 list](https://github.com/stamparm/ipsum).
+Its addresses refresh daily, expire after 72 hours without a successful
+refresh and count separately from the local list. Monitor mode alerts on
+matches. Block mode applies both lists to LAN forwarding. Off stops both.
+The list is downloaded separately from GitHub and may include false positives.
+The local list remains editable when the download fails.
 See **Alerts** for recent matches. Capture must be running on the LAN.
 
 Authenticated `POST /v1/policy/protect` replaces the list with a revision check.

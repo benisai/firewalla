@@ -40,6 +40,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 7G. [Clean install and reboot checks](../CHG-NOTES/phase-7g-reboot.md) with separate saved and interrupted trial evidence.
 - [ ] 7G. Run a fresh Ubuntu installation, reboot after the full countdown, and verify --reboot-check and LAN client access.
 - [ ] 7G. Interrupt a separate disposable installation during the countdown and verify --rollback-check, SSH and upstream access.
+- [x] 7G.1. [Harden the installer](../CHG-NOTES/phase-7g1-installer.md). Resume selected features, handle unavailable downloads, show the owner key at the test window and summarize service and connectivity status.
+- [ ] 7G.1. Confirm the fresh Ubuntu summary with a delayed AP, retry after interruption, and check both daily feed refreshes.
 - [x] 8A. [Tagged LAN interfaces](../CHG-NOTES/phase-8a-vlans.md).
 - [x] 8B. [Multiple IPv4 LANs on tagged interfaces](../CHG-NOTES/phase-8b-lans.md).
 - [x] 8C. [Network segmentation and inter-LAN access](../CHG-NOTES/phase-8c-segments.md).
@@ -103,7 +105,7 @@ sudo bash install-firewalla-ubuntu.sh --interactive "${SSH_CONNECTION:-}"
    The wizard uses /24, DHCP .100–.249 for 24 hours and the selected LAN address
    for gateway and DNS. DNS forwards via Ubuntu's resolver. Choose a gateway
    outside the pool and a subnet separate from existing routes.
-3. Enter **c** to customize optional settings or **y** to approve once. Save the administrator key when displayed. The installer
+3. Enter **c** to customize optional settings or **y** to approve once. Save the administrator key when the test window opens. The installer
    starts observation, monitoring, speed tests and Zeek, then activates protected
    routing and device controls. It also builds the pinned Firewalla DNS service
    and verifies the DoH profiles before network activation. No additional installer flags
@@ -129,6 +131,10 @@ scheduled quality probes, intrusion prevention and approved local updates.
 The wizard offers DoH, family policies and automatic quarantine. Configure
 bandwidth limits and WAN access separately.
 See the [audit and dependency inventory](../CHG-NOTES/phase-7a-installer.md).
+
+WAN HTTPS, DHCP lease counts and client ping replies in the summary are advisory.
+An AP taking longer than five minutes cannot by itself trigger a rollback.
+See [retry and filter behavior](../INSTALL.md#retry-an-interrupted-installation).
 
 The durable marker is `/etc/firewalla/safeguard-checkpoint`. It is written just
 before network activation. The timer runs independently under systemd only

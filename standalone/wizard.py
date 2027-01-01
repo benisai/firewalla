@@ -67,8 +67,8 @@ def ethernet_ports(links, root=Path('/sys/class/net')):
     return ports
 
 
-def choose_features():
-    options = dict(ads=True, prevent=True, monitor=True, doh='off', family=False, quarantine=False)
+def choose_features(saved=None):
+    options = saved or dict(ipsum=True, ads=True, prevent=True, monitor=True, doh='off', family=False, quarantine=False)
     def choice(value):
         if value.lower() not in ('y','n','yes','no'):
             raise ValueError('Enter y or n.')
@@ -77,10 +77,10 @@ def choose_features():
         if value.lower() not in ('off','cloudflare','google','quad9'):
             raise ValueError('Select off, cloudflare, google or quad9.')
         return value.lower()
-    labels = dict(ads='Ad blocking', prevent='Intrusion prevention', monitor='Health probes',
+    labels = dict(ipsum='IPsum level 8 threat feed', ads='Ad blocking', prevent='Intrusion prevention', monitor='Health probes',
                   doh='DNS over HTTPS', family='Family protection', quarantine='Quarantine new devices')
     while True:
-        print('Full firewall • Active Protect blocks your configured indicators. Ad blocking uses HaGeZi via jsDelivr.')
+        print('Active Protect uses your list and optionally IPsum from GitHub. Ad blocking uses HaGeZi via jsDelivr.')
         print('Ping and DNS checks use 1.1.1.1 every five minutes. Family mode adds adult filtering and SafeSearch.')
         for name, value in options.items():
             print('  '+labels[name]+': '+(value if isinstance(value,str) else 'on' if value else 'off'))
@@ -93,12 +93,12 @@ def choose_features():
             sys.exit('Cancelled before installation.')
         for name,label in [('ads','Ad blocking'),('prevent','Intrusion prevention (no = monitor only)'),
                            ('monitor','Scheduled health probes'),('family','Family protection and SafeSearch'),
-                           ('quarantine','Quarantine new devices before DHCP')]:
+                           ('quarantine','Quarantine new devices before DHCP'),('ipsum','Use the IPsum level 8 IPv4 list')]:
             options[name]=ask(label+' y/n','y' if options[name] else 'n',choice)
         options['doh']=ask('DNS over HTTPS (off/cloudflare/google/quad9)',options['doh'],provider)
 
 
-def main(out, ssh, fresh=True):
+def main(out, ssh, fresh=True, saved=None):
     routes = query('route','show')
     links = json.loads(subprocess.check_output(['ip','-j','addr','show']))
     ports = ethernet_ports(links)
@@ -148,10 +148,18 @@ def main(out, ssh, fresh=True):
     print('Includes LAN HTTP dashboard (unencrypted, trusted LAN only), monitoring, speed tests, Zeek on LAN, firewall, device controls and boot startup.')
     print('Includes native DNS, DoH profiles, family and ad filtering, schedules, quotas, Smart Queue, alerts and policy diagnostics.')
     print('VPN, VLAN, multi-WAN, IPv6 and routing tools are installed. Configure peers, networks and rules in Openwalla.')
+    print('An advisory WAN HTTPS check uses example.com. No response or missing clients will not undo setup.')
     print('WAN dashboard stays closed. Approved local updates install at 04:00 on new systems.')
     print('Use an isolated LAN with no DHCP server. Save the owner key when printed.')
     print('A healthy trial saves automatically after 300 seconds. Reboot during the countdown to undo networking.')
-    if fresh:
+    if saved:
+        print('Resuming interrupted setup. Previously selected features will be reconciled.')
+        for name,value in saved.items():
+            print('  '+name+': '+str(value))
+        if input('Resume installation? [y/N] ').strip().lower() not in ('y','yes'):
+            sys.exit('Cancelled before installation.')
+        options=saved
+    elif fresh:
         options=choose_features()
     else:
         print('Existing installation detected. Preserve saved feature settings.')
@@ -166,6 +174,8 @@ def main(out, ssh, fresh=True):
 
 if __name__=='__main__':
     try:
-        main(Path(sys.argv[1]),sys.argv[2],sys.argv[3]=='clean')
+        pending=Path('/etc/firewalla/setup-pending.json')
+        main(Path(sys.argv[1]),sys.argv[2],sys.argv[3]=='clean',
+             json.loads(pending.read_text()) if pending.exists() else None)
     except (EOFError,KeyboardInterrupt):
         sys.exit('Cancelled.')

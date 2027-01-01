@@ -53,3 +53,30 @@ test('LAN evidence, suffix boundaries, DNS bursts and persisted alert suppressio
   snapshot.policies.protect={...policy,mode:'off'};
   assert.equal(observe({},snapshot,now).events.length,0);
 });
+
+test('managed list refreshes without editing local targets and expires on schedule',t=>{
+  const config=fs.mkdtempSync(tmpdir()+'/feed-')+'/',runtime=config+'run/';
+  t.after(()=>fs.rmSync(config,{recursive:true,force:true}));
+  fs.mkdirSync(runtime);
+  fs.mkdirSync(config+'adblock');
+  const write=(path,obj)=>fs.writeFileSync(config+path,JSON.stringify(obj));
+  write('adblock/ipsum.enabled',true);
+  write('adblock/ipsum.json',{at:now,ips:['9.9.9.9']});
+  const protect={...policy,targets:['8.8.8.8']};
+  write('protect.json',{protect});
+  let rules;
+  const opts={config,runtime,now,install:p=>{rules=p.input;},isolate:()=>{},shape:()=>{},lookup:()=>({})};
+  assert.deepEqual(update('init',null,opts).protect,protect);
+  assert.match(rules,/9\.9\.9\.9/);
+  const result=update('tick',null,{...opts,now:now+72*3600000});
+  assert.deepEqual(result.ipsum,[]);
+  assert.doesNotMatch(rules,/9\.9\.9\.9/);
+  assert.match(rules,/8\.8\.8\.8/);
+  write('adblock/ipsum.json',{at:now,ips:['127.0.0.1']});
+  assert.deepEqual(intel.feed(config,now),[]);
+  write('adblock/ipsum.json',{at:now,ips:['9.9.9.9']});
+  update('tick',null,opts);
+  assert.match(rules,/9\.9\.9\.9/);
+  update('device',{protect:{...protect,mode:'off'}},opts);
+  assert.doesNotMatch(rules,/9\.9\.9\.9/);
+});

@@ -220,3 +220,25 @@ test('a Normal outage does not prevent valid subscription refreshes',async t=>{
   assert.match(read('servers'),/ads9999.example/);
   assert.equal(feeds.read(dir)[0].text,'two.example');
 });
+
+test('unreachable default list defers only the download and respects later disable',async t=>{
+  const {io,run,read,dir}=setup(t);
+  const pending=join(dir,'normal.pending');
+  io.download=()=>{throw Error('offline');};
+  assert.equal((await run('bootstrap')).mode,'off');
+  assert.ok(fs.existsSync(pending));
+  assert.equal(read('servers'),'# off\n');
+  io.download=()=>normal;
+  assert.equal((await run('update')).mode,'normal');
+  assert.ok(!fs.existsSync(pending));
+  io.download=()=>{throw Error('offline');};
+  assert.equal((await run('bootstrap')).mode,'normal');
+  await run('disable');
+  await run('bootstrap');
+  await run('disable');
+  assert.ok(!fs.existsSync(pending));
+  assert.equal(await run('update'),undefined);
+  io.download=()=>normal;
+  io.check=()=>{throw Error('dnsmasq rejected');};
+  await assert.rejects(run('bootstrap'),/dnsmasq rejected/);
+});

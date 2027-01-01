@@ -64,7 +64,8 @@ clears environment variables.
    outside the pool.
 4. Review the summary. Enter **c** to customize before installation,
    **n** to cancel or **y** to start. No further feature commands or
-   confirmations are required. **Save the owner key when displayed.**
+   confirmations are required. The installer shows eight progress stages.
+   **Save the new owner key when the test window opens.**
    Never include it in logs or support messages.
 
 ## What starts automatically
@@ -72,11 +73,11 @@ clears environment variables.
 | Component | Fresh installation |
 | --- | --- |
 | Routing and firewall | FireRouter, DHCP, DNS, IPv4 forwarding, NAT, host hardening, IPv6 forwarding protection and boot startup |
-| Protection | Normal ad blocking with daily HaGeZi list refresh, DNS redirection, intrusion prevention and Active Protect in block mode. Add your own threat indicators in Openwalla. |
+| Protection | Normal ad blocking with daily HaGeZi list refresh, DNS redirection, intrusion prevention and Active Protect with the IPsum level 8 list and your own local indicators. |
 | Visibility | FireMain, LAN Zeek capture, flow history, alerts, reporting, diagnostics and ping/DNS checks against 1.1.1.1 every five minutes |
 | Management | Local administrator login, LAN dashboard, device controls, scheduler, watchdog, backup tools and daily installation of approved local updates at 04:00 router time |
 
-The wizard can change ad blocking, prevention, health checks, family
+The wizard can change ad blocking, prevention, IPsum downloads, health checks, family
 filtering with SafeSearch, automatic quarantine and the DNS over HTTPS
 provider. Ad blocking downloads HaGeZi lists through jsDelivr. Family
 filtering also uses external lists. Ordinary DNS uses Ubuntu's resolver
@@ -91,6 +92,10 @@ stays closed. New clients get DHCP immediately unless you choose quarantine.
 ## 4. Use the five-minute safety window
 
 After service checks pass, the installer announces a **300-second** countdown.
+The terminal shows the gateway, addresses, filtering and protection status.
+It checks HTTPS to example.com over WAN and pings up to two current LAN
+DHCP clients. These are observations only. A slow AP, no leases, blocked
+pings or an ISP outage alone will not roll back the configuration.
 Open a second SSH connection. Connect a phone to the LAN Wi-Fi with cellular
 data off. Verify its DHCP address, DNS, internet and device flows.
 
@@ -107,11 +112,30 @@ Open http://127.0.0.1:8838/dashboard/ and approve the AP and clients
 under **Devices** if necessary.
 
 - **Keep** — Leave the firewall powered on. A healthy trial saves
-  automatically. Wait for **Setup saved**.
+  automatically. Wait for **Setup saved** and the final summary.
 - **Revert** — Reboot during the countdown. Startup restores Ubuntu
   networking and retains the base application and owner credential.
   Closing SSH alone does not cancel. After reconnecting, check
   `sudo journalctl -u firewalla-trial --no-pager` if unsure.
+
+## Retry an interrupted installation
+
+Run the same downloaded installer again with
+`sudo bash install-firewalla-ubuntu.sh --interactive "${SSH_CONNECTION:-}"`.
+If the network trial is active, let it finish or reboot to revert before retrying.
+Review the ports and LAN address and confirm the saved feature choices.
+The installer fills missing initial policies and stops on conflicting edits.
+It keeps the existing owner credential. If SSH disconnected before you could
+save the key, see [owner recovery](standalone/DASHBOARD.md#administrator-access).
+Resetting the owner revokes all administrator credentials.
+
+If the Normal ad list is unavailable, setup reports a pending download and the
+daily timer retries. Selecting another ad block mode cancels the pending retry.
+Fresh installs default to the [IPsum level 8 feed](https://github.com/stamparm/ipsum)
+from GitHub. Choose **c** to disable it before setup. It refreshes daily.
+After 72 hours without a successful refresh, the next policy tick removes the
+expired addresses. Your local indicators stay in effect. Review possible
+false positives under **Active Protect**. The summary flags empty lists.
 
 ## 5. Verify startup
 

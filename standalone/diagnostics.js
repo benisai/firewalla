@@ -40,7 +40,7 @@ function trace(q,state,manual,now=Date.now()) {
     if (r.mac===mac && (r.host===ip || r.port===port))
       add('Intrusion prevention','block','Until '+new Date(r.until).toISOString());
   }
-  if (intel.destinations(state.protect||intel.empty,state.threatMaps||{}).includes(ip))
+  if (intel.destinations(intel.effective(state.protect||intel.empty,state.ipsum),state.threatMaps||{}).includes(ip))
     add('Active Protect','block',ip);
   const groups=state.groups||{items:[]},cache=state.addresses||{};
   let country;

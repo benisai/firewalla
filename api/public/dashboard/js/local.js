@@ -2628,8 +2628,10 @@ function renderProtect() {
   const p=data.policies?.protect||{revision:0,targets:[],mode:'monitor'};
   const maps=data.policies?.threatMaps||{};
   const stale=Object.keys(maps).filter(name=>maps[name].stale || !maps[name].ips.length);
+  const feed=data.policies?.ipsum;
   el('protectStatus').textContent=!data.blocks?'Device controls unavailable.':
-    [p.mode==='block'?'Blocking':p.mode==='off'?'Off':'Monitoring',p.targets.length+(p.targets.length===1?' indicator':' indicators'),
+    [p.mode==='block'?(p.targets.length||feed?.length?'Blocking':'No active indicators'):p.mode==='off'?'Off':'Monitoring',
+      p.targets.length+(p.targets.length===1?' indicator':' indicators')+' (local)',Array.isArray(feed)?(feed.length?feed.length+' IPsum addresses':'IPsum unavailable or expired'):'',
       data.quotaLive?'LAN capture live':'Waiting for LAN capture',
       stale.length?'Stale or unresolved names (last addresses retained if available) — '+stale.join(', '):''].filter(Boolean).join(' · ');
   el('protectSave').disabled=!data.blocks;

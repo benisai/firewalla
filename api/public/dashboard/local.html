@@ -640,7 +640,7 @@
         <label>LAN protection <select id="protectMode"><option value="monitor">Monitor only</option><option value="block">Monitor and block</option><option value="off">Off</option></select></label>
         <p>Zeek reports threat matches and bursts of failed DNS queries. A match alone does not prove compromise. DNS bursts only generate alerts.</p>
         <label for="protectTargets">Local threat list</label>
-        <p>Paste one public IPv4 address or domain per line. Up to 512 entries, including 32 domains. No cloud feed.</p>
+        <p>Paste one public IPv4 address or domain per line. Up to 512 entries, including 32 domains. The optional IPsum list refreshes daily and expires after 72 hours. Off stops enforcement of both lists.</p>
         <textarea id="protectTargets" rows="8" maxlength="9900" spellcheck="false" placeholder="example.test"></textarea>
         <p>Alerts include subdomains. Blocking looks up exact names through the router DNS service and drops traffic to their IPv4 addresses for all LAN devices. Shared addresses can affect unrelated sites. Manual firewall exceptions take priority.</p>
         <div class="bar"><button class="primary" id="protectSave">Save protection</button><button type="button" id="protectReset">Discard edits</button></div>

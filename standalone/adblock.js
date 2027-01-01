@@ -114,7 +114,11 @@ async function apply(command,dir=root,io={download,attached:()=>resolverPID()>0,
   }
   const write = (name,text,mode=0o600)=>publish(file(name),tmp=>fs.promises.writeFile(tmp,text,{mode}));
   const old = read('servers');
+  const pending=file('normal.pending');
+  const bootstrap=command==='bootstrap';
   const current = old.split('\n',1)[0].slice(2);
+  if (bootstrap) command=current==='normal' && fs.existsSync(file('normal.txt'))?'apply':'enable';
+  if (command==='update' && fs.existsSync(pending)) command='enable';
   const args=Array.isArray(command)?command:null;
   if (args) command='apply';
   const mode = ({enable:'normal',subscriptions:'subscriptions',local:'local',disable:'off',apply:current,update:current,status:current})[command];
@@ -132,8 +136,13 @@ async function apply(command,dir=root,io={download,attached:()=>resolverPID()>0,
       if (refresh) {
         try {
           normal=io.download();
-          if (command==='update' && items.length) domains(normal,true);
+          if (bootstrap || (command==='update' && items.length)) domains(normal,true);
         } catch (err) {
+          if (bootstrap && ['off','local'].includes(current)) {
+            await write('normal.pending','retry');
+            console.warn('Normal list unavailable. Keeping local DNS rules and retrying daily.');
+            return {mode:current,blocked:0,live};
+          }
           if (command!=='update' || !items.length) throw err;
           normalError=err;
         }
@@ -170,6 +179,7 @@ async function apply(command,dir=root,io={download,attached:()=>resolverPID()>0,
       }
       throw err;
     }
+    if (['enable','disable','local','subscriptions'].includes(command)) await fs.promises.rm(pending,{force:true});
     if (normalError) throw Error('Normal update failed. Kept cached Normal rules.');
   }
   return {mode,blocked:(next.match(/^server=\/[^/]+\/$/gm)||[]).length,live};
@@ -226,10 +236,10 @@ if (require.main===module) {
     apply(process.argv.slice(2)).catch(err=>{console.error(err.message);process.exitCode=1;});
   } else if (['add','remove','decide'].includes(command)) {
     editList(command,process.argv[3],process.argv[4]).catch(err=>{console.error(err.message);process.exitCode=1;});
-  } else if (!['enable','subscriptions','local','disable','apply','update','status'].includes(command))
+  } else if (!['bootstrap','enable','subscriptions','local','disable','apply','update','status'].includes(command))
     throw Error('Expected enable, subscriptions, local, disable, apply, update or status');
   else apply(command).then(s=>{
-    if (s) console.log('Ad block '+s.mode+', '+s.blocked+' block rules. '+
+    if (s && command!=='bootstrap') console.log('Ad block '+s.mode+', '+s.blocked+' block rules. '+
       (s.live ? 'LAN DNS attached.' : 'Pending router startup. Reboot to attach LAN DNS.'));
   }).catch(err=>{console.error(err.message);process.exitCode=1;});
 }

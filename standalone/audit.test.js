@@ -82,6 +82,7 @@ work=/mock
 python3(){ echo "$@"; [[ "$2" != "/mock/standalone/$fail" ]]; }
 units=/mock
 native=firewalla-dns-native.service
+progress(){ :; }
 ready(){ :; }
 cleanup(){ :; }
 activate_zeek(){ echo zeek; }
