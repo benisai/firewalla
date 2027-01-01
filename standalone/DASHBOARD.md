@@ -189,7 +189,27 @@ remain reachable over IPv6. The existing device and group restrictions can
 also deny IPv6 forwarding to prevent bypass.
 
 The January 2020 GeoIP snapshot can misclassify addresses. Router status
-shows saved policy counts, not packet counters.
+shows enabled rules and a packet badge for each geographic rule.
+
+## Rule statistics
+
+On **Rules** or **Geo-Blocking**, select a packet badge to see matched
+bytes, the last time the collector saw an increase, and the latest available
+IPv4 sample. The sample includes the endpoints, protocol and available ports.
+It can be older than the last observed hit. The collector checks counters
+about once a minute, even with the dashboard closed.
+
+Each packet counts once at the custom rule that decided its action. Retries
+and multiple packets from one connection can all count. An allow match
+returns to normal forwarding checks and does not prove successful delivery.
+Device and group exceptions can therefore reduce hits on a global block.
+
+Choose **Reset statistics** in the details or **Reset all statistics** on
+Rules. Resetting affects the displayed statistics for every administrator.
+It leaves rules and system journal entries intact. Changing a rule's match,
+scope or action starts a new count. Pausing and resuming retain the count.
+The last saved totals depend on Redis persistence. A crash, reboot or policy
+change can miss packets between the last check and counter replacement.
 
 ## Interface size
 
@@ -231,7 +251,8 @@ share the same local sign-in.
 | Notifications | Search, filter, acknowledge and review archived events |
 | Network | Interface traffic, roles, addresses, link state and counters |
 | Flows | Connections by device, history and pagination |
-| Rules | Preview and download an outbound policy draft |
+| Rules | Manage custom rules, inspect packet counts and preview outbound policy drafts |
+| Geo-Blocking | Manage country and region rules and inspect packet counts |
 | Network Performance | 12-hour timeline, recent events, ping samples, 24-hour latency, DNS and loss charts, monitoring settings |
 | Speed tests | Ubuntu Internet and LAN tests |
 

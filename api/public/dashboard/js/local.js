@@ -415,6 +415,8 @@ function session(active) {
     for (const id of ['queueRows','queueStatus','queueResult']) el(id).replaceChildren();
     resetGeo();
     geoScope.replaceChildren();
+    el('hitDialog').close();
+    for (const id of ['hitTarget','hitMetrics','hitObserved','hitFlow','hitMessage','geoHits','statsTime']) el(id).replaceChildren();
     ruleDialog.close();
     ruleEdit=null;
     el('ruleForm').reset();
@@ -1780,6 +1782,14 @@ function renderGeo() {
     'All current and future devices, including routed VLANs. Outbound IPv4 only. IPv6 and traffic from the router are unaffected.':
     'Outbound IPv4 for this device or group. On dual-stack networks the existing policy also restricts IPv6 forwarding for these clients.';
   const rows=items.filter(r=>r.scope===geoScope.value && r.type===type);
+  el('geoHits').replaceChildren();
+  if (available) for (const rule of rows) {
+    const line=document.createElement('div');
+    line.className='bar';
+    line.append(geoLabel(rule.target)+(rule.disabled?' · Paused':''));
+    hitBadge(line,rule.uid);
+    el('geoHits').append(line);
+  }
   const active=rows.filter(r=>!r.disabled).length;
   const group=groupState().items.find(g=>'tag:'+g.uid===geoScope.value);
   const noun=type==='country'?'countries':'regions';
@@ -1975,8 +1985,65 @@ el('queueForm').onsubmit=async event=>{
     if (data) renderQueue();
   }
 };
+const hitDate=ts=>ts?new Date(ts*1000).toLocaleString():'Never';
+function hitBadge(parent,uid) {
+  const stat=data.ruleStats?.rows[uid];
+  const badge=document.createElement('button');
+  badge.className='hitBadge';
+  badge.disabled=!stat;
+  badge.textContent=stat?stat.hitCount.toLocaleString()+' packets'+
+    (stat.lastHitTs?' · '+new Date(stat.lastHitTs*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):''):'Awaiting stats';
+  badge.setAttribute('aria-label','Rule '+uid+' statistics · '+badge.textContent);
+  badge.onclick=()=>showHits(uid);
+  parent.append(badge);
+}
+function showHits(uid) {
+  const {revision,items}=ruleState();
+  const rule=items.find(r=>r.uid===uid),stat=data.ruleStats?.rows[uid];
+  if (!rule||!stat) return;
+  el('hitTitle').textContent='Rule #'+uid+' · '+(rule.action==='block'?'Block':'Allow');
+  const label=rule.scope==='firewall'?firewallLabel:ruleScopes().get(rule.scope)||rule.scope;
+  const target=rule.type==='country'||rule.type==='region'?
+    (rule.type==='country'?data.catalog.countries:data.catalog.regions)[rule.target]:rule.target;
+  el('hitTarget').textContent=[label,rule.type+' '+target,rule.protocol==='any'?'All protocols':rule.protocol.toUpperCase(),rule.port].filter(Boolean).join(' · ');
+  el('hitMetrics').replaceChildren();
+  for (const [title,value] of [['Packets',stat.hitCount.toLocaleString()],['Traffic',bytes(stat.bytes)]]) {
+    const metric=document.createElement('div'),count=document.createElement('strong');
+    count.textContent=value;
+    metric.append(count);
+    adLabel(metric,title);
+    el('hitMetrics').append(metric);
+  }
+  el('hitObserved').textContent='Last hit observed · '+hitDate(stat.lastHitTs)+' · Checked '+hitDate(data.ruleStats.checkedAt)+
+    (stat.resetTs?' · Reset '+hitDate(stat.resetTs):'');
+  const f=stat.lastHitFlow;
+  el('hitFlow').textContent=f?f.sh+(f.sp?':'+f.sp[0]:'')+' → '+f.dh+(f.dp?':'+f.dp:'')+' · '+f.pr.toUpperCase()+' · '+hitDate(f.ts):'No sample available.';
+  el('hitMessage').textContent='';
+  el('resetHits').onclick=()=>resetHits(uid,revision);
+  el('hitDialog').showModal();
+}
+el('closeHits').onclick=()=>el('hitDialog').close();
+el('resetAllHits').onclick=()=>resetHits('all',ruleState().revision);
+async function resetHits(uid,revision) {
+  const all=uid==='all',message=el(all?'ruleResult':'hitMessage');
+  if (!confirm('Reset packet counts and saved samples for '+(all?'all custom rules':'rule #'+uid)+'?')) return;
+  const button=el(all?'resetAllHits':'resetHits');
+  button.disabled=true;
+  try {
+    const res=await api('/v1/policy/rules/reset',{uid,revision});
+    if (res.status===401) return session(false);
+    if (!res.ok) throw Error();
+    if (!all) el('hitDialog').close();
+    await refresh();
+    if (all) message.textContent='Custom rule statistics reset.';
+  } catch { message.textContent='Could not confirm reset. Refresh and check the current rules.'; }
+  finally { button.disabled=false; }
+}
 function renderRules() {
   const table=el('ruleRows');
+  el('statsTime').textContent=data.ruleStats?'Packet counts checked '+hitDate(data.ruleStats.checkedAt):
+    ruleState().items.length?'Waiting for rule statistics':'No custom rules';
+  el('resetAllHits').disabled=!data.ruleStats||!ruleState().items.length||ruleSaving;
   table.replaceChildren();
   const {items,revision}=ruleState();
   const scopes=ruleScopes();
@@ -2032,6 +2099,7 @@ function renderRules() {
     adLabel(tr.cells[2],proto+(port?' · '+port:''));
     if (mapping?.ips.length) adLabel(tr.cells[2],mapping.ips.join(', '));
     adLabel(tr.cells[0],'#'+uid);
+    hitBadge(tr.cells[3],uid);
     const check=document.createElement('input');
     check.type='checkbox';
     check.setAttribute('aria-label','Select rule '+uid);

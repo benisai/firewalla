@@ -53,7 +53,8 @@ function policies(input) {
   // quota enforcement and groups. IPv4 destination matches cannot be copied.
   return input.split('\n').filter(l=>l.startsWith('-A FIREWALLA_POLICY ')&&
     !/ -(?:s |d |m set )/.test(l)&&/ -j (DROP|RETURN)$/.test(l))
-    .map(l=>l.replace('FIREWALLA_POLICY','FW6_POLICY'));
+    .map(l=>l.replace('FIREWALLA_POLICY','FW6_POLICY')
+      .replace(/--comment "?ow_([a-f0-9]{16})(?:_[a-f0-9]{12})?"? /,'--comment ow_$1 '));
 }
 // Name, app and country decisions currently resolve to IPv4 destinations.
 // Keep affected scopes on their filtered IPv4 path until those feeds cover IPv6.

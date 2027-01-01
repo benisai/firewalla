@@ -176,8 +176,9 @@ function destinations(r,cache) {
   return !record || (record.stale&&!r.isBlockAction())?[]:record.ips;
 }
 
-function expand(state,groups,cache,validMac) {
+function expand(state,groups,cache,validMac,tag=false) {
   const lines=[];
+  const ids=tag && new Map(state.items.map(r=>[r.uid,require('./rule-stats').identity(r)]));
   for (const r of orderedRules(state,groups,validMac)) {
     const targets=destinations(r,cache);
     const protocols=r.protocol!=='any'?[r.protocol]:r.port?['tcp','udp']:[null];
@@ -189,6 +190,7 @@ function expand(state,groups,cache,validMac) {
       else if (target) rule.dst(target);
       if (proto) rule.pro(proto);
       if (r.port) rule.dport(r.port.replace('-',':'));
+      if (tag) rule.mdl('comment','--comment ow_'+ids.get(r.uid));
       lines.push('-A '+rule.jmp(r.isBlockAction()?'DROP':'RETURN').essential());
     }
   }

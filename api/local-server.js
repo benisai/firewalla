@@ -67,6 +67,7 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   qos: qos=>sendDevice({qos}),
   diagnose:diagnose=>sendDevice({diagnose}),
   rule: rule=>sendDevice({rule}),
+  resetRuleStats: resetRuleStats=>sendDevice({resetRuleStats}),
   group: group=>sendDevice({group}),
   schedule: (mac,schedule) => sendDevice({mac,schedule}),
   set: (mac,blocked) => sendDevice({mac,blocked}),
@@ -585,6 +586,15 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
       res.status(503).json({error:'Waiting for a recent FireMain snapshot'});
     }
   });
+  app.get('/dashboard/json/stats.json',async (req,res,next)=>{
+    const custom=res.locals.snapshot.policies?.custom;
+    if (custom?.items.length && store.ruleStats) {
+      try {
+        res.locals.snapshot.ruleStats=require('../standalone/rule-stats').report(custom,await store.ruleStats());
+      } catch { /* Keep policy controls usable if statistics are unavailable. */ }
+    }
+    next();
+  });
   app.use('/dashboard',dashboard);
   // Poll even when nobody is signed in. The runtime snapshot disappears on restart.
   let lastBatch = 0,lastLan=-Infinity;
@@ -818,6 +828,15 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
       res.status(report.mismatch?409:200).json(report);
     } catch { res.sendStatus(503); }
   });
+  app.post('/v1/policy/rules/reset',async (req,res)=>{
+    const custom=res.locals.snapshot.policies?.custom;
+    if (!custom || !deviceControl?.resetRuleStats) return res.sendStatus(503);
+    const {revision,uid}=req.body||{};
+    if (revision!==custom.revision) return res.sendStatus(409);
+    if (typeof uid!=='string' || (uid!=='all'&&!custom.items.some(r=>r.uid===uid))) return res.sendStatus(400);
+    try { res.json(await deviceControl.resetRuleStats({revision,uid})); }
+    catch { res.sendStatus(503); }
+  });
   app.post('/v1/policy/rules',async (req,res)=>{
     const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
     if (!blocks || !deviceControl?.rule) return res.sendStatus(503);
@@ -896,6 +915,7 @@ async function start() {
   const adminFile=join(process.env.STATE_DIRECTORY || dir,'administrators.sqlite');
   const app = createApp({digest,adminFile,history,store:{
     alerts,
+    ruleStats:()=>call('get',require('../standalone/rule-stats').key),
     memory:()=>call('info','memory'),
     lan:require('../standalone/lan').lan(call),
     speed:speed(call),

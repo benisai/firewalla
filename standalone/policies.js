@@ -8,6 +8,7 @@ const ids=require('./intrusion');
 const intel=require('./protect');
 const quotaCore=require('./quotas');
 const qosCore=require('./qos');
+const stats = require('./rule-stats');
 const customCore = require('./custom-rules');
 const groupsCore = require('./groups');
 const PolicyCore = require('../alarm/PolicyCore');
@@ -73,9 +74,19 @@ function compile(input) {
 }
 
 function apply(plan, execute = execFileSync) {
-  for (const args of [['--test'], []]) {
-    execute('/usr/sbin/iptables-restore', ['--wait','5','--noflush',...args],
-      {input:plan.input, timeout:10000});
+  const restore=(input,args)=>execute('/usr/sbin/iptables-restore',['--wait','5','--noflush',...args],
+    {input, timeout:10000,stdio:['pipe','pipe','pipe']});
+  let input=stats.instrument(plan.input,true);
+  try {
+    restore(input,['--test']);
+    restore(input,[]);
+  }
+  catch (err) {
+    if (!input.includes(' -j LOG ')) throw err;
+    console.error('Rule audit sampling unavailable. Using packet counters only.');
+    input=stats.instrument(plan.input,false);
+    restore(input,['--test']);
+    restore(input,[]);
   }
 }
 
@@ -190,7 +201,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   let intrusion=priorIds;
   const priorHolds=current?.containment||[];
   let containment=changingIsolation?priorHolds:ids.active(priorHolds,now);
-  const oldLines=ids.lines(priorHolds).concat(intel.lines(intel.effective(protect,current?.ipsum),previousMaps),customCore.expand(custom,priorGroups,cache,validMac));
+  const oldLines=ids.lines(priorHolds).concat(intel.lines(intel.effective(protect,current?.ipsum),previousMaps),customCore.expand(custom,priorGroups,cache,validMac,true));
   const previous=combined(base,saved,current?.scheduled,oldLines);
   const prior=configuring?priorIds:protecting?savedIntel:metering?priorQuotas:shaping?oldQos:editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
   let blocked = saved;
@@ -268,15 +279,23 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const threatMaps=intel.resolve(protect,previousMaps,protecting?lookup:query,now);
   if (action==='init') for (const record of Object.values(threatMaps)) record.stale=true;
   const ipsum=changingIsolation?current.ipsum:intel.feed(config,now);
-  const lines=ids.lines(containment).concat(intel.lines(intel.effective(protect,ipsum),threatMaps),customCore.expand(custom,groups,addresses,validMac));
-  const same=action==='tick' && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
+  const lines=ids.lines(containment).concat(intel.lines(intel.effective(protect,ipsum),threatMaps),customCore.expand(custom,groups,addresses,validMac,true));
+  const collecting=install===apply && (custom.items.length || disk.custom.items.length);
+  function sample(state) {
+    try { stats.collect(state); }
+    catch { console.error('Rule statistics unavailable. Keeping the last saved totals.'); }
+  }
+  const same=action==='tick' && (!collecting || current.statVersion===1) && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
     JSON.stringify(oldLines)===JSON.stringify(lines);
   if (same && JSON.stringify(current.ipsum)===JSON.stringify(ipsum) && JSON.stringify(previousMaps)===JSON.stringify(threatMaps) && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
-      JSON.stringify(cache)===JSON.stringify(addresses)) return current;
+      JSON.stringify(cache)===JSON.stringify(addresses)) {
+    if (collecting) sample(custom);
+    return current;
+  }
   const plan=combined(base,blocked,scheduled,lines);
   const rebuild=shaping || action==='init' || action==='reload' || (grouping && qos.enabled &&
     JSON.stringify(qosCore.classes(qos,groups))!==JSON.stringify(qosCore.classes(oldQos,priorGroups)));
-  const next = {intrusion,containment,protect,ipsum,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
+  const next = {statVersion:changingIsolation?current.statVersion:1,intrusion,containment,protect,ipsum,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
   const changed = action === 'device' && !containing;
   const content=configuring?intrusion:protecting?{protect,threatMaps}:metering?quotas:shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
   if (changed) fs.writeFileSync(file+'.new',JSON.stringify(content),{mode:0o600});
@@ -288,6 +307,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   if (replaceFirewall) {
     try {
       geography.prepare(wanted);
+      if (collecting && action!=='init') sample(disk.custom);
       const dual=install===apply && fs.existsSync(runtime+'ipv6.json');
       if (dual) require('./ipv6').sync(undefined,plan.input,next);
       try { install(plan); }
@@ -339,6 +359,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     throw err;
   }
   if (replaceFirewall) geography.prune(wanted);
+  if (collecting && (replaceFirewall||action==='tick')) sample(custom);
   return next;
 }
 
@@ -413,11 +434,14 @@ function main(action, arg) {
     if (fs.readlinkSync('/proc/self/ns/net') === fs.readlinkSync('/proc/1/ns/net'))
       throw Error('Isolated network namespace required');
     quarantine.selftest();
-    const example={type:'ip',target:'192.0.2.0/24',port:'8000-8100',protocol:'any',
+    const example={uid:'1',type:'ip',target:'192.0.2.0/24',port:'8000-8100',protocol:'any',
       scope:'tag:1',action:'block',disabled:false};
     const lines=customCore.expand({items:[example]},
-      {items:[{uid:'1',members:['02:00:00:00:00:02']}]},{},validMac);
-    return apply(combined([],['02:00:00:00:00:01'],{},lines));
+      {items:[{uid:'1',members:['02:00:00:00:00:02']}]},{},validMac,true);
+    apply(combined([],[],{},lines));
+    if (stats.counters(execFileSync('/usr/sbin/iptables',['-nvxL','FIREWALLA_POLICY'],{encoding:'utf8'})).size!==1)
+      throw Error('Rule counter self-test failed');
+    return apply(combined([],['02:00:00:00:00:01'],{},lines.map(l=>l.replace(/ -m comment --comment ow_[a-f0-9]{16}/,''))));
   }
   if (!['init','reload','device','cleanup','tick'].includes(action) || process.platform !== 'linux' || process.getuid() !== 0)
     throw Error('Ubuntu policy helper only');
@@ -474,6 +498,13 @@ function main(action, arg) {
   if (size > 12288) throw Error('Oversized device request');
   execFileSync('/usr/bin/systemctl',['is-active','--quiet','firewalla-network.service']);
   const message = JSON.parse(buffer.toString('utf8',0,size));
+  if (message?.resetRuleStats) {
+    const {uid,revision}=message.resetRuleStats;
+    const {custom}=JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8'));
+    if (!custom || custom.revision!==revision || typeof uid!=='string') throw Error('Refresh rules');
+    stats.collect(custom,uid);
+    return fs.writeSync(1,'{"reset":true}');
+  }
   if (message?.ownerPassword)
     return fs.writeSync(1,JSON.stringify(replaceOwner(message.ownerPassword)));
   if (['update-check','update-enable','update-disable','update-apply','update-rollback'].includes(message)) {

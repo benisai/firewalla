@@ -33,6 +33,8 @@ const crypto = require('crypto');
 const featureName = "rule_stats";
 
 const KEY_RULE_STATS_INIT_TS = "sys:ruleStats:initTs"
+const RuleStat = require('./RuleStat');
+
 class RuleStatsPlugin extends Sensor {
   run() {
     this.hookFeature(featureName);
@@ -292,15 +294,7 @@ class RuleStatsPlugin extends Sensor {
         } else {
           stat = new RuleStat();
         }
-        if (record.ct > 1) {
-          stat.count += record.ct;
-        } else {
-          stat.count++;
-        }
-        if (hitTs > stat.lastHitTs) {
-          stat.lastHitTs = hitTs;
-          stat.lastHitStatsTs = recordStatsTs;
-        }
+        stat.account(record, hitTs, recordStatsTs);
         ruleStatMap.set(pid, stat);
       }
     }
@@ -461,14 +455,6 @@ class RuleStatsPlugin extends Sensor {
       }
     }
     return false;
-  }
-}
-
-class RuleStat {
-  constructor() {
-    this.count = 0;
-    this.lastHitTs = 0;
-    this.lastHitStatsTs = 0;
   }
 }
 

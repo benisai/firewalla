@@ -32,6 +32,8 @@ async function fixture(t,options={}) {
   let groups=groupsCore.empty;
   const customCore=require(process.cwd()+'/standalone/custom-rules');
   let custom=customCore.empty;
+  const stats=require('./rule-stats');
+  const resetIds=new Set();
   const schedules={};
   let blocked = [], quarantined = [];
   let auto = {enabled:false,approved:[],pending:[]};
@@ -204,6 +206,10 @@ async function fixture(t,options={}) {
       qos={...value,revision:qos.revision+1};
       return deviceControl.state();
     },
+    resetRuleStats:({uid})=>{
+      for (const r of custom.items) if (uid==='all'||r.uid===uid) resetIds.add(r.uid);
+      return {ok:true};
+    },
     rule:edit=>{
       custom=customCore.change(custom,edit,groups,null,()=>true);
       return deviceControl.state();
@@ -238,6 +244,9 @@ async function fixture(t,options={}) {
   alerts.collect({...snapshot,devices:[]},now);
   alerts.collect(snapshot,now);
   const app = createApp({digest,adminFile:options.adminFile,deviceControl,now:()=>now,readFlows:async()=>batch,store:{alerts,
+    ruleStats:async()=>JSON.stringify({checkedAt:now/1000,rows:Object.fromEntries(custom.items.map(r=>
+      [stats.identity(r),resetIds.has(r.uid)?{hitCount:0,bytes:0,lastHitTs:0}:
+        {hitCount:73,bytes:711,lastHitTs:now/1000,lastHitFlow:{ts:now/1000,sh:'10.0.0.8',dh:'192.0.2.2',pr:'tcp',dp:443}}]))}),
     systemUnits:async()=>[{name:'firewalla@router.service',state:'active',restarts:0},
       {name:'firewalla@speed.service',state:'failed',restarts:2}],
     lan:{read:async()=>({nic:{name:'lan0',ip:'10.0.0.1',cidr:'10.0.0.1/24'},last:{peer:'10.0.0.8',name:'lan0',at:now,download:420,upload:275,latency:2,loss:0}}),
@@ -1144,6 +1153,12 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#geoApply');
   await page.click('#geoSave');
   await page.waitForSelector('#geoStatus:text("2 of 2")');
+  await page.click('#geoHits .hitBadge:text("73 packets")');
+  await page.waitForSelector('#hitFlow:text("192.0.2.2:443")');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#resetHits');
+  await page.waitForSelector('#geoHits .hitBadge:text("0 packets")');
+  assert.equal(await page.locator('#geoHits .hitBadge:text("73 packets")').count(),1);
   await page.uncheck('#geoPower');
   await page.click('#geoApply');
   await page.click('#geoSave');
@@ -1159,6 +1174,10 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#geoStatus:text("1 of 1")');
   await visit('Rules');
   await page.waitForSelector('#ruleRows td:text("Firewall · All devices")');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#resetAllHits');
+  await page.waitForSelector('#ruleResult:text("statistics reset")');
+  assert.equal(await page.locator('#ruleRows .hitBadge:text("73 packets")').count(),0);
   await page.waitForSelector('#ruleRows td:text("Canada")');
   await page.waitForSelector('#ruleRows td:text("North America")');
   await page.click('#preview');
@@ -1919,4 +1938,14 @@ test('owner password rotation persists, revokes owner sessions and preserves nam
   assert.equal((await restart.request(path,{action:'password',revision:await revision(restart.request),
     key:password,password:next,confirm:next})).status,204);
   assert.equal((await restart.request(session,{key:next})).status,204);
+});
+
+test('statistics reset requires a session, a current revision and an existing rule',async t=>{
+  const {request,login}=await fixture(t);
+  const path='/v1/policy/rules/reset';
+  assert.equal((await request(path,{uid:'all',revision:0})).status,401);
+  await login();
+  assert.equal((await request(path,{uid:'all',revision:1})).status,409);
+  assert.equal((await request(path,{uid:'missing',revision:0})).status,400);
+  assert.equal((await request(path,{uid:'all',revision:0})).status,200);
 });

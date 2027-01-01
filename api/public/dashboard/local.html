@@ -1103,6 +1103,7 @@
   <section class="panel" data-pages="geo" hidden>
     <h2>Router status</h2>
     <p id="geoStatus"></p>
+    <div id="geoHits"></div>
     <details><summary>GeoIP data and rule priority</summary>
       <p>Local January 2020 GeoIP data may be outdated. VPNs, shared hosting and unmapped addresses can affect results. Device rules take priority over groups, then firewall rules. At equal priority, allow wins. Country and region lists work independently.</p>
       <a href="#/rules">Inspect individual rules and check a connection →</a>
@@ -1142,12 +1143,24 @@
       <select id="ruleOperation" aria-label="Bulk action"><option value="disable">Disable</option><option value="enable">Enable</option><option value="delete">Delete</option></select>
       <button id="applyRules" disabled>Apply to selected</button>
     </div>
+    <div class="bar"><small id="statsTime"></small><button id="resetAllHits" disabled>Reset all statistics</button></div>
     <p id="ruleResult" role="status"></p>
     <div class="table-responsive"><table class="table table-striped"><thead><tr>
       <th><label><input type="checkbox" id="ruleAll" aria-label="Select visible rules"><span class="phoneSelectAll">Select visible rules</span></label></th><th>Action</th><th>Applies to</th><th>Destination</th><th>Status</th><th>Manage</th>
     </tr></thead><tbody id="ruleRows"></tbody></table></div>
   </section>
   </div>
+  <dialog id="hitDialog" aria-labelledby="hitTitle">
+    <h2 id="hitTitle">Rule statistics</h2>
+    <p id="hitTarget"></p>
+    <div id="hitMetrics" class="qualityStatsGrid"></div>
+    <p id="hitObserved"></p>
+    <h3>Latest sampled match</h3>
+    <p id="hitFlow"></p>
+    <small>Counts include repeat packets. Times reflect counter checks, usually once a minute. IPv4 connection samples are rate limited.</small>
+    <p id="hitMessage" role="status"></p>
+    <div class="bar"><button id="resetHits">Reset statistics</button><button class="primary" id="closeHits">Close</button></div>
+  </dialog>
   <dialog id="ruleDialog" aria-labelledby="ruleHeading">
     <form id="ruleForm">
       <div class="modalTitlebar">
