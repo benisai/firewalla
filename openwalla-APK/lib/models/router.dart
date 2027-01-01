@@ -1,3 +1,15 @@
+enum RouterBackendType {
+  openwrt,
+  firewalla;
+
+  static RouterBackendType fromName(String? name) {
+    return RouterBackendType.values.firstWhere(
+      (value) => value.name == name,
+      orElse: () => RouterBackendType.openwrt,
+    );
+  }
+}
+
 class Router {
   final String id;
   final String ipAddress;
@@ -8,6 +20,8 @@ class Router {
   final String? fingerprint;
   final int identityVersion;
   final String? operatingMode;
+  final RouterBackendType backendType;
+  final String adminKey;
 
   Router({
     required this.id,
@@ -19,6 +33,8 @@ class Router {
     this.fingerprint,
     this.identityVersion = 2,
     this.operatingMode,
+    this.backendType = RouterBackendType.openwrt,
+    this.adminKey = '',
   });
 
   factory Router.fromJson(Map<String, dynamic> json) {
@@ -33,6 +49,8 @@ class Router {
       identityVersion:
           int.tryParse(json['identityVersion']?.toString() ?? '') ?? 0,
       operatingMode: json['operatingMode']?.toString(),
+      backendType: RouterBackendType.fromName(json['backendType']?.toString()),
+      adminKey: json['adminKey']?.toString() ?? '',
     );
   }
 
@@ -46,6 +64,9 @@ class Router {
     if (fingerprint != null) 'fingerprint': fingerprint,
     'identityVersion': identityVersion,
     if (operatingMode != null) 'operatingMode': operatingMode,
+    if (backendType != RouterBackendType.openwrt)
+      'backendType': backendType.name,
+    if (adminKey.isNotEmpty) 'adminKey': adminKey,
   };
 
   Router copyWith({
@@ -58,6 +79,8 @@ class Router {
     String? fingerprint,
     int? identityVersion,
     String? operatingMode,
+    RouterBackendType? backendType,
+    String? adminKey,
   }) {
     return Router(
       id: id ?? this.id,
@@ -69,6 +92,8 @@ class Router {
       fingerprint: fingerprint ?? this.fingerprint,
       identityVersion: identityVersion ?? this.identityVersion,
       operatingMode: operatingMode ?? this.operatingMode,
+      backendType: backendType ?? this.backendType,
+      adminKey: adminKey ?? this.adminKey,
     );
   }
 }

@@ -118,22 +118,29 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 
 ### Phase 1 — Add Firewalla foundation without deleting UI
 
-- [ ] Keep all current `lib/screens`, `lib/widgets`, `lib/design` and
+- [x] Keep all current `lib/screens`, `lib/widgets`, `lib/design` and
       `lib/modules` files in place.
-- [ ] Add Firewalla router profile model/session storage alongside current
-      `Router`/`SecureStorageService`:
-  - `id`, `name`, `address`, `adminKey`, `useHttps`, cached snapshot metadata.
-- [ ] Add `FirewallaClient`:
+- [x] Add Firewalla backend fields/model alongside current `Router` storage:
+  - `Router.backendType` (`openwrt` / `firewalla`) and `Router.adminKey`
+    in JSON/storage/import-export with default `openwrt` compatibility.
+  - Standalone Firewalla router model in `lib/models/firewalla_router.dart`.
+- [x] Add `FirewallaClient`:
   - `POST /v1/session` with administrator key.
   - `firewalla_session` cookie handling.
   - `X-Firewalla: 1` header on POST.
   - HTTP/HTTPS fallback, self-signed certificate acceptance flow.
   - Keepalive, logout, 401 session expiry, friendly errors.
-- [ ] Add `FirewallaApi` endpoint groups and screen-facing DTO/converters.
+- [x] Add initial `FirewallaApi` methods for snapshot, resources, status,
+      quality and alerts.
+- [ ] Add screen-facing DTO/converters for Firewalla snapshot and feature data.
 - [ ] Adapt existing login/router management UI to support Firewalla
       administrator-key authentication while keeping the current visual
       layout and navigation.
+- [ ] Wire Firewalla authentication into `AppState` without disrupting the
+      existing OpenWrt login path.
 - [ ] Add a Firewalla mock backend/fixture for reviewer mode and tests.
+- [x] Tests: Firewalla client auth/cookie/header tests and router/model tests
+      pass; `flutter analyze` clean.
 
 ### Phase 2 — Core data layer inside existing `AppState`
 

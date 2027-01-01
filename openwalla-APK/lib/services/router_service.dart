@@ -202,8 +202,17 @@ class RouterService {
       final values = Map<String, dynamic>.from(raw);
       final address = values['ipAddress']?.toString().trim() ?? '';
       final username = values['username']?.toString().trim() ?? '';
-      if (address.isEmpty || username.isEmpty) {
-        warnings.add('Profile ${index + 1} is missing an address or username.');
+      final backendType = model.RouterBackendType.fromName(
+        values['backendType']?.toString(),
+      );
+      final adminKey = values['adminKey']?.toString().trim() ?? '';
+      if (address.isEmpty ||
+          (backendType == model.RouterBackendType.openwrt
+              ? username.isEmpty
+              : adminKey.isEmpty)) {
+        warnings.add(
+          'Profile ${index + 1} is missing an address or credentials.',
+        );
         continue;
       }
       final useHttps =
@@ -229,6 +238,8 @@ class RouterService {
             ? values['fingerprint'].toString().trim()
             : null,
         identityVersion: 2,
+        backendType: backendType,
+        adminKey: adminKey,
       );
       final existingIndex = _routers.indexWhere((item) => item.id == router.id);
       if (existingIndex >= 0) {
