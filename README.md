@@ -18,7 +18,7 @@ Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check 
 
 ## Roadmap
 
-Checked items are implemented. Unchecked items are proposed work. The
+Checked items are implemented. Unchecked items are proposed work or pending verification. The
 [verification checklist](standalone/README.md#project-checklist-through-phase-11) tracks live
 hardware checks separately. **Phase 11 — production readiness in progress.** See the
 [operations guide](standalone/OPERATIONS.md) and [release gates](standalone/README.md#phase-11-release-checklist).
@@ -159,6 +159,47 @@ No stable release has been declared.
 - [x] 11E — [Operator documentation](standalone/OPERATIONS.md)
 - [x] 11F — [Upstream Firewalla and FireRouter synchronization](standalone/OPERATIONS.md#upstream-review)
 - [ ] 11G — [First stable release](standalone/OPERATIONS.md#release-decision) · pending hardware, stability and recovery evidence
+
+### Phase 12 — Firewall coverage and blocked traffic
+
+The [feature review](CHG-NOTES/roadmap-after-10p.md) maps each proposal to the
+original Firewalla or FireRouter code and explains what Openwalla already handles.
+Phases 12–15 are proposed work. The Phase 11 release gates remain unchanged.
+
+- [ ] 12A — Blocked traffic history by device, destination, direction and matching rule
+- [ ] 12B — Inbound, outbound and bidirectional Geo-Blocking for IPv4, including port forwards
+- [ ] 12C — IPv6 country data, Geo-Blocking and rule diagnostics
+- [ ] 12D — IPv6 destination matching for custom IP, domain and application rules
+- [ ] 12E — Firewall-wide and network-scoped custom rules with per-rule schedules and expiration
+- [ ] 12F — Inbound exposure view for port forwards, observed connections and UPnP mappings
+
+### Phase 13 — Device insights, alerts and family controls
+
+- [ ] 13A — Device names and services from Bonjour and SSDP, plus Wake-on-LAN
+- [ ] 13B — Device offline and back-online alerts with configurable delays
+- [ ] 13C — Unusual upload and bandwidth alerts by device
+- [ ] 13D — Alert exceptions, snooze and automatic expiration
+- [ ] 13E — Daily application and category time budgets for devices and groups
+- [ ] 13F — Local requests for extra time with administrator approval and automatic expiry
+- [ ] 13G — Optional Suricata alerts in the security timeline using locally managed rules
+
+### Phase 14 — DNS and LAN services
+
+- [ ] 14A — Local recursive DNS with Unbound and DNSSEC validation
+- [ ] 14B — Local network time service and optional LAN time synchronization enforcement
+- [ ] 14C — Selective mDNS discovery across VLANs with separate access rules
+- [ ] 14D — IGMP proxy and multicast routing for IPTV
+- [ ] 14E — Guest captive portal with expiring access
+- [ ] 14F — Optional local RADIUS authentication and device group assignment
+
+### Phase 15 — WAN, interfaces and VPN routing
+
+- [ ] 15A — Public address changes and double NAT diagnostics
+- [ ] 15B — PPPoE WAN setup with connectivity checks and rollback
+- [ ] 15C — Weighted multi-WAN load balancing alongside existing failover
+- [ ] 15D — LAN bridges and link aggregation on compatible hardware
+- [ ] 15E — VPN routing and DNS selection by VLAN with IPv6 and kill switch checks
+- [ ] 15F — Multiple active outbound VPN profiles with independent routing and failover
 
 ---
 
