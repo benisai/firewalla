@@ -338,11 +338,11 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
       `/tmp/openwalla-dnsmasq.log` default in
       `openwrt-setup/files/openwalla-adblock-reports.sh` so the runtime-path
       test is green).
-- [ ] `flutter build apk --debug` — **blocked by local environment**:
-      `flutter doctor -v` reports Android SDK cmdline-tools missing and Android
-      license status unknown (`Android SDK at
-      /Users/benisai/Library/Android/sdk`). Install Android cmdline-tools,
-      accept licenses, then run the build.
+- [x] `flutter build apk --debug` — built with the repository helper script:
+      `./scripts/build_apk_from_copy.sh debug --apk-test` (clean copy in
+      `.openwalla-build/`, outputs in `dist/apk/`, test copy in `APK-TEST/`).
+      `flutter doctor` still warns about missing cmdline-tools/licenses, but
+      the helper's Gradle build succeeds on this machine.
 - [ ] Validate on a real Firewalla standalone Ubuntu router on LAN.
 - [ ] Sign/build release APK/AAB per `RELEASING.md`.
 - [ ] Update screenshots and release notes in the release channel (this pass

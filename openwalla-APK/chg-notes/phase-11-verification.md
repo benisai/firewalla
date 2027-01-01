@@ -11,14 +11,21 @@
   log path in `openwrt-setup/files/openwalla-adblock-reports.sh` from
   `/tmp/openwalla-dnsmasq.log` to the shared runtime directory
   `/tmp/openwalla/openwalla-dnsmasq.log`.
-- `flutter doctor -v` confirms the Android build environment still lacks
-  Android SDK `cmdline-tools` and accepted licenses, so the APK artifact build
-  cannot be verified on this machine.
+- `./scripts/build_apk_from_copy.sh debug --apk-test` — **debug APK build
+  succeeded** via the repository helper script (clean copy in
+  `.openwalla-build/`, Gradle `assembleDebug` passed, signed APKs verified by
+  `apksigner`). Outputs:
+  - `dist/apk/openwalla-debug-arm64-v8a.apk`
+  - `dist/apk/openwalla-debug-armeabi-v7a.apk`
+  - `dist/apk/openwalla-debug-x86_64.apk`
+  - `APK-TEST/openwalla-test-v1.0.604-arm64-v8a.apk` (updated arm64-v8a test
+    artifact)
+  `flutter doctor -v` still warns that Android SDK `cmdline-tools` and
+  licenses are missing from the global Flutter check, but the helper's Gradle
+  build works on this machine.
 
 ## Not verified / release blockers
 
-- `flutter build apk --debug` — blocked by Android SDK cmdline-tools/licenses
-  missing locally.
 - Real Firewalla standalone Ubuntu router smoke validation on LAN (login,
   snapshot polling, host actions, notifications, firewall rules, DNS/AdBlock,
   VPN, offline recovery).
