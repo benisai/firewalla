@@ -1802,6 +1802,49 @@ void main() {
     expect(snapshot.interfaces.first.options['family'], 'ipv4');
   });
 
+  test('Firewalla caches dashboard and devices for offline viewing', () async {
+    await login();
+    final routerId = state.selectedRouter!.id;
+    await cache.waitForPendingWrites(routerId);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(state.hasOfflineSnapshot, isTrue);
+    expect(state.snapshotSavedAt, isNotNull);
+
+    await state.logout();
+    expect(state.dashboardData, isNull);
+    expect(state.offlineViewing, isFalse);
+
+    expect(await state.openOfflineSnapshot(), isTrue);
+    expect(state.offlineViewing, isTrue);
+    expect(state.routerConnectionLost, isFalse);
+    expect(state.clients, hasLength(4));
+    expect(state.dashboardData!['rulesCount'], 2);
+    expect(state.dashboardData!['notificationCount'], 3);
+    expect(state.dashboardData!['quarantinedMacs'], isNotEmpty);
+    expect(state.dashboardData!['interfaceDump'], isNotNull);
+  });
+
+  test('Firewalla expired session preserves data and reconnects', () async {
+    await login();
+    expect(state.isFirewallaSelected, isTrue);
+
+    // Invalidate the server-side session cookie to simulate expiry.
+    activeCookie = '';
+    await state.fetchDashboardData();
+    expect(state.routerConnectionLost, isTrue);
+    expect(state.showingSavedData, isTrue);
+    expect(state.dashboardData, isNotNull);
+    expect(state.isFirewallaSelected, isFalse);
+
+    await state.retryDashboardConnection();
+    expect(state.isFirewallaSelected, isTrue);
+    expect(state.routerConnectionLost, isFalse);
+    expect(state.offlineViewing, isFalse);
+    expect(state.showingSavedData, isFalse);
+    expect(state.dashboardData!['rulesCount'], 2);
+    expect(await state.fetchClientsForSelectedRouter(), hasLength(4));
+  });
+
   test('Firewalla logout clears session and dashboard', () async {
     await login();
     await state.logout();

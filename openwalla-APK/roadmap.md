@@ -311,15 +311,25 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 
 - [ ] Delete dead LuCI/UCI/ubus/SSH services, OpenWrt setup helpers,
       `openwrt-setup/`, OpenWrt-only tests and unused models after domains are
-      ported.
-- [ ] Remove/hide screens with no Firewalla equivalent (Wi-Fi radio setup,
-      package manager, OpenWrt router setup/component deployment, etc.).
-- [ ] Keep Openwalla dark theme, screen layout, dialogs, animations, navigation
+      ported. **Deferred:** shared screens still keep an OpenWrt fallback path
+      and the existing OpenWrt test suite is intentionally kept green; deleting
+      these now would break unported domains/screens. Revisit after the
+      remaining OpenWrt-only screens are retired.
+- [x] Hide OpenWrt feature-install prompts on Firewalla when a feature has no
+      Firewalla equivalent (shows a clear "not available on this Firewalla
+      router" card instead of offering SSH/package installation).
+- [ ] Remove/hide remaining OpenWrt-only screens (Wi-Fi radio setup, package
+      manager, OpenWrt router setup/component deployment, Tor/Tailscale, etc.)
+      that are still reachable from navigation.
+- [x] Keep Openwalla dark theme, screen layout, dialogs, animations, navigation
       and reusable widgets intact.
-- [ ] Offline/stale snapshot caching per router; session expiry recovery; clear
-      errors and empty states.
-- [ ] Widget/unit/integration tests for reused screens with Firewalla mock
-      fixture and real-router smoke checks.
+- [x] Offline/stale snapshot caching per router for Firewalla dashboard and
+      devices; automatic fallback to cached snapshot on dashboard failure;
+      session-expiry recovery via saved administrator key and retry banner;
+      clear session/error states.
+- [x] Widget/unit tests for Firewalla login screen, models, client and AppState
+      bridge using local HTTP fixture + mock data; real-router smoke checks
+      remain for Phase 11.
 
 ### Phase 11 — Build and release
 

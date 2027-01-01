@@ -2312,6 +2312,13 @@ class AppState extends ChangeNotifier {
     }
     _invalidateDashboardRequests();
     _cancelThroughputTimer();
+    _stopFirewallaKeepalive();
+    final firewallaClient = _firewallaClient;
+    _firewallaClient = null;
+    _firewallaApi = null;
+    if (firewallaClient != null) {
+      unawaited(firewallaClient.logout());
+    }
     await _authService?.logout();
     _offlineViewing = true;
     RouterAccessGuard.offline = true;
@@ -5388,6 +5395,8 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
     bool saveCredentials = true,
     BuildContext? context,
   }) async {
+    final wasOffline = _offlineViewing;
+    final previousConnectionLost = _automaticConnectionLost;
     invalidateDevicesPageData();
     invalidateNotificationsPageData();
     _invalidateDashboardRequests();
@@ -5475,6 +5484,9 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       _firewallaClient = null;
       _firewallaApi = null;
       _errorMessage = _firewallaErrorMessage(error);
+      _offlineViewing = wasOffline;
+      _automaticConnectionLost = previousConnectionLost;
+      if (wasOffline) RouterAccessGuard.offline = true;
       _isLoading = false;
       notifyListeners();
       return false;
@@ -5520,7 +5532,64 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
     notifyListeners();
   }
 
+  Future<void> _retryFirewallaConnection({BuildContext? context}) async {
+    final router = selectedRouter;
+    if (router == null) return;
+    _isDashboardLoading = true;
+    _dashboardError = null;
+    notifyListeners();
+    try {
+      final client = FirewallaClient(
+        FirewallaRouter(
+          id: router.id,
+          name: router.lastKnownHostname ?? router.ipAddress,
+          address: router.ipAddress,
+          adminKey: router.adminKey,
+          useHttps: router.useHttps,
+          lastKnownHostname: router.lastKnownHostname,
+        ),
+      );
+      await client.login(context: context?.mounted == true ? context : null);
+      _stopFirewallaKeepalive();
+      _firewallaClient = client;
+      _firewallaApi = FirewallaApi(client);
+      _startFirewallaKeepalive(client);
+      if (client.useHttps != router.useHttps) {
+        await updateRouter(router.copyWith(useHttps: client.useHttps));
+      }
+      _offlineViewing = false;
+      _automaticConnectionLost = false;
+      _dashboardUsingSavedData = false;
+      RouterAccessGuard.offline = false;
+      _dashboardError = null;
+      await fetchDashboardData();
+    } catch (error) {
+      _dashboardError = _firewallaErrorMessage(error);
+      final routerNow = selectedRouter;
+      if (routerNow != null &&
+          _dashboardData == null &&
+          await _restoreDashboardSnapshot(routerNow)) {
+        _offlineViewing = true;
+        _automaticConnectionLost = true;
+        RouterAccessGuard.offline = true;
+        _dashboardUsingSavedData = true;
+        _dashboardError = null;
+      } else if (_dashboardData != null) {
+        _automaticConnectionLost = true;
+        RouterAccessGuard.offline = true;
+        _dashboardUsingSavedData = true;
+      }
+    } finally {
+      _isDashboardLoading = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> retryDashboardConnection({BuildContext? context}) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      await _retryFirewallaConnection(context: context);
+      return;
+    }
     if (_offlineViewing) {
       final router = selectedRouter;
       if (router != null) {
@@ -5529,6 +5598,7 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
           router.username,
           router.password,
           router.useHttps,
+          backendType: router.backendType,
           fromRouter: true,
           context: context,
         );
@@ -5881,6 +5951,14 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
         },
         '_lastUpdated': DateTime.now().millisecondsSinceEpoch,
       };
+      unawaited(
+        _saveSnapshotSection(
+          router,
+          'devices',
+          clients.map(RouterSnapshotCache.encodeClient).toList(),
+        ),
+      );
+      unawaited(_saveDashboardSnapshot(router));
       _dashboardUsingSavedData = false;
       _automaticConnectionLost = false;
       RouterAccessGuard.offline = false;
@@ -5892,7 +5970,28 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
           selectedRouter?.id != router.id) {
         return;
       }
-      _dashboardError = _firewallaErrorMessage(error);
+      final message = _firewallaErrorMessage(error);
+      if (error is FirewallaAuthException) {
+        _stopFirewallaKeepalive();
+        _firewallaClient = null;
+        _firewallaApi = null;
+      }
+      if (_dashboardData == null && await _restoreDashboardSnapshot(router)) {
+        _offlineViewing = true;
+        _automaticConnectionLost = true;
+        _dashboardUsingSavedData = true;
+        RouterAccessGuard.offline = true;
+        _dashboardError = null;
+        _isDashboardLoading = false;
+        notifyListeners();
+        return;
+      }
+      _dashboardError = message;
+      if (_dashboardData != null) {
+        _automaticConnectionLost = true;
+        _dashboardUsingSavedData = true;
+        RouterAccessGuard.offline = true;
+      }
       _isDashboardLoading = false;
       notifyListeners();
     }
@@ -16902,7 +17001,18 @@ done | sort -nr | head -n ''' +
       try {
         final snapshot = await _firewallaApi!.snapshot();
         _firewallaSnapshot = snapshot;
-        _clients = snapshot.toClients();
+        final clients = snapshot.toClients();
+        _clients = clients;
+        final router = selectedRouter;
+        if (router != null) {
+          unawaited(
+            _saveSnapshotSection(
+              router,
+              'devices',
+              clients.map(RouterSnapshotCache.encodeClient).toList(),
+            ),
+          );
+        }
         return _clients;
       } catch (error, stack) {
         Logger.warning('Firewalla clients fetch failed: $error');

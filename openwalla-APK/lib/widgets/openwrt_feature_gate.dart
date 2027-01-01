@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:openwalla/main.dart';
+import 'package:openwalla/models/router.dart' as model;
 import 'package:openwalla/screens/router_setup_screen.dart';
 import 'package:openwalla/state/app_state.dart';
 import 'package:openwalla/widgets/ssh_console_sheet.dart';
@@ -213,6 +214,15 @@ class _OpenwrtFeatureGateState extends ConsumerState<OpenwrtFeatureGate> {
         if (status?.installed == true) {
           return widget.builder(context);
         }
+        final isFirewalla =
+            ref.read(appStateProvider).selectedRouter?.backendType ==
+            model.RouterBackendType.firewalla;
+        if (isFirewalla) {
+          return _FeatureUnavailablePrompt(
+            title: widget.title,
+            label: _shortcutLabel(widget.feature),
+          );
+        }
 
         return _FeatureInstallPrompt(
           title: widget.title,
@@ -251,6 +261,44 @@ class _OpenwrtFeatureGateState extends ConsumerState<OpenwrtFeatureGate> {
     OpenwrtFeature.quarantine => 'Quarantine',
     OpenwrtFeature.geoBlocking => 'Geo-Blocking',
   };
+}
+
+class _FeatureUnavailablePrompt extends StatelessWidget {
+  final String title;
+  final String label;
+
+  const _FeatureUnavailablePrompt({required this.title, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.info_outline_rounded, color: colors.primary),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '$label is not available on this Firewalla router through the '
+              'local standalone API.',
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _FeatureCheckErrorPrompt extends StatelessWidget {
