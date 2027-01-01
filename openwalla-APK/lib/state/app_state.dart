@@ -28,6 +28,11 @@ import 'package:openwalla/models/ethernet_port.dart';
 import 'package:openwalla/models/quarantine_notice_state.dart';
 import 'package:openwalla/models/ddns_info.dart';
 import 'package:openwalla/models/router.dart' as model;
+import 'package:openwalla/models/firewalla_router.dart';
+import 'package:openwalla/models/firewalla_snapshot.dart';
+import 'package:openwalla/models/firewalla_quality.dart';
+import 'package:openwalla/services/firewalla_client.dart';
+import 'package:openwalla/services/firewalla_api.dart';
 import 'package:openwalla/models/wifi_scan_result.dart';
 import 'package:openwalla/models/dashboard_preferences.dart';
 import 'package:openwalla/modules/parental_controls/models/parental_profile.dart';
@@ -2034,6 +2039,9 @@ class AppState extends ChangeNotifier {
       return await readSnapshotSection('public-ip') as String?;
     }
     if (_reviewerModeEnabled) return '203.0.113.10';
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return null;
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) return null;
@@ -2131,6 +2139,12 @@ class AppState extends ChangeNotifier {
   late final SecureStorageService _secureStorageService;
   IApiService? _apiService;
   IAuthService? _authService;
+  FirewallaClient? _firewallaClient;
+  FirewallaApi? _firewallaApi;
+  FirewallaSnapshot? _firewallaSnapshot;
+  FirewallaQuality? _firewallaQuality;
+  List<dynamic> _firewallaAlerts = const [];
+  Timer? _firewallaKeepaliveTimer;
   RouterService? _routerService;
   ThroughputService? _throughputService;
   final HttpClientManager _httpClientManager = HttpClientManager();
@@ -2428,7 +2442,7 @@ class AppState extends ChangeNotifier {
   void warmDeviceAndNotificationPages() {
     if (_offlineViewing ||
         _automaticConnectionLost ||
-        _authService?.isAuthenticated != true ||
+        (_authService?.isAuthenticated != true && !isFirewallaSelected) ||
         selectedRouter == null) {
       return;
     }
@@ -2981,6 +2995,9 @@ class AppState extends ChangeNotifier {
   }
 
   void warmStatisticsData({bool force = false}) {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return;
+    }
     final routerId = _routerService?.selectedRouter?.id;
     if (routerId == null || _authService?.sysauth == null) return;
     if (!force && _statisticsPreloadData?.routerId == routerId) return;
@@ -3316,7 +3333,11 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> checkRouterAclAfterLogin({bool force = false}) async {
-    if (_reviewerModeEnabled || _routerAclCheckInProgress) return;
+    if (_reviewerModeEnabled ||
+        _routerAclCheckInProgress ||
+        selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return;
+    }
     final router = _routerService?.selectedRouter;
     final host =
         _activeSshHost ??
@@ -3514,6 +3535,9 @@ class AppState extends ChangeNotifier {
   }
 
   Future<bool> hasNetworkPerformanceSupport({BuildContext? context}) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return true;
+    }
     if (_offlineViewing) {
       return await readSnapshotSection(
                 'ping-samples:$kOpenwallaPingTimelineSampleLimit',
@@ -4707,7 +4731,52 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
     }
   }
 
-  String? get sysauth => _authService?.sysauth;
+  String? get sysauth => _firewallaClient?.isAuthenticated == true
+      ? 'firewalla'
+      : _authService?.sysauth;
+
+  bool get isFirewallaSelected =>
+      selectedRouter?.backendType == model.RouterBackendType.firewalla &&
+      _firewallaClient?.isAuthenticated == true;
+
+  String _firewallaErrorMessage(Object error) {
+    if (error is FirewallaAuthException) return error.message;
+    if (error is FirewallaApiException) return error.message;
+    if (error is DioException) {
+      final inner = error.error;
+      if (inner is HandshakeException ||
+          error.message?.contains('CERTIFICATE_VERIFY_FAILED') == true) {
+        return 'The router certificate is not trusted.';
+      }
+      if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.sendTimeout) {
+        return 'The router did not respond in time.';
+      }
+      if (error.type == DioExceptionType.connectionError) {
+        return 'Could not reach the Firewalla router.';
+      }
+    }
+    return 'Could not connect to the Firewalla router.';
+  }
+
+  void _startFirewallaKeepalive(FirewallaClient client) {
+    _firewallaKeepaliveTimer?.cancel();
+    if (!client.isAuthenticated) return;
+    _firewallaKeepaliveTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (!identical(_firewallaClient, client) || !client.isAuthenticated) {
+        _firewallaKeepaliveTimer?.cancel();
+        _firewallaKeepaliveTimer = null;
+        return;
+      }
+      unawaited(client.keepalive());
+    });
+  }
+
+  void _stopFirewallaKeepalive() {
+    _firewallaKeepaliveTimer?.cancel();
+    _firewallaKeepaliveTimer = null;
+  }
 
   bool consumeSkipNextAutoLogin() {
     if (!_skipNextAutoLogin) return false;
@@ -4996,7 +5065,18 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
     bool saveCredentials = true,
     bool deferDashboardRefresh = false,
     BuildContext? context,
+    model.RouterBackendType backendType = model.RouterBackendType.openwrt,
   }) async {
+    if (backendType == model.RouterBackendType.firewalla) {
+      return _loginFirewalla(
+        ip,
+        pass,
+        useHttps,
+        fromRouter: fromRouter,
+        saveCredentials: saveCredentials,
+        context: context,
+      );
+    }
     final previousProfile = selectedRouter;
     invalidateDevicesPageData();
     invalidateNotificationsPageData();
@@ -5140,6 +5220,107 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
     }
   }
 
+  Future<bool> _loginFirewalla(
+    String ip,
+    String adminKey,
+    bool useHttps, {
+    bool fromRouter = false,
+    bool saveCredentials = true,
+    BuildContext? context,
+  }) async {
+    invalidateDevicesPageData();
+    invalidateNotificationsPageData();
+    _invalidateDashboardRequests();
+    _isLoading = true;
+    _errorMessage = null;
+    _offlineViewing = false;
+    _automaticConnectionLost = false;
+    _dashboardUsingSavedData = false;
+    _dashboardError = null;
+    _cancelThroughputTimer();
+    notifyListeners();
+    try {
+      model.Router? existing;
+      for (final router in _routerService?.routers ?? const <model.Router>[]) {
+        if (router.backendType == model.RouterBackendType.firewalla &&
+            router.ipAddress == ip) {
+          existing = router;
+          break;
+        }
+      }
+      final profileId =
+          existing?.id ?? _routerService!.createRouter(ip, '', '', useHttps).id;
+      final firewallaProfile = FirewallaRouter(
+        id: profileId,
+        name: existing?.lastKnownHostname ?? ip,
+        address: ip,
+        adminKey: adminKey,
+        useHttps: useHttps,
+        lastKnownHostname: existing?.lastKnownHostname,
+      );
+      final client = FirewallaClient(firewallaProfile);
+      await client.login(context: context?.mounted == true ? context : null);
+      final api = FirewallaApi(client);
+      try {
+        await _authService?.logout();
+      } catch (_) {}
+      final router =
+          (existing ??
+                  model.Router(
+                    id: profileId,
+                    ipAddress: ip,
+                    username: '',
+                    password: '',
+                    useHttps: client.useHttps,
+                  ))
+              .copyWith(
+                ipAddress: ip,
+                username: '',
+                password: '',
+                useHttps: client.useHttps,
+                backendType: model.RouterBackendType.firewalla,
+                adminKey: adminKey,
+              );
+      if (existing == null) {
+        await addRouter(router);
+      } else {
+        await updateRouter(router);
+      }
+      await _routerService!.setSelectedRouter(router.id);
+      await loadDashboardPreferences();
+      _firewallaClient = client;
+      _firewallaApi = api;
+      _startFirewallaKeepalive(client);
+      _firewallaSnapshot = null;
+      _firewallaQuality = null;
+      _firewallaAlerts = const [];
+      _activeRouterAddress = ip;
+      _activeSshHost = null;
+      _activeSshUsername = null;
+      _activeSshPassword = null;
+      _dashboardData = null;
+      _dashboardRouterId = null;
+      _clients = const [];
+      _hasOfflineSnapshot = false;
+      _staleSnapshotSections.clear();
+      _offlineViewing = false;
+      _automaticConnectionLost = false;
+      RouterAccessGuard.offline = false;
+      await fetchDashboardData();
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } catch (error) {
+      _stopFirewallaKeepalive();
+      _firewallaClient = null;
+      _firewallaApi = null;
+      _errorMessage = _firewallaErrorMessage(error);
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
   Future<void> logout({bool skipNextAutoLogin = true}) async {
     quarantineNotices.clear();
     _invalidateDashboardRequests();
@@ -5152,6 +5333,18 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
     _offlineViewing = false;
     RouterAccessGuard.offline = false;
     _skipNextAutoLogin = skipNextAutoLogin;
+    _stopFirewallaKeepalive();
+    final firewallaClient = _firewallaClient;
+    _firewallaClient = null;
+    _firewallaApi = null;
+    _firewallaSnapshot = null;
+    _firewallaQuality = null;
+    _firewallaAlerts = const [];
+    if (firewallaClient != null) {
+      try {
+        await firewallaClient.logout();
+      } catch (_) {}
+    }
     await _authService?.logout();
     _dashboardData = null;
     _dashboardError = null;
@@ -5362,6 +5555,146 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
     return request;
   }
 
+  Future<void> _fetchFirewallaDashboardData({required int generation}) async {
+    final router = selectedRouter;
+    final api = _firewallaApi;
+    if (router == null || api == null) {
+      _dashboardError = 'Firewalla session is not available.';
+      _isDashboardLoading = false;
+      notifyListeners();
+      return;
+    }
+    _isDashboardLoading = true;
+    _dashboardError = null;
+    notifyListeners();
+    try {
+      final snapshot = await api.snapshot();
+      FirewallaQuality? quality;
+      Map<String, dynamic>? resources;
+      List<dynamic> alerts = const [];
+      try {
+        quality = await api.qualityData();
+      } catch (error) {
+        Logger.warning('Firewalla quality fetch failed: $error');
+      }
+      try {
+        resources = await api.resources();
+      } catch (error) {
+        Logger.warning('Firewalla resources fetch failed: $error');
+      }
+      try {
+        alerts = await api.alerts();
+      } catch (error) {
+        Logger.warning('Firewalla alerts fetch failed: $error');
+      }
+      if (generation != _dashboardGeneration ||
+          selectedRouter?.id != router.id) {
+        return;
+      }
+      _firewallaSnapshot = snapshot;
+      if (quality != null) _firewallaQuality = quality;
+      _firewallaAlerts = alerts;
+      final clients = snapshot.toClients();
+      _clients = clients;
+      final sysInfo = <String, dynamic>{
+        'cpuUsagePercent': resources?['cpuUsagePercent'],
+        'cpuCoreCount': resources?['cpuCoreCount'],
+        'load': resources?['load'] is List
+            ? (resources!['load'] as List).map((value) {
+                final number = value is num ? value.toDouble() : 0.0;
+                return number * 65536;
+              }).toList()
+            : <num>[0, 0, 0],
+        'memoryTotal': resources?['memoryTotal'],
+        'memoryFree': resources?['memoryFree'],
+        'uptime': resources?['uptime'],
+      };
+      final pingSamples = (quality?.samples ?? const <FirewallaQualitySample>[])
+          .map(
+            (sample) => PingMonitorSample(
+              timestamp: sample.timestamp,
+              target: quality?.config.target ?? '1.1.1.1',
+              status: sample.isOk ? 'OK' : 'FAIL',
+              latencyMs: sample.latencyMs,
+              message: sample.error
+                  ? 'Ping probe failed'
+                  : sample.routeError
+                  ? 'Route unavailable'
+                  : (sample.lossPercent ?? 0) > 0
+                  ? '${sample.lossPercent!.toStringAsFixed(0)}% loss'
+                  : 'reply',
+            ),
+          )
+          .toList();
+      final unreadAlerts = alerts
+          .whereType<Map>()
+          .where((alert) => alert['read'] != true)
+          .length;
+      final quarantined = snapshot.quarantined.toList()..sort();
+      _dashboardRouterId = router.id;
+      _dashboardData = {
+        'boardInfo': <String, dynamic>{
+          'hostname':
+              router.lastKnownHostname ??
+              (router.ipAddress.toString().isNotEmpty
+                  ? router.ipAddress
+                  : router.id),
+        },
+        'sysInfo': sysInfo,
+        'networkDevices': <String, dynamic>{},
+        'ethernetPorts': <dynamic>[],
+        'interfaceDump': <String, dynamic>{
+          'interface': snapshot.interfaces
+              .map(
+                (iface) => <String, dynamic>{
+                  'interface': iface.name,
+                  'device': iface.name,
+                  'l3_device': iface.name,
+                  'proto': iface.type,
+                  'up': true,
+                },
+              )
+              .toList(),
+        },
+        'wireless': <String, dynamic>{},
+        'associatedWirelessMacs': <String, Set<String>>{},
+        'dhcpLeases': <String, dynamic>{'dhcp_leases': <dynamic>[]},
+        'wan': <String, dynamic>{},
+        'uciWirelessConfig': null,
+        'wireguard': <String, dynamic>{},
+        'conntrack': <String, int>{'count': 0, 'max': 0},
+        'pingSamples': pingSamples,
+        'pingThresholdMs': NetworkMonitorSettings.defaultThresholdMs,
+        'flowProvider': OpenwallaFlowProvider.none,
+        'flowSummary': OpenwallaFlowSummary.none,
+        'netifyFlowCount': 0,
+        'notificationCount': unreadAlerts,
+        'deviceCount': clients.where((client) => client.isListedOnline).length,
+        'rulesCount': snapshot.rulesCount,
+        if (quarantined.isNotEmpty) ...{
+          'quarantinedMacs': quarantined,
+          'quarantineRouterKey':
+              '${router.id}:${router.fingerprint}',
+        },
+        '_lastUpdated': DateTime.now().millisecondsSinceEpoch,
+      };
+      _dashboardUsingSavedData = false;
+      _automaticConnectionLost = false;
+      RouterAccessGuard.offline = false;
+      _dashboardError = null;
+      _isDashboardLoading = false;
+      notifyListeners();
+    } catch (error) {
+      if (generation != _dashboardGeneration ||
+          selectedRouter?.id != router.id) {
+        return;
+      }
+      _dashboardError = _firewallaErrorMessage(error);
+      _isDashboardLoading = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> _fetchDashboardData({
     required bool allowAuthRetry,
     required int generation,
@@ -5377,6 +5710,10 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       }
       _automaticConnectionLost = false;
       RouterAccessGuard.offline = false;
+    }
+    if (isFirewallaSelected) {
+      await _fetchFirewallaDashboardData(generation: generation);
+      return;
     }
     if (_reviewerModeEnabled) {
       // For reviewer mode, return mock data immediately
@@ -10613,6 +10950,24 @@ done | sort -nr | head -n ''' +
       _hasUnseenNotifications = !_reviewerNotificationsSeen;
       return 2;
     }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final alerts = await _firewallaApi!.alerts();
+        _firewallaAlerts = alerts;
+        final count = alerts
+            .whereType<Map>()
+            .where((alert) => alert['read'] != true)
+            .length;
+        _hasUnseenNotifications = count > 0;
+        return count;
+      } catch (error) {
+        Logger.warning('Firewalla notification count failed: $error');
+        return _firewallaAlerts
+            .whereType<Map>()
+            .where((alert) => alert['read'] != true)
+            .length;
+      }
+    }
 
     try {
       final output = await _sqliteQueryOutput(
@@ -10665,6 +11020,11 @@ done | sort -nr | head -n ''' +
       notifyListeners();
       return;
     }
+    if (isFirewallaSelected) {
+      _hasUnseenNotifications = false;
+      notifyListeners();
+      return;
+    }
     final storageKey = _notificationSeenStorageKey;
     if (storageKey == null) return;
     try {
@@ -10705,6 +11065,10 @@ done | sort -nr | head -n ''' +
 
   Future<void> refreshDashboardSummaryCounts({BuildContext? context}) async {
     if (_offlineViewing || _automaticConnectionLost) return;
+    if (isFirewallaSelected) {
+      await fetchDashboardData();
+      return;
+    }
     if (_reviewerModeEnabled) {
       if (_dashboardData != null) {
         final selectedFlowProvider =
@@ -10828,6 +11192,94 @@ done | sort -nr | head -n ''' +
     }
   }
 
+  OpenwallaNotification _firewallaAlertToNotification(dynamic raw) {
+    final map = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+    final idValue = map['aid'];
+    final id = idValue is num
+        ? idValue.round()
+        : int.tryParse(idValue?.toString() ?? '') ?? 0;
+    final tsValue = map['timestamp'];
+    final timestamp = tsValue is num
+        ? DateTime.fromMillisecondsSinceEpoch(
+            (tsValue * 1000).round(),
+            isUtc: true,
+          )
+        : DateTime.now().toUtc();
+    final type = map['type']?.toString() ?? '';
+    final title = map['title']?.toString() ?? 'Notification';
+    String field(String key) {
+      final direct = map[key];
+      if (direct != null && direct.toString().trim().isNotEmpty) {
+        return direct.toString().trim();
+      }
+      final prefixed = map['p.$key'];
+      if (prefixed != null && prefixed.toString().trim().isNotEmpty) {
+        return prefixed.toString().trim();
+      }
+      return '';
+    }
+
+    final directDevice = field('device');
+    final device = directDevice.isNotEmpty
+        ? directDevice
+        : map['p.device.name']?.toString().trim() ?? '';
+    final deviceMac = map['p.device.mac']?.toString().trim() ?? '';
+    final deviceIp = map['p.device.ip']?.toString().trim() ?? '';
+    final destinationName = map['p.dest.name']?.toString().trim() ?? '';
+    final destinationIp = map['p.dest.ip']?.toString().trim() ?? '';
+    final destinationPort = map['p.dest.port']?.toString().trim() ?? '';
+    final destination = [
+      destinationName,
+      destinationIp,
+      if (destinationPort.isNotEmpty) ':$destinationPort',
+    ].where((part) => part.isNotEmpty).join(' ');
+    final description = field('description').isNotEmpty
+        ? field('description')
+        : [
+            title,
+            if (device.isNotEmpty) 'Device: $device',
+            if (deviceIp.isNotEmpty) deviceIp,
+            if (destination.isNotEmpty) 'Destination: $destination',
+          ].join(' · ');
+    final lower = '$type $title $description'.toLowerCase();
+    final category = lower.contains('latency') ||
+            lower.contains('outage') ||
+            lower.contains('internet') ||
+            lower.contains('restored') ||
+            lower.contains('connection')
+        ? 'network_health'
+        : lower.contains('quarantine') ||
+              lower.contains('new device') ||
+              type == 'ALARM_NEW_DEVICE' ||
+              type == 'LOCAL_RELEASE'
+        ? 'device'
+        : 'system';
+    return OpenwallaNotification(
+      id: id,
+      timestamp: timestamp,
+      app: type,
+      message: description,
+      archived: map['read'] == true,
+      deleted: false,
+      category: category,
+      severity: lower.contains('restored') || lower.contains('unblocked')
+          ? 'resolved'
+          : lower.contains('blocked') ||
+                lower.contains('lost') ||
+                lower.contains('failed')
+          ? 'critical'
+          : lower.contains('latency') || lower.contains('quarantine')
+          ? 'warning'
+          : 'info',
+      title: title,
+      details: description,
+      metadata: [
+        if (deviceMac.isNotEmpty) 'mac=${deviceMac.toUpperCase()}',
+        if (deviceIp.isNotEmpty) 'ip=$deviceIp',
+      ].join(' '),
+    );
+  }
+
   Future<List<OpenwallaNotification>> fetchNotifications({
     int limit = 200,
     bool includeArchived = false,
@@ -10865,6 +11317,28 @@ done | sort -nr | head -n ''' +
       ];
     }
 
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final safeLimit = limit.clamp(1, 500).toInt();
+        final alertsRaw = await _firewallaApi!.alerts();
+        _firewallaAlerts = alertsRaw;
+        return alertsRaw
+            .whereType<Map>()
+            .map(_firewallaAlertToNotification)
+            .where((item) => includeArchived || !item.archived)
+            .take(safeLimit)
+            .toList();
+      } catch (error, stack) {
+        Logger.warning('Firewalla notifications fetch failed: $error');
+        Logger.debug('Firewalla notifications stack: $stack');
+        return _firewallaAlerts
+            .whereType<Map>()
+            .map(_firewallaAlertToNotification)
+            .where((item) => includeArchived || !item.archived)
+            .take(limit.clamp(1, 500))
+            .toList();
+      }
+    }
     final requestedRouter = selectedRouter;
     try {
       final safeLimit = limit.clamp(1, 500).toInt();
@@ -10919,6 +11393,12 @@ done | sort -nr | head -n ''' +
   Future<void> archiveNotification(int id, {BuildContext? context}) async {
     if (_reviewerModeEnabled) return;
     if (id <= 0) return;
+    if (isFirewallaSelected && _firewallaApi != null) {
+      await _firewallaApi!.markAlert(id, through: false);
+      invalidateNotificationsPageData();
+      await refreshNotificationCount();
+      return;
+    }
 
     await _sqliteQueryOutput(
       dbExpression: _notificationsDbExpression(),
@@ -10931,6 +11411,21 @@ done | sort -nr | head -n ''' +
 
   Future<void> archiveAllNotifications({BuildContext? context}) async {
     if (_reviewerModeEnabled) return;
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final alerts = await _firewallaApi!.alerts();
+      int maxId = 0;
+      for (final alert in alerts.whereType<Map>()) {
+        final id = alert['aid'];
+        final value = id is num ? id.round() : int.tryParse(id?.toString() ?? '');
+        if (value != null && value > maxId) maxId = value;
+      }
+      if (maxId > 0) {
+        await _firewallaApi!.markAlert(maxId, through: true);
+      }
+      invalidateNotificationsPageData();
+      await refreshNotificationCount();
+      return;
+    }
 
     await _sqliteQueryOutput(
       dbExpression: _notificationsDbExpression(),
@@ -10944,6 +11439,7 @@ done | sort -nr | head -n ''' +
 
   Future<void> deleteAllNotifications({BuildContext? context}) async {
     if (_reviewerModeEnabled) return;
+    if (isFirewallaSelected) return;
 
     await _sqliteQueryOutput(
       dbExpression: _notificationsDbExpression(),
@@ -11406,6 +11902,19 @@ done | sort -nr | head -n ''' +
       thresholdMs: NetworkMonitorSettings.defaultThresholdMs,
     );
     if (_reviewerModeEnabled) return defaults;
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final quality = _firewallaQuality ?? await _firewallaApi!.qualityData();
+        _firewallaQuality = quality;
+        return NetworkMonitorSettings(
+          target: quality.config.target,
+          thresholdMs: NetworkMonitorSettings.defaultThresholdMs,
+        );
+      } catch (error) {
+        Logger.warning('Firewalla network settings fetch failed: $error');
+        return defaults;
+      }
+    }
 
     final saved = await readSnapshotSection('performance-settings');
     final cached = saved is Map
@@ -11574,6 +12083,33 @@ done | sort -nr | head -n ''' +
       });
     }
 
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final quality = await _firewallaApi!.qualityData();
+        _firewallaQuality = quality;
+        return quality.samples
+            .map(
+              (sample) => PingMonitorSample(
+                timestamp: sample.timestamp,
+                target: quality.config.target,
+                status: sample.isOk ? 'OK' : 'FAIL',
+                latencyMs: sample.latencyMs,
+                message: sample.error
+                    ? 'Ping probe failed'
+                    : sample.routeError
+                    ? 'Route unavailable'
+                    : (sample.lossPercent ?? 0) > 0
+                    ? '${sample.lossPercent!.toStringAsFixed(0)}% loss'
+                    : 'reply',
+              ),
+            )
+            .toList();
+      } catch (error, stack) {
+        Logger.warning('Firewalla ping samples fetch failed: $error');
+        Logger.debug('Firewalla ping samples stack: $stack');
+        return const [];
+      }
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null ||
@@ -11632,6 +12168,49 @@ done | sort -nr | head -n ''' +
       });
     }
 
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final info = await _firewallaApi!.get('/v1/speed');
+        final rawResults = info is Map && info['results'] is List
+            ? info['results'] as List
+            : const [];
+        final list = <SpeedtestMonitorSample>[];
+        for (final entry in rawResults.whereType<Map>()) {
+          final timestampValue = entry['timestamp'];
+          final timestamp = timestampValue is num
+              ? DateTime.fromMillisecondsSinceEpoch(
+                  (timestampValue * 1000).round(),
+                  isUtc: true,
+                )
+              : DateTime.now().toUtc();
+          final result = entry['result'];
+          double? metric(String key) {
+            if (result is! Map) return null;
+            final value = result[key];
+            if (value is num) return value.toDouble();
+            return double.tryParse(value?.toString() ?? '');
+          }
+          list.add(
+            SpeedtestMonitorSample(
+              timestamp: timestamp,
+              status: entry['success'] == true ? 'OK' : 'FAIL',
+              downloadMbps: metric('download'),
+              uploadMbps: metric('upload'),
+              server: '',
+              message:
+                  entry['err']?.toString() ??
+                  (entry['success'] == true ? 'speedtest completed' : ''),
+            ),
+          );
+          if (list.length >= limit.clamp(1, 365)) break;
+        }
+        return list;
+      } catch (error, stack) {
+        Logger.warning('Firewalla speedtest samples fetch failed: $error');
+        Logger.debug('Firewalla speedtest stack: $stack');
+        return const [];
+      }
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null ||
@@ -13682,8 +14261,10 @@ done | sort -nr | head -n ''' +
 
   void _startThroughputTimer() {
     _throughputTimer?.cancel();
-    // Don't start timer if we're rebooting
-    if (_isRebooting || !_canPollDashboard) {
+    // Don't start timer if we're rebooting or using Firewalla polling
+    if (_isRebooting ||
+        selectedRouter?.backendType == model.RouterBackendType.firewalla ||
+        !_canPollDashboard) {
       return;
     }
     _throughputTimer = Timer.periodic(
@@ -13696,7 +14277,9 @@ done | sort -nr | head -n ''' +
 
   void _startSystemInfoTimer() {
     _systemInfoTimer?.cancel();
-    if (_isRebooting || !_canPollDashboard) {
+    if (_isRebooting ||
+        selectedRouter?.backendType == model.RouterBackendType.firewalla ||
+        !_canPollDashboard) {
       return;
     }
     _systemInfoTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
@@ -14297,6 +14880,18 @@ done | sort -nr | head -n ''' +
   }
 
   Future<bool> tryAutoLogin({BuildContext? context}) async {
+    final selected = selectedRouter;
+    if (selected?.backendType == model.RouterBackendType.firewalla &&
+        selected?.adminKey.isNotEmpty == true) {
+      return _loginFirewalla(
+        selected!.ipAddress,
+        selected.adminKey,
+        selected.useHttps,
+        fromRouter: true,
+        saveCredentials: false,
+        context: context,
+      );
+    }
     if (_reviewerModeEnabled) {
       return await _authService!.tryAutoLogin(
         null,
@@ -14566,6 +15161,7 @@ done | sort -nr | head -n ''' +
     invalidateNotificationsPageData();
     _throughputTimer?.cancel();
     _systemInfoTimer?.cancel();
+    _stopFirewallaKeepalive();
     _isRebooting = false;
     super.dispose();
   }
@@ -14573,6 +15169,9 @@ done | sort -nr | head -n ''' +
   /// Aggregates DHCP leases across all configured routers and classifies clients
   /// as wireless if their MAC appears in any router's associated stations list.
   Future<List<Client>> fetchAggregatedClients() async {
+    if (isFirewallaSelected) {
+      return fetchClientsForSelectedRouter();
+    }
     if (_offlineViewing) {
       final lists = await Future.wait(
         routers.map((router) async {
@@ -14863,6 +15462,18 @@ done | sort -nr | head -n ''' +
   /// Returns clients for the currently selected router only
   Future<List<Client>> fetchClientsForSelectedRouter() async {
     if (_offlineViewing) return List.of(_clients);
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final snapshot = await _firewallaApi!.snapshot();
+        _firewallaSnapshot = snapshot;
+        _clients = snapshot.toClients();
+        return _clients;
+      } catch (error, stack) {
+        Logger.warning('Firewalla clients fetch failed: $error');
+        Logger.debug('Firewalla clients stack: $stack');
+        return _firewallaSnapshot?.toClients() ?? List.of(_clients);
+      }
+    }
     try {
       if (_reviewerModeEnabled) {
         final firewallState = await fetchDeviceFirewallStateForSelectedRouter();
@@ -14959,6 +15570,10 @@ done | sort -nr | head -n ''' +
 
   Future<bool> refreshOpenwallaDeviceInventory({BuildContext? context}) async {
     if (_reviewerModeEnabled) return true;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      await fetchDashboardData();
+      return true;
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;

@@ -48,6 +48,126 @@ class FirewallaApi {
     await client.postJson('/v1/alerts', {'id': id, 'through': through});
   }
 
+  Future<Map<String, dynamic>> bandwidth(String name) => _asMap(
+    client.getJson('/v1/bandwidth/${Uri.encodeComponent(name)}'),
+  );
+
+  Future<Map<String, dynamic>> traffic(
+    int hours,
+    String kind,
+    String name,
+  ) => _asMap(
+    client.getJson(
+      '/v1/traffic/$hours/${Uri.encodeComponent(kind)}/${Uri.encodeComponent(name)}',
+    ),
+  );
+
+  Future<Map<String, dynamic>> appUsage(int hours, String device) => _asMap(
+    client.getJson(
+      '/v1/app-usage/$hours/${Uri.encodeComponent(device)}',
+    ),
+  );
+
+  Future<Map<String, dynamic>> systemDiagnostics() =>
+      _asMap(client.getJson('/v1/system/diagnostics'));
+
+  Future<Map<String, dynamic>> systemUpdates() =>
+      _asMap(client.getJson('/v1/system/updates'));
+
+  Future<void> reboot() async {
+    await client.postJson('/v1/system/reboot', {'confirm': true});
+  }
+
+  Future<Map<String, dynamic>> storage() => _asMap(client.getJson('/v1/storage'));
+
+  Future<Map<String, dynamic>> securityEvents({
+    String hours = '24',
+    String kind = 'all',
+    String priority = 'all',
+    String query = '',
+  }) {
+    final params = <String, String>{
+      'hours': hours,
+      'kind': kind,
+      'priority': priority,
+      if (query.isNotEmpty) 'q': query,
+    };
+    final encoded = params.entries
+        .map(
+          (entry) =>
+              '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}',
+        )
+        .join('&');
+    return _asMap(client.getJson('/v1/security-events?$encoded'));
+  }
+
+  Future<Map<String, dynamic>> administrators() =>
+      _asMap(client.getJson('/v1/administrators'));
+
+  Future<List<dynamic>> hosts() async {
+    final result = await client.getJson('/v1/host/all');
+    if (result is Map && result['hosts'] is List) {
+      return result['hosts'] as List;
+    }
+    return const [];
+  }
+
+  Future<Map<String, dynamic>> flows(String target, {int page = 0}) =>
+      _asMap(
+        client.getJson(
+          '/v1/flows/${Uri.encodeComponent(target)}/$page',
+        ),
+      );
+
+  Future<void> renameHost(String mac, String name) async {
+    await client.postJson(
+      '/v1/host/${Uri.encodeComponent(mac.toUpperCase())}/name',
+      {'name': name},
+    );
+  }
+
+  Future<void> setHostBlocked(String mac, bool blocked) async {
+    await client.postJson(
+      '/v1/host/${Uri.encodeComponent(mac.toUpperCase())}/internet',
+      {'blocked': blocked},
+    );
+  }
+
+  Future<void> setHostQuarantined(String mac, bool quarantined) async {
+    await client.postJson(
+      '/v1/host/${Uri.encodeComponent(mac.toUpperCase())}/quarantine',
+      {'quarantined': quarantined},
+    );
+  }
+
+  Future<dynamic> setHostSchedule(String mac, Object? schedule) {
+    return client.postJson(
+      '/v1/host/${Uri.encodeComponent(mac.toUpperCase())}/schedule',
+      {'schedule': schedule},
+    );
+  }
+
+  Future<void> approveHost(String mac) async {
+    await client.postJson(
+      '/v1/host/${Uri.encodeComponent(mac.toUpperCase())}/approve',
+      {'approve': true},
+    );
+  }
+
+  Future<void> revokeHost(String mac) async {
+    await client.postJson(
+      '/v1/host/${Uri.encodeComponent(mac.toUpperCase())}/revoke',
+      {'revoke': true},
+    );
+  }
+
+  Future<Map<String, dynamic>> _asMap(Future<dynamic> request) async {
+    final result = await request;
+    return result is Map
+        ? Map<String, dynamic>.from(result)
+        : <String, dynamic>{};
+  }
+
   Future<dynamic> get(String path) => client.getJson(path);
   Future<dynamic> post(String path, [Object? body]) =>
       client.postJson(path, body);

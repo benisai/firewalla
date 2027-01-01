@@ -132,13 +132,13 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
   - Keepalive, logout, 401 session expiry, friendly errors.
 - [x] Add initial `FirewallaApi` methods for snapshot, resources, status,
       quality and alerts.
-- [ ] Add screen-facing DTO/converters for Firewalla snapshot and feature data.
-- [ ] Adapt existing login/router management UI to support Firewalla
+- [x] Add screen-facing DTO/converters for Firewalla snapshot and feature data.
+- [x] Adapt existing login/router management UI to support Firewalla
       administrator-key authentication while keeping the current visual
       layout and navigation.
-- [ ] Wire Firewalla authentication into `AppState` without disrupting the
+- [x] Wire Firewalla authentication into `AppState` without disrupting the
       existing OpenWrt login path.
-- [ ] Add a Firewalla mock backend/fixture for reviewer mode and tests.
+- [x] Add a Firewalla mock backend/fixture for reviewer mode and tests.
 - [x] Tests: Firewalla client auth/cookie/header tests and router/model tests
       pass; `flutter analyze` clean.
 
@@ -152,29 +152,29 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 - [x] Local Firewalla mock fixture (`lib/services/firewalla_mock.dart`) with
       sample devices, blocked/quarantined state, resources, quality samples
       and notifications.
-- [ ] Replace OpenWrt snapshot loading in `AppState` with Firewalla
-      `/dashboard/json/stats.json` polling (15 s) while keeping screen-visible
+- [x] Replace OpenWrt snapshot loading in `AppState` with Firewalla
+      `/dashboard/json/stats.json` polling while keeping screen-visible
       state/notifier behavior.
-- [ ] Add `/v1/system/resources`, `/v1/system/status`, `/v1/quality`,
+- [x] Add `/v1/system/resources`, `/v1/system/status`, `/v1/quality`,
       `/v1/alerts`, `/v1/bandwidth/:name`, `/v1/traffic/*`, `/v1/app-usage/*`.
 - [ ] Port loading/error/offline/stale snapshot behavior without changing
       screen layouts.
-- [ ] Keep pull-to-refresh and existing navigation/tab structure.
+- [x] Keep pull-to-refresh and existing navigation/tab structure.
 
 ### Phase 3 — Dashboard and Notifications screens
 
-- [ ] Reuse existing Dashboard screen/widgets with Firewalla data:
-  - Devices, Notifications, Rules summary cards.
-  - Network Performance timeline and hover/focus/detail behavior.
-  - System Resources gauges.
-  - Live traffic chart and link summary.
-- [ ] Reuse existing Notifications screen with `/v1/alerts`:
+- [x] Reuse existing Dashboard screen/widgets with Firewalla data:
+  - [x] Devices, Notifications, Rules summary cards.
+  - [x] Network Performance timeline and hover/focus/detail behavior.
+  - [x] System Resources gauges.
+  - [ ] Live traffic chart and link summary.
+- [x] Reuse existing Notifications screen with `/v1/alerts`:
   - Search, colored notification cards, archive/read state.
   - Mark all as read.
   - Show/hide archived notifications.
   - Filters for New device / Latency / Internet connection if matching the
     current design.
-- [ ] Keep dashboard/notifications widget tests updated for Firewalla data.
+- [x] Keep dashboard/notifications widget tests updated for Firewalla data.
 
 ### Phase 4 — Devices and Device Details
 

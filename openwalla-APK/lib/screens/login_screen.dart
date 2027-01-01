@@ -36,6 +36,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   bool _advancedLogin = false;
   bool _saveCredentials = true;
   bool _isDetectingRouter = false;
+  model.RouterBackendType _backendType = model.RouterBackendType.openwrt;
+  bool get _isFirewalla => _backendType == model.RouterBackendType.firewalla;
   late AnimationController _logoAnimController;
   late AnimationController _progressAnimController;
   bool _isActivatingReviewerMode = false;
@@ -207,12 +209,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     if (savedRouter != null) {
       _prefillRouter(savedRouter);
 
-      if (savedRouter.password.isNotEmpty) {
+      final savedFirewalla =
+          savedRouter.backendType == model.RouterBackendType.firewalla;
+      final savedCredential = savedFirewalla
+          ? savedRouter.adminKey
+          : savedRouter.password;
+      if (savedCredential.isNotEmpty) {
         final success = await appState.login(
           savedRouter.ipAddress,
-          savedRouter.username.trim().isEmpty ? 'root' : savedRouter.username,
-          savedRouter.password,
+          savedFirewalla
+              ? ''
+              : (savedRouter.username.trim().isEmpty
+                    ? 'root'
+                    : savedRouter.username),
+          savedCredential,
           savedRouter.useHttps,
+          backendType: savedRouter.backendType,
           fromRouter: true,
           deferDashboardRefresh: true,
           saveCredentials: true,
@@ -273,13 +285,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   void _prefillRouter(model.Router router) {
+    _backendType = router.backendType;
     _ipController.text = router.useHttps
         ? 'https://${router.ipAddress}'
         : router.ipAddress;
-    _usernameController.text = router.username.trim().isEmpty
-        ? 'root'
-        : router.username;
-    _passwordController.text = router.password;
+    if (router.backendType == model.RouterBackendType.firewalla) {
+      _usernameController.text = '';
+      _passwordController.text = router.adminKey;
+      _advancedLogin = false;
+    } else {
+      _usernameController.text = router.username.trim().isEmpty
+          ? 'root'
+          : router.username;
+      _passwordController.text = router.password;
+    }
     _saveCredentials = true;
   }
 
@@ -358,7 +377,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
       final appState = ref.read(appStateProvider);
       final input = _ipController.text.trim();
-      final user = _usernameController.text;
+      final user = _isFirewalla ? '' : _usernameController.text;
       final pass = _passwordController.text;
 
       // Parse the input to extract host, port, and protocol
@@ -376,6 +395,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         user,
         pass,
         parsedUrl.useHttps,
+        backendType: _backendType,
         fromRouter: false,
         deferDashboardRefresh: true,
         saveCredentials: _saveCredentials,
@@ -622,7 +642,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      'Connect to your OpenWrt router',
+                                      _isFirewalla
+                                          ? 'Connect to your Firewalla router'
+                                          : 'Connect to your OpenWrt router',
                                       style: textTheme.titleMedium?.copyWith(
                                         color: colorScheme.onSurface.withValues(
                                           alpha: 0.8,
@@ -758,6 +780,38 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                               CrossAxisAlignment.stretch,
                                           mainAxisSize: MainAxisSize.min,
                                           children: <Widget>[
+                                            SegmentedButton<model.RouterBackendType>(
+                                              showSelectedIcon: false,
+                                              segments: const [
+                                                ButtonSegment(
+                                                  value: model
+                                                      .RouterBackendType
+                                                      .openwrt,
+                                                  icon: Icon(
+                                                    Icons.router_outlined,
+                                                  ),
+                                                  label: Text('OpenWrt'),
+                                                ),
+                                                ButtonSegment(
+                                                  value: model
+                                                      .RouterBackendType
+                                                      .firewalla,
+                                                  icon: Icon(
+                                                    Icons.security_outlined,
+                                                  ),
+                                                  label: Text('Firewalla'),
+                                                ),
+                                              ],
+                                              selected: {_backendType},
+                                              onSelectionChanged: (selection) {
+                                                if (selection.isEmpty) return;
+                                                setState(() {
+                                                  _backendType = selection.first;
+                                                  _advancedLogin = false;
+                                                });
+                                              },
+                                            ),
+                                            const SizedBox(height: 16),
                                             _loginField(
                                               context: context,
                                               child: Tooltip(
@@ -833,13 +887,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                                 ),
                                               ),
                                             ),
-                                            const SizedBox(height: 16),
-                                            AnimatedSwitcher(
-                                              duration: const Duration(
-                                                milliseconds: 180,
-                                              ),
-                                              child: _advancedLogin
-                                                  ? _loginField(
+                                            if (!_isFirewalla) ...[
+                                              const SizedBox(height: 16),
+                                              AnimatedSwitcher(
+                                                duration: const Duration(
+                                                  milliseconds: 180,
+                                                ),
+                                                child: _advancedLogin
+                                                    ? _loginField(
                                                       key: const ValueKey(
                                                         'username',
                                                       ),
@@ -875,15 +930,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                                         ),
                                                       ),
                                                     )
-                                                  : const SizedBox.shrink(),
-                                            ),
-                                            if (_advancedLogin)
-                                              const SizedBox(height: 14),
+                                                    : const SizedBox.shrink(),
+                                              ),
+                                              if (_advancedLogin)
+                                                const SizedBox(height: 14),
+                                            ],
                                             _loginField(
                                               context: context,
                                               child: Tooltip(
-                                                message:
-                                                    'Enter your router password',
+                                                message: _isFirewalla
+                                                    ? 'Enter the Firewalla administrator key'
+                                                    : 'Enter your router password',
                                                 child: TextFormField(
                                                   controller:
                                                       _passwordController,
@@ -894,8 +951,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                                   ],
                                                   decoration: _loginInputDecoration(
                                                     context: context,
-                                                    icon: Icons.lock_outline,
-                                                    hintText: 'Password',
+                                                    icon: _isFirewalla
+                                                        ? Icons.key_outlined
+                                                        : Icons.lock_outline,
+                                                    hintText: _isFirewalla
+                                                        ? 'Administrator key'
+                                                        : 'Password',
                                                     suffixIcon: IconButton(
                                                       icon: Icon(
                                                         _passwordVisible
@@ -957,23 +1018,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                                     ),
                                                   ),
                                                 ),
-                                                TextButton.icon(
-                                                  onPressed: () => setState(
-                                                    () => _advancedLogin =
-                                                        !_advancedLogin,
+                                                if (!_isFirewalla)
+                                                  TextButton.icon(
+                                                    onPressed: () =>
+                                                        setState(
+                                                          () => _advancedLogin =
+                                                              !_advancedLogin,
+                                                        ),
+                                                    icon: Icon(
+                                                      _advancedLogin
+                                                          ? Icons.expand_less
+                                                          : Icons.tune_rounded,
+                                                      size: 18,
+                                                    ),
+                                                    label: Text(
+                                                      _advancedLogin
+                                                          ? 'Hide User'
+                                                          : 'Show User',
+                                                    ),
                                                   ),
-                                                  icon: Icon(
-                                                    _advancedLogin
-                                                        ? Icons.expand_less
-                                                        : Icons.tune_rounded,
-                                                    size: 18,
-                                                  ),
-                                                  label: Text(
-                                                    _advancedLogin
-                                                        ? 'Hide User'
-                                                        : 'Show User',
-                                                  ),
-                                                ),
                                               ],
                                             ),
                                             AnimatedSwitcher(
@@ -1170,16 +1233,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             ),
                           ),
                           const SizedBox(height: 16),
-                          Tooltip(
-                            message: 'Login and router setup help',
-                            child: TextButton(
-                              onPressed: _showLoginHelp,
-                              style: TextButton.styleFrom(
-                                foregroundColor: colorScheme.primary,
+                          if (!_isFirewalla)
+                            Tooltip(
+                              message: 'Login and router setup help',
+                              child: TextButton(
+                                onPressed: _showLoginHelp,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: colorScheme.primary,
+                                ),
+                                child: const Text('Need help?'),
                               ),
-                              child: const Text('Need help?'),
                             ),
-                          ),
                           FutureBuilder<PackageInfo>(
                             future: PackageInfo.fromPlatform(),
                             builder: (context, snapshot) {
