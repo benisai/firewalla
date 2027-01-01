@@ -173,18 +173,13 @@ class ACLAuditLogPlugin extends Sensor {
     const content = line.substring(line.indexOf(LOG_PREFIX) + LOG_PREFIX.length);
     if (!content || content.length == 0)
       return;
-    const params = content.split(' ');
+    const acl = require('./aclRecord');
     const record = { ts, type: 'ip', ct: 1, _ts: getUniqueTs(ts) };
     record.ac = "block";
     let mac, srcMac, dstMac, inIntf, outIntf, intf, dIntf, localIP, src, dst, sport, dport,
       dir, ctdir, security, tls, mark, routeMark, wanUUID, inIntfName, outIntfName,
       isolationTagId, isolationNetworkIdPrefix, isoLvl;
-    for (const param of params) {
-      const kvPair = param.split('=');
-      if (kvPair.length !== 2 || kvPair[1] == '')
-        continue;
-      const k = kvPair[0];
-      const v = kvPair[1];
+    for (const [k,v] of acl.fields(content)) {
       switch (k) {
         case "SRC": {
           src = v;
@@ -213,8 +208,7 @@ class ACLAuditLogPlugin extends Sensor {
           break;
         }
         case 'MAC': {
-          dstMac = v.substring(0, 17).toUpperCase()
-          srcMac = v.substring(18, 35).toUpperCase()
+          ;({dstMac,srcMac} = acl.ethernet(v))
           break;
         }
         case 'IN': {

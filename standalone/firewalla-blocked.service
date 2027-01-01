@@ -1,0 +1,23 @@
+[Unit]
+Description=Collect sampled Openwalla firewall drops
+After=firewalla-network.service
+Requisite=firewalla-network.service
+ConditionPathExists=/run/firewalla-network/policies.json
+
+[Service]
+Type=oneshot
+Group=firewalla-device
+SupplementaryGroups=systemd-journal
+StateDirectory=firewalla-blocked
+StateDirectoryMode=0750
+UMask=0027
+ExecStart=/usr/bin/flock -w 4 /run/firewalla-policy.lock /opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/blocked.js
+TimeoutStartSec=40
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+IPAddressDeny=any

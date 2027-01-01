@@ -244,6 +244,9 @@ async function fixture(t,options={}) {
   alerts.collect({...snapshot,devices:[]},now);
   alerts.collect(snapshot,now);
   const app = createApp({digest,adminFile:options.adminFile,deviceControl,now:()=>now,readFlows:async()=>batch,store:{alerts,
+    blockedTraffic:({q,direction})=>({checked:now,rows:q||direction==='inbound'?[]:[{
+      id:1,mac,at:now,sh:'10.0.0.8',dh:'192.0.2.1',dp:443,pr:'tcp',direction:'outbound',input:'lan0',
+      outputIf:'wan0',reason:'#3 · country CN'}]}),
     ruleStats:async()=>JSON.stringify({checkedAt:now/1000,rows:Object.fromEntries(custom.items.map(r=>
       [stats.identity(r),resetIds.has(r.uid)?{hitCount:0,bytes:0,lastHitTs:0}:
         {hitCount:73,bytes:711,lastHitTs:now/1000,lastHitFlow:{ts:now/1000,sh:'10.0.0.8',dh:'192.0.2.2',pr:'tcp',dp:443}}]))}),
@@ -712,6 +715,15 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#alertShowArchived');
   await page.waitForSelector('#alertArchivedSection:not([hidden])');
   assert.match(await page.textContent('#alertArchivedRows'),/<b>Phone<\/b>/);
+  await visit('Blocked Traffic');
+  await page.waitForSelector('#dropRows summary');
+  assert.match(await page.textContent('#dropRows'),/192.0.2.1:443/);
+  await page.click('#dropRows summary');
+  await page.waitForSelector('#dropRows dd:text("lan0")');
+  await page.selectOption('#dropDirection','inbound');
+  await page.waitForSelector('#dropStatus:text("No matching")');
+  await page.click('#dropFilters button[type=reset]');
+  await page.waitForSelector('#dropRows summary');
   await visit('Security Timeline');
   await page.waitForSelector('#eventRows summary');
   assert.match(await page.textContent('#eventRows'),/<b>Phone<\/b>/);
@@ -1605,11 +1617,14 @@ test('Smart Queue requires login, current revision and a known scope',async t=>{
 test('security timeline authenticates, checks filters and works without fresh FireMain data',async t=>{
   const {request,login,advance}=await fixture(t);
   const path='/v1/security-events';
+  assert.equal((await request('/v1/blocked-traffic')).status,401);
   assert.equal((await request(path)).status,401);
   await login();
   advance(60000);
   for (const params of ['priority=bogus','hours=42','kind=bogus','before=x','q=a&q=b','q='+'x'.repeat(129),'invalid=1'])
     assert.equal((await request(path+'?'+params)).status,400);
+  assert.equal((await request('/v1/blocked-traffic?q=a&q=b')).status,400);
+  assert.equal((await request('/v1/blocked-traffic')).status,200);
   const report=await (await request(path+'?kind=device&hours=1&q=phone')).json();
   assert.equal(report.events[0]['p.device.mac'],mac);
   assert.equal(report.counts.info,1);

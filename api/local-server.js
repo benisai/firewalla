@@ -357,6 +357,13 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
       res.sendStatus(204);
     } catch (err) { res.sendStatus(err instanceof RangeError?400:503); }
   });
+  app.get('/v1/blocked-traffic',(req,res)=>{
+    const params=new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));
+    const filters=Object.fromEntries(params);
+    if (params.size!==Object.keys(filters).length) return res.sendStatus(400);
+    try { res.json(store.blockedTraffic(filters,now())); }
+    catch(err) { res.sendStatus(err instanceof RangeError?400:503); }
+  });
   app.get('/v1/security-events',(req,res)=>{
     const params=new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));
     const filters=Object.fromEntries(params);
@@ -915,6 +922,7 @@ async function start() {
   const adminFile=join(process.env.STATE_DIRECTORY || dir,'administrators.sqlite');
   const app = createApp({digest,adminFile,history,store:{
     alerts,
+    blockedTraffic:(filters,at)=>require('../standalone/blocked').query(filters,at),
     ruleStats:()=>call('get',require('../standalone/rule-stats').key),
     memory:()=>call('info','memory'),
     lan:require('../standalone/lan').lan(call),

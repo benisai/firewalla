@@ -70,6 +70,12 @@ test('read-only firewall audit checks approved rules, hook order, exceptions and
     return tables[c].map(line=>'-A '+c+' '+(tool==='ip6tables'?line.replace('FIREWALLA_','FIREWALLA6_'):line)).join('\n');
   },vlans,access,backup,staticRows,nat,ipv6);
   check(fixture);
+  const sampled=structuredClone(fixture);
+  const sampler=require('./blocked').logArgs('FIREWALLA_FWD').join(' ');
+  sampled.FIREWALLA_FWD.splice(-1,0,sampler);
+  check(sampled);
+  sampled.FIREWALLA_FWD.splice(-2,1,sampler.replace('12/minute','50/minute'));
+  assert.throws(()=>check(sampled));
   const dualStack=structuredClone(fixture);
   for (const line of require('./ipv6').hooks) {
     const [chain,...rest]=line.split(' ');

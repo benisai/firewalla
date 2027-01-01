@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh blocked traffic history every minute
+
+[Timer]
+OnActiveSec=10s
+OnCalendar=*-*-* *:*:20
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

@@ -193,6 +193,24 @@ release, enabled rules and live packet badges. The firewall checks daily for mon
 It keeps the last verified data if the download fails. A country marked **No IPv4 ranges**
 cannot match traffic in this release. See [update checks](../CHG-NOTES/phase-10p-geoip.md).
 
+## Blocked Traffic
+
+Open **Overview → Blocked Traffic**, or open a block rule’s packet badge and
+choose **View blocked traffic**. Filter by device, direction and time. Search
+for an IP address, MAC, port, protocol, interface or rule such as `#12`.
+Expand a row for both endpoints, interfaces and available rule details.
+
+Inbound means traffic arriving on a configured WAN, including packets to the
+router itself. Outbound means traffic leaving through a WAN. The other filters
+cover local traffic to the router and other forwarding paths. Device filters
+use the observed source MAC, when available. A WAN gateway MAC cannot identify
+a remote device.
+
+The collector reads the local kernel journal each minute. **Rule totals** links
+to the separate packet counters. Repeated packets can produce several samples,
+and rate limits can omit packets. A stale timestamp or partial coverage warning
+indicates a collection problem. See [capture limits and checks](../CHG-NOTES/phase-12a-blocked-traffic.md).
+
 ## Rule statistics
 
 On **Rules** or **Geo-Blocking**, select a packet badge to see matched

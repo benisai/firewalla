@@ -109,6 +109,8 @@ function rollback(actions, execute, restore) {
 }
 
 function down() {
+  try { require('../../standalone/blocked').cleanup((...args)=>run('iptables','-w','5',...args)); }
+  catch (err) { console.error('Forwarding log cleanup:',err.message); }
   require('../../standalone/wireguard').lifecycle(false);
   try {require('../../standalone/vpn-routing').cleanup();}
   catch(err) {console.error('VPN routing cleanup failed:',err.message);}

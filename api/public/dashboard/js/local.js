@@ -268,6 +268,7 @@ function route() {
   if (page==='vlans') refreshVlans();
   if (page==='storage') refreshStorage();
   if (page==='diagnostics') refreshDiagnostics();
+  if (page==='blocked-traffic') loadDrops();
   if (page==='security-timeline') {
     el('alertBanner').hidden=true;
     loadEvents();
@@ -327,6 +328,7 @@ function session(active) {
     clearDiagnostics();
     clearAlerts();
     clearEvents();
+    clearDrops();
     resetVlan();
     addressState=null;
     natState=null;
@@ -1673,6 +1675,7 @@ async function refresh() {
     const updateEvents=page==='security-timeline';
     session(true);
     if (updateEvents) loadEvents();
+    if (page==='blocked-traffic') loadDrops();
     refreshAlerts();
     if (res.status === 503) {
       el('snapshot').hidden = true;
@@ -2028,6 +2031,12 @@ function showHits(uid) {
   el('hitFlow').textContent=f?f.sh+(f.sp?':'+f.sp[0]:'')+' → '+f.dh+(f.dp?':'+f.dp:'')+' · '+f.pr.toUpperCase()+' · '+hitDate(f.ts):'No sample available.';
   el('hitMessage').textContent='';
   el('resetHits').onclick=()=>resetHits(uid,revision);
+  el('hitHistory').hidden=rule.action!=='block';
+  el('hitHistory').onclick=()=>{
+    el('hitDialog').close();
+    clearDrops();
+    el('dropSearch').value='#'+uid+' ·';
+  };
   el('hitDialog').showModal();
 }
 el('closeHits').onclick=()=>el('hitDialog').close();
@@ -3508,6 +3517,92 @@ async function refreshFamily(change) {
   } finally { if (seq===familySeq) familySaving=el('familyPanel').inert=false; }
 }
 
+function timelineNode(parent,tag,text) {
+  const node=document.createElement(tag);
+  if (text!==undefined) node.textContent=text;
+  parent.append(node);
+  return node;
+}
+const dropDirections={inbound:'Inbound',outbound:'Outbound',router:'Local to router',forwarded:'Other forwarded'};
+let dropSeq=0,dropPages=[''],dropTimer,dropNext;
+function clearDrops() {
+  dropSeq++;
+  clearTimeout(dropTimer);
+  dropPages=[''];
+  dropNext=null;
+  el('dropDevice').replaceChildren(new Option('All devices',''));
+  el('dropDirection').value='all';
+  el('dropHours').value='24';
+  el('dropSearch').value=el('dropStatus').textContent='';
+  el('dropRows').replaceChildren();
+  el('dropOlder').disabled=el('dropNewer').disabled=true;
+}
+function filterDrops(delay=0) {
+  dropSeq++;
+  clearTimeout(dropTimer);
+  dropPages=[''];
+  el('dropOlder').disabled=el('dropNewer').disabled=true;
+  dropTimer=setTimeout(loadDrops,delay);
+}
+async function loadDrops() {
+  if (page!=='blocked-traffic') return;
+  const seq=++dropSeq,selector=el('dropDevice'),selected=selector.value;
+  const names=new Map([...(data?.offlineDevices||[]),...(data?.devices||[])].map(d=>[d.mac,d.name||d.mac]));
+  if (selected&&!names.has(selected)) names.set(selected,selected);
+  if (document.activeElement!==selector) {
+    selector.replaceChildren(new Option('All devices',''),...Array.from(names,([mac,name])=>new Option(name,mac)));
+    selector.value=selected;
+  }
+  const params=new URLSearchParams({device:selected,direction:el('dropDirection').value,
+    hours:el('dropHours').value,q:el('dropSearch').value,before:dropPages.at(-1)});
+  const res=await api('/v1/blocked-traffic?'+params).catch(()=>null);
+  const info=res?.ok?await res.json().catch(()=>null):null;
+  if (seq!==dropSeq||page!=='blocked-traffic'||el('dashboard').hidden) return;
+  if (res?.status===401) return session(false);
+  const rows=el('dropRows'),status=el('dropStatus');
+  const open=new Set([...rows.querySelectorAll('details[open]')].map(d=>d.dataset.id));
+  rows.replaceChildren();
+  dropNext=info?.next;
+  el('dropOlder').disabled=!dropNext;
+  el('dropNewer').disabled=dropPages.length===1;
+  status.dataset.gap=String(!info||info.stale||!!info.issues);
+  if (!info) {
+    status.textContent='Waiting for the blocked traffic collector. Retrying automatically.';
+    return;
+  }
+  status.textContent=[info.rows.length?'Page '+dropPages.length+' · Newest first':'No matching samples',
+    info.stale?'Collector overdue':'Checked '+new Date(info.checked).toLocaleString(),
+    info.issues?'Partial coverage · '+info.issues:info.gap?'Last collection gap · '+new Date(info.gap).toLocaleString():''
+  ].filter(Boolean).join(' · ');
+  const endpoint=(ip,port)=>port==null?ip:(ip.includes(':')?'['+ip+']':ip)+':'+port;
+  let day='';
+  for (const r of info.rows) {
+    const date=new Date(r.at),label=date.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+    if (day!==label) {timelineNode(rows,'h3',label);day=label;}
+    const entry=timelineNode(rows,'details');
+    entry.dataset.id=String(r.id);
+    entry.dataset.level='high';
+    entry.open=open.has(entry.dataset.id);
+    const title=timelineNode(entry,'summary'),meta=timelineNode(title,'span');
+    timelineNode(meta,'b',dropDirections[r.direction]);
+    timelineNode(meta,'span',r.pr.toUpperCase());
+    timelineNode(meta,'time',date.toLocaleTimeString()).dateTime=date.toISOString();
+    timelineNode(title,'strong',(names.get(r.mac)||r.sh)+' → '+endpoint(r.dh,r.dp));
+    timelineNode(title,'small',r.reason);
+    const list=timelineNode(entry,'dl');
+    for (const [k,v] of [['Source',endpoint(r.sh,r.sp)],['Destination',endpoint(r.dh,r.dp)],['Source MAC',r.mac],
+      ['Ingress',r.input],['Egress',r.outputIf],['Rule scope',r.scope]]) {
+      if (v) {timelineNode(list,'dt',k);timelineNode(list,'dd',v);}
+    }
+  }
+}
+el('dropFilters').onsubmit=e=>{e.preventDefault();filterDrops();};
+el('dropFilters').onreset=e=>{e.preventDefault();clearDrops();loadDrops();};
+el('dropSearch').oninput=()=>filterDrops(250);
+for (const id of ['dropDevice','dropHours','dropDirection']) el(id).onchange=()=>filterDrops();
+el('dropNewer').onclick=()=>{dropPages.pop();loadDrops();};
+el('dropOlder').onclick=()=>{if (dropNext) {dropPages.push(dropNext);dropNext=null;loadDrops();}};
+
 const eventLabels={protect:'Active Protect',intrusion:'Intrusion detection',device:'New device',access:'Access change',monitor:'Monitoring'};
 const priorities={all:'All',high:'High',review:'Review',info:'Info'};
 let eventSeq=0,eventHours='24',eventPriority='all',eventPages=[''],eventNext=null,eventTimer;
@@ -3544,12 +3639,7 @@ function showEvents({counts,events,next}) {
   el('eventStatus').textContent=events.length?
     counts[eventPriority]+' matching · Page '+eventPages.length+' · Newest first':
     eventPages.length>1?'This page expired. Choose Newer.':'No matching security events.';
-  function add(parent,tag,text) {
-    const node=document.createElement(tag);
-    if (text!==undefined) node.textContent=text;
-    parent.append(node);
-    return node;
-  }
+  const add=timelineNode;
   let group='';
   for (const a of events) {
     const date=new Date(a.at);

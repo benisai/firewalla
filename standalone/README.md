@@ -2,6 +2,11 @@
 
 **[Start here for a fresh two-NIC firewall](../INSTALL.md)**
 
+## Phase 12 — Firewall coverage
+
+- [x] 12A. [Blocked Traffic](../CHG-NOTES/phase-12a-blocked-traffic.md) with local history, device and direction filters, sample limits and collection status.
+- [ ] Verify real inbound and outbound samples, firewall audit, chain cleanup, API permissions and history after reboot on Ubuntu.
+
 ## Project checklist through Phase 11
 
 [Phase 11 release checklist](#phase-11-release-checklist) · [Operations guide](OPERATIONS.md)

@@ -214,6 +214,7 @@ function audit() {
   for (const chain of chains) {
     const lines=state.spec.lines.filter(l=>l.startsWith('-A '+chain+' '));
     const actual=ipt('-S',chain).split('\n').slice(1);
+    if (chain==='FW6_ROUTE' && actual.at(-2)?.includes(' -j LOG ')) require('./blocked').verifySampler(chain,actual,ipt);
     if (actual.length!==lines.length) throw Error('Unexpected IPv6 chain length');
     for (const [index,line] of lines.entries()) {
       if (line.split(' -j ')[1]!==actual[index].split(' -j ')[1]) throw Error('Unexpected IPv6 target order');

@@ -17,6 +17,10 @@ function identity({uid,scope,action,type,target,protocol,port}) {
 // Only counter-bearing verdicts carry a comment. The preceding LOG action
 // continues to the same verdict and shares a per-rule sample budget.
 function instrument(input,sample,epoch=randomBytes(6).toString('hex')) {
+  // One shared budget for untagged policy drops (pauses, schedules, manual rules).
+  if (sample) input=input.replace(/^(-A FIREWALLA_POLICY (?!.*--comment ow_).*?)-j DROP$/gm,
+    (line,match)=>match+'-m hashlimit --hashlimit-name owpolicy --hashlimit-upto 12/minute --hashlimit-burst 3'+
+      ' -j LOG --log-level debug --log-prefix OWB:policy:\n'+line);
   return input.replace(/^(-A FIREWALLA_POLICY .+?)-m comment --comment ow_([a-f0-9]{16}) (-j (?:DROP|RETURN))$/gm,
     (_,match,id,verdict)=>{
       const line=match+'-m comment --comment ow_'+id+'_'+epoch+' '+verdict;
@@ -43,6 +47,14 @@ function counters(output,epoch6) {
 
 // Keep the same audit tuple as ACLAuditLogPlugin. Never retain a raw log
 // message, payload, or inferred Zeek connection.
+function parsePacket(msg,ts) {
+  const fields=Object.fromEntries(require('../sensor/aclRecord').fields(msg));
+  const {SRC:sh,DST:dh,PROTO:proto,SPT:sp,DPT:dp}=fields;
+  if (!isIP(sh)||!isIP(dh)||!proto||!/^\w{1,16}$/.test(proto)) return null;
+  const flow={ts,sh,dh,pr:proto.toLowerCase()};
+  if (/^\d{1,5}$/.test(sp)&&/^\d{1,5}$/.test(dp)) Object.assign(flow,{sp:[+sp],dp:+dp});
+  return {flow,fields};
+}
 function samples(output) {
   const byId=new Map();
   for (const line of output.split('\n')) {
@@ -53,11 +65,9 @@ function samples(output) {
     if (typeof msg!=='string'||!Number.isFinite(ts)) continue;
     const id=msg.match(/^OWR:([a-f0-9]{16}) /)?.[1];
     if (!id||byId.get(id)?.ts>=ts) continue;
-    const fields=Object.fromEntries(msg.split(' ').filter(x=>/^(SRC|DST|PROTO|SPT|DPT)=/.test(x)).map(x=>x.split('=')));
-    const {SRC:sh,DST:dh,PROTO:proto,SPT:sp,DPT:dp}=fields;
-    if (!isIP(sh)||!isIP(dh)||!proto||!/^\w{1,16}$/.test(proto)) continue;
-    const flow={ts,sh,dh,pr:proto.toLowerCase()};
-    if (/^\d{1,5}$/.test(sp)&&/^\d{1,5}$/.test(dp)) Object.assign(flow,{sp:[+sp],dp:+dp});
+    const packet=parsePacket(msg,ts);
+    if (!packet) continue;
+    const {flow}=packet;
     byId.set(id,flow);
   }
   return byId;
@@ -134,4 +144,4 @@ function collect(state,reset,execute=run,now=Date.now()/1000,dir=runtime) {
   if (redis(['-x','SET',key],JSON.stringify(next))!=='OK') throw Error('Statistics unavailable');
   return report(state,JSON.stringify(next));
 }
-module.exports={identity,instrument,counters,samples,merge,collect,report,key};
+module.exports={parsePacket,identity,instrument,counters,samples,merge,collect,report,key};

@@ -164,9 +164,9 @@ No stable release has been declared.
 
 The [feature review](CHG-NOTES/roadmap-after-10p.md) maps each proposal to the
 original Firewalla or FireRouter code and explains what Openwalla already handles.
-Phases 12–15 are proposed work. The Phase 11 release gates remain unchanged.
+Phase 12 is in progress. Phases 13–15 are proposed work. The Phase 11 release gates remain unchanged.
 
-- [ ] 12A — Blocked traffic history by device, destination, direction and matching rule
+- [x] 12A — [Sampled blocked traffic by device, destination, direction and matching rule](CHG-NOTES/phase-12a-blocked-traffic.md)
 - [ ] 12B — Inbound, outbound and bidirectional Geo-Blocking for IPv4, including port forwards
 - [ ] 12C — IPv6 country data, Geo-Blocking and rule diagnostics
 - [ ] 12D — IPv6 destination matching for custom IP, domain and application rules

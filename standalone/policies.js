@@ -286,7 +286,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     try { stats.collect(state); }
     catch { console.error('Rule statistics unavailable. Keeping the last saved totals.'); }
   }
-  const same=action==='tick' && current.geoVersion===customCore.geo.info().digest && (!collecting || current.statVersion===1) && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
+  const same=action==='tick' && current.geoVersion===customCore.geo.info().digest && current.statVersion===2 && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
     JSON.stringify(oldLines)===JSON.stringify(lines);
   if (same && JSON.stringify(current.ipsum)===JSON.stringify(ipsum) && JSON.stringify(previousMaps)===JSON.stringify(threatMaps) && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
       JSON.stringify(cache)===JSON.stringify(addresses)) {
@@ -297,7 +297,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const rebuild=shaping || action==='init' || action==='reload' || (grouping && qos.enabled &&
     JSON.stringify(qosCore.classes(qos,groups))!==JSON.stringify(qosCore.classes(oldQos,priorGroups)));
   const geoData=changingIsolation?current.geoData:customCore.geo.info();
-  const next = {geoData,geoVersion:geoData?.digest,statVersion:changingIsolation?current.statVersion:1,intrusion,containment,protect,ipsum,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
+  const next = {geoData,geoVersion:geoData?.digest,statVersion:changingIsolation?current.statVersion:2,intrusion,containment,protect,ipsum,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
   const changed = action === 'device' && !containing;
   const content=configuring?intrusion:protecting?{protect,threatMaps}:metering?quotas:shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
   if (changed) fs.writeFileSync(file+'.new',JSON.stringify(content),{mode:0o600});

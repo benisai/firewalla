@@ -72,6 +72,9 @@ function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null,
         requireState(index===0||index===1,'Missing or misplaced DNAT guard');
         raw.splice(index,1);
       }
+      // Only ignore an independently verified, non-terminating sampler directly
+      // before the default drop. All original guard checks still apply.
+      if (raw.at(-2)?.includes(' -j LOG ')) require('./blocked').verifySampler(chain,raw,ipt);
       const lines = chain==='FIREWALLA_IN' ? inputRules(raw,plan) : raw;
       requireState(raw.at(-1)==='-A '+chain+' -j DROP',chain+' missing terminal drop');
       const count=expected.filter(([c])=>c===chain).length;
