@@ -78,6 +78,8 @@ set -eu
 interactive=1
 zeek_interface=lan
 app=/mock
+work=/mock
+python3(){ echo "$@"; [[ "$2" != "/mock/standalone/$fail" ]]; }
 units=/mock
 native=firewalla-dns-native.service
 ready(){ :; }
@@ -95,7 +97,7 @@ launch_trial(){ echo trial; }
   const ok=run('');
   assert.equal(ok.status,0,ok.stderr);
   assert.match(ok.stdout,/zeek[\s\S]*filters[\s\S]*install-doh.sh clean[\s\S]*native-build.sh[\s\S]*enable firewalla-dns-native.service[\s\S]*audit.sh prepared[\s\S]*updates[\s\S]*trial/);
-  for (const name of ['install-doh.sh','native-build.sh','audit.sh','updates']) {
+  for (const name of ['install-doh.sh','native-build.sh','full-install.py','audit.sh','updates']) {
     const failed=run(name);
     assert.notEqual(failed.status,0);
     assert.doesNotMatch(failed.stdout,/^trial$/m);

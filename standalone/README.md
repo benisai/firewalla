@@ -1,5 +1,7 @@
 # Ubuntu standalone startup
 
+**[Start here for a fresh two-NIC firewall](../INSTALL.md)**
+
 ## Project checklist through Phase 11
 
 [Phase 11 release checklist](#phase-11-release-checklist) · [Operations guide](OPERATIONS.md)
@@ -33,6 +35,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [ ] On an isolated Ubuntu router, verify the timer, a signed upgrade, rejected signature, failed restart, manual rollback and power loss recovery. Check LAN connectivity and settings throughout.
 - [x] 7F. [Administrator management](../CHG-NOTES/phase-7f-administrators.md) with owner verification, named keys, session revocation and terminal recovery.
 - [ ] Verify --admins, named sign-in after reboot and --reset-owner on an isolated Ubuntu install. Confirm revoked credentials stay invalid and routing continues.
+- [x] [Full installation wizard](../CHG-NOTES/full-install.md) with two Ethernet ports, protection presets and one final approval.
+- [ ] Verify default and customized profiles on fresh Ubuntu with a real LAN client.
 - [x] 7G. [Clean install and reboot checks](../CHG-NOTES/phase-7g-reboot.md) with separate saved and interrupted trial evidence.
 - [ ] 7G. Run a fresh Ubuntu installation, reboot after the full countdown, and verify --reboot-check and LAN client access.
 - [ ] 7G. Interrupt a separate disposable installation during the countdown and verify --rollback-check, SSH and upstream access.
@@ -99,7 +103,7 @@ sudo bash install-firewalla-ubuntu.sh --interactive "${SSH_CONNECTION:-}"
    The wizard uses /24, DHCP .100–.249 for 24 hours and the selected LAN address
    for gateway and DNS. DNS forwards via Ubuntu's resolver. Choose a gateway
    outside the pool and a subnet separate from existing routes.
-3. Review and approve once. Save the administrator key when displayed. The installer
+3. Enter **c** to customize optional settings or **y** to approve once. Save the administrator key when displayed. The installer
    starts observation, monitoring, speed tests and Zeek, then activates protected
    routing and device controls. It also builds the pinned Firewalla DNS service
    and verifies the DoH profiles before network activation. No additional installer flags
@@ -120,8 +124,10 @@ sudo bash install-firewalla-ubuntu.sh --audit
 ```
 
 The check does not install packages, change firewall rules or restart services.
-The LAN dashboard uses HTTP on port 80. WAN access, remote filter lists, DoH,
-family policies, bandwidth limits and automatic blocking remain opt-in.
+The LAN dashboard uses HTTP on port 80. New installs enable Normal ad filtering,
+scheduled quality probes, intrusion prevention and approved local updates.
+The wizard offers DoH, family policies and automatic quarantine. Configure
+bandwidth limits and WAN access separately.
 See the [audit and dependency inventory](../CHG-NOTES/phase-7a-installer.md).
 
 The durable marker is `/etc/firewalla/safeguard-checkpoint`. It is written just
@@ -141,7 +147,7 @@ Use the console and review [network recovery](NETWORK.md) before making changes.
 
 ## Observation-only installation and references
 
-See [Phase 3D dashboard setup and sign-in](DASHBOARD.md). The default is observation only. [Phase 3C](POLICIES.md) adds outbound policies and LAN sensors when routing is active. [Phase 3B](NETWORK.md) adds an optional privileged IPv4 router service for a dedicated Ubuntu host.
+See [Phase 3D dashboard setup and sign-in](DASHBOARD.md). Use `--observe` for observation only. [Phase 3C](POLICIES.md) adds outbound policies and LAN sensors when routing is active. [Phase 3B](NETWORK.md) adds an optional privileged IPv4 router service for a dedicated Ubuntu host.
 
 Phase 3A runs a limited observation profile through the FireRouter and FireMain
 entry points. It skips Encipher, Bone, pairing, network setup, policy enforcement,
@@ -162,7 +168,7 @@ On a dual-NIC mini PC, first run `bash install-firewalla-ubuntu.sh --preflight` 
 The installer leaves your chosen hostname unchanged.
 
 Copy [install-firewalla-ubuntu.sh](../install-firewalla-ubuntu.sh) to a fresh Ubuntu Server
-22.04, 24.04, 26.04 or 26.10 amd64 host and run `sudo bash install-firewalla-ubuntu.sh`. Internet
+22.04, 24.04, 26.04 or 26.10 amd64 host and run `sudo bash install-firewalla-ubuntu.sh --observe` for a lab without routing. Internet
 access is required for Ubuntu packages, the pinned dependencies and Node 24.
 Enable Ubuntu Universe for redis-server and redis-tools.
 Save the administrator key displayed on first install. The installer starts
@@ -424,7 +430,7 @@ installs include the same components.
 - [x] Share the original network configuration validator, routing interface selection and DNS rendering.
 - [x] Retain the shared DHCP and MASQUERADE renderers.
 - [x] Reuse plugin lookups, NetworkSetup queries, interface roles and physical link readings.
-- [x] Use the original WAN selection and ping threshold with local, opt-in quality probes.
+- [x] Use the original WAN selection and ping threshold with local quality probes enabled by the fresh wizard.
 - [x] Check the current and proposed plans before replacing files. Test failed upgrade recovery.
 - [x] Keep Ubuntu networkd, Netplan, firewall guards, SSH protection and rollback.
 - [ ] Confirm lease renewal, DNS, outbound NAT and reboot recovery on the mini PC.
@@ -464,7 +470,7 @@ See the [Phase 6D change note](../CHG-NOTES/phase-6d-zeek-flows.md).
 
 ## Phase 6E — LAN DNS ad blocking
 
-Fresh installs include the filter and daily timer. Filtering starts off.
+Fresh interactive installs default to Normal filtering with a daily refresh timer.
 On an existing managed router, run `sudo bash install-firewalla-ubuntu.sh --adblock`
 to install and enable HaGeZi Normal, or append `local` for custom rules only.
 Reboot once after a successful upgrade to attach the DNS rules. The installer
@@ -708,7 +714,7 @@ See [Phase 6X](../CHG-NOTES/phase-6x-protect.md).
 
 - [x] Separate failed TCP handshakes from traffic history and quota accounting.
 - [x] Detect outbound port and address scans using LAN Zeek evidence and current device assignments.
-- [x] Show local alerts and temporary rules. Require explicit opt-in for prevention.
+- [x] Show local alerts and temporary rules. Default to prevention on fresh installs and offer monitor-only mode.
 - [x] Install on fresh systems and via `--intrusion`. Include mode in backups.
 - [x] Test packaged code, dashboard controls, expiry and simulated upgrade from 6X.
 - [ ] Verify LAN capture, kernel time match, rule counters and expiry on the Ubuntu router.

@@ -54,6 +54,7 @@ trial() {
   # --qos runs the complete device-controls installer and requires the queue test.
   bash "$stage/installer" --qos
   bash "$stage/installer" --lan-web
+  python3 -IB "$app/standalone/full-install.py" activate "$stage/features.json"
   healthy
   echo 'Test SSH, dashboard and Wi-Fi now. Reboot within 300 seconds to revert networking.'
   touch "$stage/testing"

@@ -1,4 +1,4 @@
-"""Read-only inventory. Do not display credentials, full Netplan files or flow data."""
+"""Hardware inventory and local boot evidence. Never display credentials or full Netplan files."""
 import ipaddress
 import json
 import os

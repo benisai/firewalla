@@ -274,6 +274,8 @@ def main(action,*args):
         return
     require(not u.pending.exists(),'unfinished software update')
     if action=='init':
+        if args==('clean',) and not u.state.exists():
+            u.meta['automatic']=True
         fingerprint=digest(encode(inventory(APP)))
         if u.meta.get('installed') and fingerprint!=u.meta['installed']:
             u.meta.update(automatic=False,previous=None,current=0,available=None)

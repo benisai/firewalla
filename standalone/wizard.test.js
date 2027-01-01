@@ -37,7 +37,8 @@ with patch.object(Path,'exists',lambda path:path.name=='device'):
   assert.equal(result.status,0,result.stderr);
   const profile = JSON.parse(fs.readFileSync(dir+'/network.json'));
   const admin = JSON.parse(fs.readFileSync(dir+'/admin.json'));
-  return {plan:render(profile),firewall:rules(profile,admin,'iptables'),output:result.stdout};
+  const features=JSON.parse(fs.readFileSync(dir+'/features.json'));
+  return {features,plan:render(profile),firewall:rules(profile,admin,'iptables'),output:result.stdout};
 }
 
 test('SSH defaults render through FireRouter and pin the real administrator',t=>{
@@ -79,6 +80,7 @@ systemctl() {
   fi
 }
 sync() { :; }
+python3() { echo "$*" >> actions; [[ "$scenario" != feature_failure ]]; }
 sha256sum() { echo digest; }
 unshare() { touch hardening.json; }
 test_node() { echo "$*" >> actions; [[ "$scenario" != dns_failure ]]; }
@@ -109,7 +111,7 @@ test('timer starts after controls and checks, then enables boot and removes chec
   const {run,has,actions} = sandbox(t,'success');
   const result = run('trial');
   assert.equal(result.status,0,result.stderr);
-  assert.match(actions(),/--qos[\s\S]*--lan-web[\s\S]*sleep 300[\s\S]*enable firewalla-hardening/);
+  assert.match(actions(),/--qos[\s\S]*--lan-web[\s\S]*full-install.py activate[\s\S]*sleep 300[\s\S]*enable firewalla-hardening/);
   assert.match(actions(),/firewalla-dns-native[\s\S]*audit.sh trial[\s\S]*sleep 300[\s\S]*audit.sh trial/);
   assert.ok(!has('safeguard-checkpoint') && has('stage/kept'));
   assert.equal(run('recover').status,0);
@@ -157,4 +159,50 @@ test('failed final audit rolls back instead of saving the router',t=>{
   assert.match(actions(),/sleep 300[\s\S]*audit.sh trial[\s\S]*stop firewalla-network/);
   assert.doesNotMatch(actions(),/enable firewalla-hardening/);
   assert.ok(!has('stage/kept') && !has('network.json'));
+});
+
+test('one approval installs the full profile and custom settings are collected before approval',t=>{
+  const basic=wizard(t,['','','','y']);
+  assert.deepEqual(basic.features,{ads:true,prevent:true,monitor:true,doh:'off',family:false,quarantine:false});
+  assert.match(basic.output,/Install now/);
+  const choices=wizard(t,['','','','c','n','n','n','y','y','quad9','y']);
+  assert.deepEqual(choices.features,{ads:false,prevent:false,monitor:false,doh:'quad9',family:true,quarantine:true});
+  assert.match(choices.output,/Approve the AP/);
+  const dir=directory(t);
+  const script=`
+import runpy,sys,json
+from pathlib import Path
+folder=Path(sys.argv[1])
+apply=runpy.run_path('standalone/full-install.py')['apply']
+calls=[]
+def run(*args): calls.append(args)
+basic,custom=map(json.loads,sys.argv[2:])
+apply('prepare',basic,folder,run)
+apply('activate',basic,folder,run)
+assert calls[0][1:]==('enable',)
+assert json.loads(calls[1][-2])==dict(enabled=True,target='1.1.1.1',minutes=5)
+calls.clear()
+apply('activate',custom,folder,run)
+assert [c[1:] for c in calls]==[('doh','quad9'),('family','default','on'),('safeSearch','default','on')]
+calls.clear()
+apply('prepare',None,folder,run)
+apply('activate',None,folder,run)
+assert not calls
+try: apply('prepare',custom,folder,run)
+except FileExistsError: pass
+else: raise Exception('overwrote existing rules')
+`;
+  execFileSync('python3',['-IB','-c',script,dir,JSON.stringify(basic.features),JSON.stringify(choices.features)]);
+  const read=file=>JSON.parse(fs.readFileSync(dir+'/'+file+'.json'));
+  assert.equal(require('./intrusion').check(read('intrusion')).mode,'prevent');
+  assert.equal(require('./protect').check(read('protect').protect).mode,'block');
+  require('./quarantine').check(read('new-devices'));
+});
+
+test('feature activation error restores networking before the countdown',t=>{
+  const {run,has,actions}=sandbox(t,'feature_failure');
+  assert.equal(run('trial').status,1);
+  assert.match(actions(),/full-install.py activate[\s\S]*stop firewalla-network/);
+  assert.doesNotMatch(actions(),/sleep 300/);
+  assert.ok(!has('network.json') && !has('trial-saved'));
 });

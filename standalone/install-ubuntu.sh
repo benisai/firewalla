@@ -43,7 +43,7 @@ sources() {
   [[ -x $dest/standalone/adblock.sh ]] || die 'Ad Block helper must be executable'
   for f in sensor/retentionCore.js "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json standalone/{backup,runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
-    standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/{updates.py,firewalla-update@.service,firewalla-update.timer,firewalla-update-recover.service} standalone/wizard.py standalone/release.py standalone/safeguard.sh standalone/firewalla-recover.service alarm/AlarmCore.js standalone/alerts.js standalone/system-log.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js standalone/firewalla-schedule.timer standalone/firewalla-schedule.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
+    standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/{updates.py,firewalla-update@.service,firewalla-update.timer,firewalla-update-recover.service} standalone/wizard.py standalone/full-install.py standalone/release.py standalone/safeguard.sh standalone/firewalla-recover.service alarm/AlarmCore.js standalone/alerts.js standalone/system-log.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js standalone/firewalla-schedule.timer standalone/firewalla-schedule.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
   done
   for f in setup.sh capture.js flows.js history.js probe.js local.zeek firewalla-zeek.service; do
@@ -63,7 +63,7 @@ install_updates() {
   install -d -m 0755 "$dir" "$dir/feed"
   install -d -m 0700 "$dir/private"
   install -m 0644 "$app/standalone/"firewalla-update{.timer,@.service,-recover.service} "$units/"
-  python3 -IB "$app/standalone/updates.py" init
+  python3 -IB "$app/standalone/updates.py" init "${install_kind:-managed}"
   systemctl daemon-reload
   systemctl enable firewalla-update-recover.service
   systemctl enable --now firewalla-update.timer
@@ -74,7 +74,7 @@ launch_trial() {
   "$app/bin/node" --no-addons "$app/firerouter/core/ubuntu.js" "$work/network.json" >/dev/null
   install -d -m 0700 "$stage"
   python3 -IB -c 'import json,sys; print(next(iter(json.load(open(sys.argv[1]))["dhcp"].values()))["gateway"])' "$work/network.json" > "$stage/gateway"
-  install -m 0600 "$work/network.json" "$work/admin.json" "$stage/"
+  install -m 0600 "$work/network.json" "$work/admin.json" "$work/features.json" "$stage/"
   install -m 0600 "$work/installer" "$stage/installer"
   install -m 0644 "$app/standalone/"firewalla-{recover,hardening,watchdog}.service "$app/standalone/firewalla-watchdog.timer" "$units/"
   systemctl daemon-reload
@@ -132,6 +132,7 @@ check_dashboard() {
   echo 'Openwalla assets match this installer. Eight local data requests required authentication.'
 }
 interactive=0
+if [[ $# == 0 && -n $payload ]]; then set -- --interactive; fi
 report_upgrade=
 case ${1:-} in
   --traffic-history|--app-usage|--security-timeline|--device-details|--topology|--mobile|--diagnostics|--performance|--operations|--updates|--admins) report_upgrade=$1 ;;
@@ -235,8 +236,9 @@ case ${1:-} in
     [[ $# == 2 && -n $2 ]] || die 'Usage: --zeek auto|INTERFACE'
     zeek_interface=$2 ;;
   --reset-owner) [[ $# == 1 ]] || die 'Usage: --reset-owner' ;;
+  --observe) [[ $# == 1 ]] || die 'Usage: --observe'; shift ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--reboot-baseline|--reboot-check|--rollback-check|--admins|--reset-owner|--updates|--make-update SEQUENCE FILE [SIGNING_KEY]|--queue-update FILE SHA256|--apply-update|--rollback|--audit|--release-check|--upstream-review PROJECT REPO BASE TIP|--security|--watchdog|--operations|--performance|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--recovery-check FILE|--restore FILE|--preflight|--hardware|--soak MINUTES|--check|--check-dashboard|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--observe|--reboot-baseline|--reboot-check|--rollback-check|--admins|--reset-owner|--updates|--make-update SEQUENCE FILE [SIGNING_KEY]|--queue-update FILE SHA256|--apply-update|--rollback|--audit|--release-check|--upstream-review PROJECT REPO BASE TIP|--security|--watchdog|--operations|--performance|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--recovery-check FILE|--restore FILE|--preflight|--hardware|--soak MINUTES|--check|--check-dashboard|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -1126,7 +1128,11 @@ if (( interactive )); then
   if [[ -e $units/$native || -L $units/$native ]]; then
     [[ ! -L $units/$native ]] && cmp -s "$units/$native" "$work/app/standalone/$native" || die 'Unexpected native DNS unit'
   fi
-  python3 -IB "$work/app/standalone/wizard.py" "$work" "${2:-${SSH_CONNECTION:-}}"
+  python3 -IB "$work/app/standalone/preflight.py" --hardware
+  python3 -IB "$work/app/standalone/wizard.py" "$work" "${2:-${SSH_CONNECTION:-}}" "$install_kind"
+  # No reads from the terminal after the wizard approves the full installation.
+  export NEEDRESTART_MODE=l GIT_TERMINAL_PROMPT=0
+  exec </dev/null
   zeek_interface=$(cat "$work/lan")
 fi
 export DEBIAN_FRONTEND=noninteractive
@@ -1291,7 +1297,7 @@ for attempt in {1..30}; do
     fi
     check_dns_policy "$app"
     install_adblock
-    echo 'Ad block installed. Filtering is opt-in.'
+    if (( !interactive )); then echo 'Ad block installed. Filtering is opt-in.'; fi
     if (( interactive )); then
       # Finish downloads and native compilation with the original uplink intact.
       bash "$app/standalone/install-doh.sh" clean
@@ -1299,6 +1305,7 @@ for attempt in {1..30}; do
       install -m 0644 "$app/standalone/$native" "$units/$native"
       systemctl daemon-reload
       systemctl enable "$native"
+      python3 -IB "$app/standalone/full-install.py" prepare "$work/features.json"
       bash "$app/standalone/audit.sh" prepared
       install_updates
       launch_trial

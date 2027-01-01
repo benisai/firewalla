@@ -67,7 +67,38 @@ def ethernet_ports(links, root=Path('/sys/class/net')):
     return ports
 
 
-def main(out, ssh):
+def choose_features():
+    options = dict(ads=True, prevent=True, monitor=True, doh='off', family=False, quarantine=False)
+    def choice(value):
+        if value.lower() not in ('y','n','yes','no'):
+            raise ValueError('Enter y or n.')
+        return value.lower() in ('y','yes')
+    def provider(value):
+        if value.lower() not in ('off','cloudflare','google','quad9'):
+            raise ValueError('Select off, cloudflare, google or quad9.')
+        return value.lower()
+    labels = dict(ads='Ad blocking', prevent='Intrusion prevention', monitor='Health probes',
+                  doh='DNS over HTTPS', family='Family protection', quarantine='Quarantine new devices')
+    while True:
+        print('Full firewall • Active Protect blocks your configured indicators. Ad blocking uses HaGeZi via jsDelivr.')
+        print('Ping and DNS checks use 1.1.1.1 every five minutes. Family mode adds adult filtering and SafeSearch.')
+        for name, value in options.items():
+            print('  '+labels[name]+': '+(value if isinstance(value,str) else 'on' if value else 'off'))
+        if options['quarantine']:
+            print('Unknown devices cannot get DHCP. Approve the AP and clients through an SSH tunnel first.')
+        answer=input('Install now? [y] install / [c] customize settings / [N] cancel > ').strip().lower()
+        if answer in ('y','yes'):
+            return options
+        if answer!='c':
+            sys.exit('Cancelled before installation.')
+        for name,label in [('ads','Ad blocking'),('prevent','Intrusion prevention (no = monitor only)'),
+                           ('monitor','Scheduled health probes'),('family','Family protection and SafeSearch'),
+                           ('quarantine','Quarantine new devices before DHCP')]:
+            options[name]=ask(label+' y/n','y' if options[name] else 'n',choice)
+        options['doh']=ask('DNS over HTTPS (off/cloudflare/google/quad9)',options['doh'],provider)
+
+
+def main(out, ssh, fresh=True):
     routes = query('route','show')
     links = json.loads(subprocess.check_output(['ip','-j','addr','show']))
     ports = ethernet_ports(links)
@@ -116,10 +147,18 @@ def main(out, ssh):
     print(f'DNS {addr.ip} • SSH from {client} on WAN port {port}')
     print('Includes LAN HTTP dashboard (unencrypted, trusted LAN only), monitoring, speed tests, Zeek on LAN, firewall, device controls and boot startup.')
     print('Includes native DNS, DoH profiles, family and ad filtering, schedules, quotas, Smart Queue, alerts and policy diagnostics.')
-    print('External DNS providers and filter subscriptions stay off unless selected. Installation needs internet access.')
-    print('Use an isolated LAN with no DHCP server. Reboot during the final 300 seconds to undo networking.')
-    if input('Install and automatically keep settings after 300 seconds? [y/N] ').strip().lower() not in ('y','yes'):
-        sys.exit('Cancelled before installation.')
+    print('VPN, VLAN, multi-WAN, IPv6 and routing tools are installed. Configure peers, networks and rules in Openwalla.')
+    print('WAN dashboard stays closed. Approved local updates install at 04:00 on new systems.')
+    print('Use an isolated LAN with no DHCP server. Save the owner key when printed.')
+    print('A healthy trial saves automatically after 300 seconds. Reboot during the countdown to undo networking.')
+    if fresh:
+        options=choose_features()
+    else:
+        print('Existing installation detected. Preserve saved feature settings.')
+        if input('Install now? [y/N] ').strip().lower() not in ('y','yes'):
+            sys.exit('Cancelled before installation.')
+        options=None
+    (out/'features.json').write_text(json.dumps(options))
     (out/'network.json').write_text(json.dumps(config,indent=2)+'\n')
     (out/'admin.json').write_text(json.dumps({'client':client,'port':str(port)}))
     (out/'lan').write_text(lan)
@@ -127,6 +166,6 @@ def main(out, ssh):
 
 if __name__=='__main__':
     try:
-        main(Path(sys.argv[1]),sys.argv[2])
+        main(Path(sys.argv[1]),sys.argv[2],sys.argv[3]=='clean')
     except (EOFError,KeyboardInterrupt):
         sys.exit('Cancelled.')

@@ -4,8 +4,16 @@ A self-hosted Ubuntu firewall using Firewalla and FireRouter components without 
 Firewalla Cloud. Start with the [Ubuntu installation guide](standalone/README.md),
 [dashboard guide](standalone/DASHBOARD.md) and [change notes](CHG-NOTES/).
 
-For a fresh two-port router, use the [interactive installer](standalone/README.md#interactive-two-port-installation).
-It includes the features through 7F plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). The Openwalla dashboard (10A–10H) includes a 12-hour network timeline, system resource gauges, traffic and application usage reports, a searchable security timeline, device detail pages, a logical network map, mobile navigation, and system diagnostics with searchable service logs. Running without flags selects observation only.
+**[Fresh installation guide](INSTALL.md)** · A dedicated Ubuntu firewall needs **two independent Ethernet NICs**, one WAN and one LAN. The wizard checks the hardware, collects your selections and installs the full firewall after one approval.
+
+```bash
+curl -fsSL --retry 5 https://raw.githubusercontent.com/benisai/firewalla/master/install-firewalla-ubuntu.sh -o install-firewalla-ubuntu.sh &&
+sudo bash install-firewalla-ubuntu.sh --interactive "${SSH_CONNECTION:-}"
+```
+
+Use **y** to install or **c** to customize protection first. Keep console access available during the five-minute network trial. See [defaults and network wiring](INSTALL.md#1-connect-the-ports).
+
+It includes the features through 7F plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). The Openwalla dashboard (10A–10H) includes a 12-hour network timeline, system resource gauges, traffic and application usage reports, a searchable security timeline, device detail pages, a logical network map, mobile navigation, and system diagnostics with searchable service logs. The bundled installer starts the wizard by default. Use `--observe` for observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
@@ -91,8 +99,9 @@ No stable release has been declared.
 - [x] 7B — [Firewall safeguards and Gold dependency audit](CHG-NOTES/phase-7b-security.md) (legacy advisories remain open)
 - [x] 7C — [Service watchdog and automatic recovery](CHG-NOTES/phase-7c-watchdog.md)
 - [x] 7D — [Database retention and storage management](CHG-NOTES/phase-7d-storage.md)
-- [x] 7E — [Automated software updates and rollback](CHG-NOTES/phase-7e-updates.md) · local worker packages, automatic installation opt-in
+- [x] 7E — [Automated software updates and rollback](CHG-NOTES/phase-7e-updates.md) · approved local worker packages, automatic on fresh installations
 - [x] 7F — [Authentication and administrator management](CHG-NOTES/phase-7f-administrators.md) · individual keys and session revocation
+- [x] [Full two-NIC setup wizard](INSTALL.md) — one approval, automated installation and protected startup
 - [ ] 7G — [Clean installation and reboot testing](CHG-NOTES/phase-7g-reboot.md) · automated checks implemented, live Ubuntu runs pending
 
 ### Phase 8 — Advanced networking

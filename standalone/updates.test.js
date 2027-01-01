@@ -128,3 +128,21 @@ test('update service is serialized and recovers before worker startup',()=>{
   assert.match(unit,/ExecStopPost=.*recover/);
   assert.match(fs.readFileSync('standalone/firewalla-update-recover.service','utf8'),/Before=.*firewalla@api.service/);
 });
+
+test('only a fresh, unconfigured update service defaults to installing approved packages',()=>exercise(`
+    from unittest.mock import patch
+    (app/'.firewalla-managed').touch()
+    main=u['main']
+    manager.state.unlink()  # The shared fixture normally starts with saved preferences.
+    with patch.dict(main.__globals__, APP=app, Updater=updater),patch('os.geteuid',return_value=0):
+        main('init','clean')
+        assert updater().meta['automatic']
+        old=updater()
+        old.meta['automatic']=False
+        old.save('disabled')
+        main('init','clean')
+        assert not updater().meta['automatic']
+        old.state.unlink()
+        main('init','managed')
+        assert not updater().meta['automatic']
+`));
