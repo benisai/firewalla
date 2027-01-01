@@ -7,5 +7,6 @@ Phase-by-phase notes for the Firewalla-only Openwalla APK update.
 - [Phase 3 — Firewalla login, AppState bridge and Dashboard/Notifications data](phase-3-login-appstate-bridge.md)
 - [Phase 4 — Devices, device details and new-device quarantine](phase-4-devices-and-access.md)
 - [Phase 5 — Network Performance, speed tests, storage/logs and system settings](phase-5-network-performance-system.md)
+- [Phase 6 — Rules, groups/parental schedules and Smart Queue](phase-6-rules-groups-qos.md)
 
 The roadmap lives at [`../roadmap.md`](../roadmap.md).

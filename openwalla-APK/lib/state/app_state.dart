@@ -3521,6 +3521,9 @@ class AppState extends ChangeNotifier {
 
   Future<bool> hasParentalControlsSupport({BuildContext? context}) async {
     if (_reviewerModeEnabled) return true;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return true;
+    }
     return _routerCommandSucceeds(
       '[ -x /usr/bin/openwalla-parental ] && '
       '/usr/bin/openwalla-parental profile-list >/dev/null 2>&1 && '
@@ -8155,6 +8158,46 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return _mockFirewallRules();
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final snapshot = await _firewallaApi!.snapshot();
+        _firewallaSnapshot = snapshot;
+        final policies = snapshot.raw['policies'];
+        final custom = policies is Map ? policies['custom'] : null;
+        final items = custom is Map && custom['items'] is List
+            ? custom['items'] as List
+            : const [];
+        final rules = <OpenwrtFirewallRule>[];
+        for (final raw in items.whereType<Map>()) {
+          final item = Map<String, dynamic>.from(raw);
+          final uid = item['uid']?.toString() ?? '';
+          final action = item['action']?.toString() ?? 'block';
+          final type = item['type']?.toString() ?? 'ip';
+          final target = item['target']?.toString() ?? '';
+          final scope = item['scope']?.toString() ?? '';
+          final protocol = item['protocol']?.toString() ?? 'any';
+          final port = item['port']?.toString() ?? '';
+          rules.add(
+            OpenwrtFirewallRule(
+              section: uid,
+              name: 'openwalla_${type}_${target.isEmpty ? scope : target}',
+              source: 'Firewalla',
+              sourceIp: scope.isEmpty ? 'Any' : scope,
+              destination: target.isEmpty ? 'Any' : target,
+              protocol: protocol.toLowerCase(),
+              port: port.isEmpty ? 'Any' : port,
+              action: action == 'allow' ? 'ACCEPT' : 'DROP',
+              enabled: item['disabled'] != true,
+            ),
+          );
+        }
+        return rules;
+      } catch (e, stack) {
+        Logger.warning('Firewalla firewall rules fetch failed: $e');
+        Logger.debug('Firewalla firewall rules stack: $stack');
+        return const [];
+      }
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -8222,6 +8265,9 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return _mockPortForwards();
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return const [];
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -8281,6 +8327,11 @@ done | sort -nr | head -n ''' +
     if (_reviewerModeEnabled) {
       notifyListeners();
       return;
+    }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Port forwarding is not supported by the Firewalla local API.',
+      );
     }
 
     final router = _routerService?.selectedRouter;
@@ -8351,6 +8402,11 @@ done | sort -nr | head -n ''' +
       notifyListeners();
       return;
     }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Port forwarding is not supported by the Firewalla local API.',
+      );
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -8403,6 +8459,11 @@ done | sort -nr | head -n ''' +
       notifyListeners();
       return;
     }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Port forwarding is not supported by the Firewalla local API.',
+      );
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
@@ -8436,6 +8497,11 @@ done | sort -nr | head -n ''' +
     if (_reviewerModeEnabled) {
       notifyListeners();
       return;
+    }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Port forwarding is not supported by the Firewalla local API.',
+      );
     }
 
     final router = _routerService?.selectedRouter;
@@ -8712,12 +8778,60 @@ done | sort -nr | head -n ''' +
     }
   }
 
+  Future<void> _mutateFirewallaFirewallRule(
+    OpenwrtFirewallRule rule, {
+    bool? enabled,
+    bool delete = false,
+  }) async {
+    final api = _firewallaApi;
+    if (api == null) {
+      throw StateError('Firewalla session is not available.');
+    }
+    final snapshot = await api.snapshot();
+    final policies = snapshot.raw['policies'];
+    final custom = policies is Map ? policies['custom'] : null;
+    final revision = custom is Map && custom['revision'] is num
+        ? (custom['revision'] as num).round()
+        : 0;
+    Map<String, dynamic>? existing;
+    if (custom is Map && custom['items'] is List) {
+      for (final raw in (custom['items'] as List).whereType<Map>()) {
+        if (raw['uid']?.toString() == rule.section) {
+          existing = Map<String, dynamic>.from(raw)..remove('uid');
+          break;
+        }
+      }
+    }
+    Object? value;
+    if (!delete) {
+      if (existing == null) {
+        throw StateError('The selected rule no longer exists.');
+      }
+      value = {...existing, 'disabled': enabled == false};
+    }
+    try {
+      await api.post('/v1/policy/rules', {
+        'revision': revision,
+        'uid': rule.section,
+        'value': value,
+      });
+    } on FirewallaApiException catch (error) {
+      throw StateError(error.message);
+    }
+    _firewallaSnapshot = await api.snapshot();
+    notifyListeners();
+  }
+
   Future<void> setFirewallRuleEnabled(
     OpenwrtFirewallRule rule,
     bool enabled,
   ) async {
     if (_reviewerModeEnabled) {
       notifyListeners();
+      return;
+    }
+    if (isFirewallaSelected) {
+      await _mutateFirewallaFirewallRule(rule, enabled: enabled);
       return;
     }
 
@@ -8748,6 +8862,10 @@ done | sort -nr | head -n ''' +
   Future<void> deleteFirewallRule(OpenwrtFirewallRule rule) async {
     if (_reviewerModeEnabled) {
       notifyListeners();
+      return;
+    }
+    if (isFirewallaSelected) {
+      await _mutateFirewallaFirewallRule(rule, delete: true);
       return;
     }
 
@@ -9146,6 +9264,23 @@ done | sort -nr | head -n ''' +
     if (_reviewerModeEnabled) {
       return const [SqmWanInterface(name: 'wan', device: 'eth1')];
     }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      try {
+        final snapshot = _firewallaSnapshot ?? await _firewallaApi!.snapshot();
+        _firewallaSnapshot = snapshot;
+        return snapshot.interfaces
+            .where(
+              (iface) =>
+                  (iface.type ?? '').toLowerCase() == 'wan' &&
+                  iface.name.trim().isNotEmpty,
+            )
+            .map((iface) => SqmWanInterface(name: iface.name, device: iface.name))
+            .toList();
+      } catch (error) {
+        Logger.warning('Firewalla SQM WAN interface fetch failed: $error');
+        return const [];
+      }
+    }
     final router = selectedRouter;
     final token = _authService?.sysauth;
     if (router == null || token == null || _apiService == null) return const [];
@@ -9188,6 +9323,38 @@ done | sort -nr | head -n ''' +
 
   Future<List<OpenwrtSqmQueue>> fetchSqmQueues({BuildContext? context}) async {
     if (_reviewerModeEnabled) return _mockSqmQueues();
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final snapshot = await _firewallaApi!.snapshot();
+        _firewallaSnapshot = snapshot;
+        final policies = snapshot.raw['policies'];
+        final qos = policies is Map ? policies['qos'] : null;
+        if (qos is! Map) return const [];
+        final wan = snapshot.interfaces
+            .where((iface) => (iface.type ?? '').toLowerCase() == 'wan')
+            .map((iface) => iface.name)
+            .firstOrNull;
+        double kbps(dynamic value) =>
+            value is num ? (value.toDouble() * 1000) : 0;
+        return [
+          OpenwrtSqmQueue(
+            section: 'firewalla_qos',
+            enabled: qos['enabled'] == true,
+            interfaceName: wan ?? '',
+            downloadKbps: kbps(qos['download']).round(),
+            uploadKbps: kbps(qos['upload']).round(),
+            qdisc: 'cake',
+            script: 'piece_of_cake.qos',
+            debugLogging: false,
+            verbosity: '5',
+          ),
+        ];
+      } catch (error, stack) {
+        Logger.warning('Firewalla SQM fetch failed: $error');
+        Logger.debug('Firewalla SQM stack: $stack');
+        return const [];
+      }
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -9221,6 +9388,51 @@ done | sort -nr | head -n ''' +
 
   Future<void> saveSqmQueue(OpenwrtSqmQueue queue) async {
     if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final snapshot = await _firewallaApi!.snapshot();
+      final policies = snapshot.raw['policies'];
+      final current = policies is Map ? policies['qos'] : null;
+      final state = current is Map
+          ? Map<String, dynamic>.from(current)
+          : <String, dynamic>{
+              'revision': 0,
+              'enabled': false,
+              'upload': null,
+              'download': null,
+              'rules': <dynamic>[],
+            };
+      double? mbps(int kbps) {
+        if (kbps <= 0) return null;
+        final value = (kbps / 100).round() / 10;
+        if (value < 0.1 || value > 10000) return null;
+        return value;
+      }
+
+      final download = mbps(queue.downloadKbps);
+      final upload = mbps(queue.uploadKbps);
+      if (queue.enabled && (download == null || upload == null)) {
+        throw StateError(
+          'Enter download and upload limits between 0.1 and 10000 Mbps before enabling Smart Queue.',
+        );
+      }
+      final body = <String, dynamic>{
+        'revision': state['revision'] is num
+            ? (state['revision'] as num).round()
+            : 0,
+        'enabled': queue.enabled,
+        'upload': upload,
+        'download': download,
+        'rules': state['rules'] is List ? state['rules'] : <dynamic>[],
+      };
+      try {
+        await _firewallaApi!.post('/v1/policy/qos', body);
+      } on FirewallaApiException catch (error) {
+        throw StateError(error.message);
+      }
+      _firewallaSnapshot = await _firewallaApi!.snapshot();
       notifyListeners();
       return;
     }
@@ -16424,6 +16636,52 @@ done | sort -nr | head -n ''' +
         ),
       ];
     }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      try {
+        final snapshot = _firewallaSnapshot ?? await _firewallaApi?.snapshot();
+        if (snapshot == null) return const [];
+        _firewallaSnapshot = snapshot;
+        final policies = snapshot.raw['policies'];
+        final schedules = policies is Map ? policies['schedules'] : null;
+        if (schedules is! Map) return const [];
+        final clients = snapshot.toClients();
+        String displayName(String mac) {
+          for (final client in clients) {
+            if (client.macAddress.toUpperCase() == mac.toUpperCase()) {
+              return client.displayName;
+            }
+          }
+          return mac;
+        }
+
+        final result = <OpenwallaDeviceSchedule>[];
+        var id = 0;
+        schedules.forEach((key, value) {
+          id++;
+          final mac = _normalizeMacAddress(key.toString());
+          final windows = value is Map && value['windows'] is List
+              ? value['windows'] as List
+              : const [];
+          final window = windows.whereType<Map>().firstOrNull;
+          final start = window?['start']?.toString() ?? '21:00';
+          final end = window?['end']?.toString() ?? '07:00';
+          result.add(
+            OpenwallaDeviceSchedule(
+              id: id,
+              name: displayName(mac),
+              startTime: start,
+              endTime: end,
+              enabled: windows.isNotEmpty,
+              macAddresses: [mac],
+            ),
+          );
+        });
+        return result;
+      } catch (error) {
+        Logger.warning('Firewalla device schedules fetch failed: $error');
+        return const [];
+      }
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) return [];
@@ -16569,10 +16827,160 @@ echo OPENWALLA_PAUSE_OK
     }
   }
 
+  TimeSchedule? _firewallaTimeSchedule(dynamic raw) {
+    if (raw is! Map) return null;
+    final windows = raw['windows'];
+    if (windows is! List || windows.isEmpty) return null;
+    final window = windows.whereType<Map>().firstOrNull;
+    if (window == null) return null;
+    final daysRaw = window['days'];
+    final days = <ScheduleDay>{};
+    if (daysRaw is List) {
+      for (final value in daysRaw) {
+        final number = value is num
+            ? value.round()
+            : int.tryParse(value?.toString() ?? '');
+        if (number == null || number < 0 || number > 6) continue;
+        days.add(ScheduleDay.values[(number + 6) % 7]);
+      }
+    }
+    (int hour, int minute) parseClock(String value, int fallback) {
+      final parts = value.split(':');
+      if (parts.length != 2) return (fallback ~/ 60, fallback % 60);
+      final hour = int.tryParse(parts[0]);
+      final minute = int.tryParse(parts[1]);
+      if (hour == null || minute == null) {
+        return (fallback ~/ 60, fallback % 60);
+      }
+      return (hour.clamp(0, 23), minute.clamp(0, 59));
+    }
+
+    final (blockHour, blockMinute) = parseClock(
+      window['start']?.toString() ?? '21:00',
+      21 * 60,
+    );
+    final (resumeHour, resumeMinute) = parseClock(
+      window['end']?.toString() ?? '07:00',
+      7 * 60,
+    );
+    return TimeSchedule(
+      activeDays: days,
+      blockHour: blockHour,
+      blockMinute: blockMinute,
+      resumeHour: resumeHour,
+      resumeMinute: resumeMinute,
+    );
+  }
+
+  Map<String, dynamic>? _firewallaSchedulePayload(TimeSchedule? schedule) {
+    if (schedule == null || !schedule.enabled || schedule.activeDays.isEmpty) {
+      return null;
+    }
+    return {
+      'zone': 'UTC',
+      'windows': [
+        {
+          'mode': 'bedtime',
+          'days': [
+            for (final day in schedule.activeDays)
+              (day.index + 1) % 7,
+          ],
+          'start': schedule.blockTimeFormatted,
+          'end': schedule.resumeTimeFormatted,
+        },
+      ],
+    };
+  }
+
+  Future<Map<String, dynamic>> _fetchFirewallaGroupsState() async {
+    final api = _firewallaApi;
+    if (api == null) throw StateError('Firewalla session is not available.');
+    final snapshot = await api.snapshot();
+    _firewallaSnapshot = snapshot;
+    final policies = snapshot.raw['policies'];
+    final groups = policies is Map ? policies['groups'] : null;
+    if (groups is Map) return Map<String, dynamic>.from(groups);
+    return <String, dynamic>{'revision': 0, 'items': <dynamic>[]};
+  }
+
+  Map<String, dynamic>? _firewallaGroupValue(Map<String, dynamic> group) {
+    final name = group['name']?.toString().trim() ?? '';
+    if (name.isEmpty) return null;
+    return <String, dynamic>{
+      'name': name,
+      'members': group['members'] is List
+          ? (group['members'] as List).map((v) => v.toString()).toList()
+          : <String>[],
+      'blocked': group['blocked'] == true,
+      'schedule': group['schedule'] is Map
+          ? Map<String, dynamic>.from(group['schedule'] as Map)
+          : null,
+    };
+  }
+
+  Future<bool> _postFirewallaGroupChange({
+    String? uid,
+    Map<String, dynamic>? value,
+  }) async {
+    final api = _firewallaApi;
+    if (api == null) return false;
+    try {
+      final groups = await _fetchFirewallaGroupsState();
+      final revision = groups['revision'] is num
+          ? (groups['revision'] as num).round()
+          : 0;
+      await api.post('/v1/policy/groups', {
+        'revision': revision,
+        'uid': uid,
+        'value': value,
+      });
+      _firewallaSnapshot = await api.snapshot();
+      _clients = _firewallaSnapshot?.toClients() ?? _clients;
+      invalidateDevicesPageData();
+      notifyListeners();
+      return true;
+    } on FirewallaApiException catch (error) {
+      Logger.warning('Firewalla group change failed: $error');
+      return false;
+    } on FirewallaAuthException catch (error) {
+      Logger.warning('Firewalla group change failed: $error');
+      return false;
+    }
+  }
+
   Future<List<ParentalProfile>?> fetchParentalProfiles({
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return const [];
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      try {
+        final groups = await _fetchFirewallaGroupsState();
+        final items = groups['items'] is List ? groups['items'] as List : const [];
+        return items
+            .whereType<Map>()
+            .map((raw) {
+              final group = Map<String, dynamic>.from(raw);
+              return ParentalProfile(
+                id: group['uid']?.toString() ?? '',
+                name: group['name']?.toString() ?? 'Group',
+                icon: 'group',
+                color: '#2563EB',
+                macAddresses: group['members'] is List
+                    ? (group['members'] as List)
+                          .map((value) => value.toString().toUpperCase())
+                          .toList()
+                    : const [],
+                isPaused: group['blocked'] == true,
+                isEnabled: true,
+                schedule: _firewallaTimeSchedule(group['schedule']),
+              );
+            })
+            .toList();
+      } catch (error) {
+        Logger.warning('Firewalla groups fetch failed: $error');
+        return null;
+      }
+    }
     try {
       final output = await _runOpenwallaParental([
         'profile-list',
@@ -16641,6 +17049,27 @@ echo OPENWALLA_PAUSE_OK
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return true;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      final groups = await _fetchFirewallaGroupsState();
+      final items = groups['items'] is List ? groups['items'] as List : const [];
+      final existing = items.whereType<Map>().where(
+        (group) => group['uid']?.toString() == profile.id,
+      ).firstOrNull;
+      final members = profile.macAddresses
+          .map(_normalizeMacAddress)
+          .where((mac) => RegExp(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$').hasMatch(mac))
+          .toList();
+      final value = <String, dynamic>{
+        'name': profile.name.trim(),
+        'members': members,
+        'blocked': profile.isPaused,
+        'schedule': _firewallaSchedulePayload(profile.schedule),
+      };
+      return _postFirewallaGroupChange(
+        uid: existing == null ? null : profile.id,
+        value: value,
+      );
+    }
     final schedule = profile.schedule;
     final result = await _callOpenwallaParental([
       'profile-save',
@@ -16668,6 +17097,15 @@ echo OPENWALLA_PAUSE_OK
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return true;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      final groups = await _fetchFirewallaGroupsState();
+      final items = groups['items'] is List ? groups['items'] as List : const [];
+      final exists = items.whereType<Map>().any(
+        (group) => group['uid']?.toString() == profileId,
+      );
+      if (!exists) return true;
+      return _postFirewallaGroupChange(uid: profileId, value: null);
+    }
     final result = await _callOpenwallaParental([
       'profile-delete',
       profileId,
@@ -16682,6 +17120,18 @@ echo OPENWALLA_PAUSE_OK
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return true;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      final groups = await _fetchFirewallaGroupsState();
+      final items = groups['items'] is List ? groups['items'] as List : const [];
+      final existing = items.whereType<Map>().where(
+        (group) => group['uid']?.toString() == profileId,
+      ).firstOrNull;
+      if (existing == null) return false;
+      final value = _firewallaGroupValue(Map<String, dynamic>.from(existing));
+      if (value == null) return false;
+      value['blocked'] = paused;
+      return _postFirewallaGroupChange(uid: profileId, value: value);
+    }
     final result = await _callOpenwallaParental([
       paused ? 'profile-pause' : 'profile-resume',
       profileId,
@@ -16706,6 +17156,9 @@ echo OPENWALLA_PAUSE_OK
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return const [];
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return const [];
+    }
     try {
       final output = await _runOpenwallaParental([
         'activity-list',
@@ -16748,6 +17201,9 @@ echo OPENWALLA_PAUSE_OK
 
   Future<bool> clearParentalActivity({BuildContext? context}) async {
     if (_reviewerModeEnabled) return true;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return true;
+    }
     return _rpcCallSucceeded(
       await _callOpenwallaParental(['activity-clear'], context: context),
     );
@@ -16760,6 +17216,12 @@ echo OPENWALLA_PAUSE_OK
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return true;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      // Firewalla family/safe-search filtering is configured through
+      // /v1/adblock, not per-profile DNS tags; keep the profile flow working
+      // without attempting OpenWrt dnsmasq UCI changes.
+      return true;
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) return false;
@@ -16818,6 +17280,9 @@ uci commit dhcp
   Future<List<OpenwallaScheduleActivity>> fetchScheduleActivity({
     BuildContext? context,
   }) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return const [];
+    }
     if (_reviewerModeEnabled) {
       return [
         OpenwallaScheduleActivity(
@@ -16857,6 +17322,9 @@ uci commit dhcp
     String mac, {
     BuildContext? context,
   }) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return null;
+    }
     final normalizedMac = _normalizeMacAddress(mac);
     if (!RegExp(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$').hasMatch(normalizedMac)) {
       return null;
@@ -16888,6 +17356,41 @@ uci commit dhcp
       notifyListeners();
       return;
     }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      const time = r'^(?:[01]\d|2[0-3]):[0-5]\d$';
+      if (!RegExp(time).hasMatch(schedule.startTime) ||
+          !RegExp(time).hasMatch(schedule.endTime)) {
+        throw StateError('Enter valid schedule times (HH:MM).');
+      }
+      if (schedule.startTime == schedule.endTime) {
+        throw StateError('Start and end times must be different.');
+      }
+      final macs = schedule.macAddresses
+          .map(_normalizeMacAddress)
+          .where((mac) => RegExp(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$').hasMatch(mac));
+      if (macs.isEmpty) {
+        throw StateError('Select at least one device for the schedule.');
+      }
+      final payload = schedule.enabled
+          ? <String, dynamic>{
+              'zone': 'UTC',
+              'windows': [
+                {
+                  'mode': 'bedtime',
+                  'days': [0, 1, 2, 3, 4, 5, 6],
+                  'start': schedule.startTime,
+                  'end': schedule.endTime,
+                },
+              ],
+            }
+          : null;
+      for (final mac in macs) {
+        await _firewallaApi!.setHostSchedule(mac, payload);
+      }
+      _firewallaSnapshot = await _firewallaApi!.snapshot();
+      notifyListeners();
+      return;
+    }
     final args = [
       'save',
       schedule.isNew ? 'new' : schedule.id.toString(),
@@ -16908,6 +17411,11 @@ uci commit dhcp
     BuildContext? context,
   }) async {
     if (schedule.isNew || _reviewerModeEnabled) return;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Pausing an individual schedule is not supported by the Firewalla local API.',
+      );
+    }
     final minutes = duration.inMinutes.clamp(1, 10080);
     await _runOpenwallaScheduler([
       'pause',
@@ -16923,6 +17431,11 @@ uci commit dhcp
     BuildContext? context,
   }) async {
     if (schedule.isNew || _reviewerModeEnabled) return;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Resuming an individual schedule is not supported by the Firewalla local API.',
+      );
+    }
     await _runOpenwallaScheduler([
       'resume',
       schedule.id.toString(),
@@ -16936,6 +17449,18 @@ uci commit dhcp
     BuildContext? context,
   }) async {
     if (schedule.isNew || _reviewerModeEnabled) return;
+    if (isFirewallaSelected && _firewallaApi != null) {
+      for (final mac in schedule.macAddresses
+          .map(_normalizeMacAddress)
+          .where(
+            (mac) => RegExp(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$').hasMatch(mac),
+          )) {
+        await _firewallaApi!.setHostSchedule(mac, null);
+      }
+      _firewallaSnapshot = await _firewallaApi!.snapshot();
+      notifyListeners();
+      return;
+    }
     await _runOpenwallaScheduler([
       'delete',
       schedule.id.toString(),

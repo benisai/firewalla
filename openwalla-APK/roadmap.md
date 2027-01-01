@@ -220,15 +220,28 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 
 ### Phase 6 — Rules, groups, quotas and QoS screens
 
-- [ ] Reuse existing Rules UI with `/v1/policy/rules`,
-      `/v1/policy/preview`, app/category/country/region/domain/IPv4/port
-      targets.
-- [ ] Reuse groups/parental/scheduler UI with `/v1/policy/groups` and
-      schedules.
-- [ ] Reuse Quotas UI with `/v1/policy/quotas`.
-- [ ] Reuse Smart Queue UI with `/v1/policy/qos`.
+- [x] Reuse existing Rules UI with `/v1/policy/rules`:
+  - [x] Custom Firewalla rules mapped to `OpenwrtFirewallRule` (scope,
+        target, protocol/port, action, enabled).
+  - [x] Toggle enabled / delete via `POST /v1/policy/rules`.
+  - [ ] Rule creation/editing for app/category/country/domain/IPv4/port
+        targets and `/v1/policy/preview` (no rule editor in current UI).
+  - [x] Port forwards report a clear unsupported message on Firewalla.
+- [x] Reuse groups/parental/scheduler UI with `/v1/policy/groups` and
+      `/v1/host/:mac/schedule`:
+  - [x] Parental profile list/create/update/delete/pause mapped to Firewalla
+        groups (name, members, blocked/paused, single bedtime schedule window).
+  - [x] Device schedules list/save/delete mapped to Firewalla host schedules;
+        individual schedule pause/resume reports unsupported.
+  - [ ] Per-profile content filter DNS/daily limits and activity history need
+        `/v1/adblock` family controls; currently no-op/empty on Firewalla.
+- [ ] Reuse Quotas UI with `/v1/policy/quotas` (no existing quota screen in
+      this APK).
+- [x] Reuse Smart Queue UI with `/v1/policy/qos` (enabled + download/upload
+      Mbps, preserving Firewalla per-scope QoS rules).
 - [ ] Reuse Intrusion/Active Protect UI with `/v1/policy/intrusion`,
-      `/v1/policy/protect`, `/v1/policy/diagnose`.
+      `/v1/policy/protect`, `/v1/policy/diagnose` (no existing screens in
+      this APK).
 
 ### Phase 7 — DNS, Ad Block, Family and security screens
 

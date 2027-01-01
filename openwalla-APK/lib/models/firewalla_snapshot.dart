@@ -189,6 +189,9 @@ class FirewallaSnapshot {
     final auto = json['auto'] ?? policyMap['auto'];
     final autoMap = auto is Map ? auto : const {};
     final rules = policyMap['rules'];
+    final custom = policyMap['custom'];
+    final customItems = custom is Map ? custom['items'] : null;
+    final customCount = customItems is List ? customItems.length : null;
 
     return FirewallaSnapshot(
       observedAt: json['observedAt'] is num
@@ -208,7 +211,7 @@ class FirewallaSnapshot {
       approved: macSet(autoMap['approved']),
       rulesCount: rules is num
           ? rules.round()
-          : int.tryParse(rules?.toString() ?? '') ?? 0,
+          : int.tryParse(rules?.toString() ?? '') ?? customCount ?? 0,
       raw: Map<String, dynamic>.from(json),
     );
   }
