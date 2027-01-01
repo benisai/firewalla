@@ -65,6 +65,7 @@
 </header>
 <main>
 <form id="login" class="panel" hidden>
+  <div id="loginBrand" aria-hidden="true"></div>
   <h1 class="loginTitle">Openwalla</h1>
   <p class="loginSub">Sign in to your dashboard</p>
   <label for="key">Password or administrator key</label>
@@ -108,10 +109,11 @@
     <a id="pageHome" class="titleIcon" href="#/dashboard" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></svg></a>
   </div>
   <p id="status" role="status"></p>
+  <nav id="pageSections" aria-label="Jump to section" hidden></nav>
   <p id="errors" role="alert"></p>
   <div id="alertBanner" role="status" hidden><a href="#/alerts" id="alertMessage"></a><button id="dismissAlert">Dismiss</button></div>
   <section class="panel" data-pages="security-timeline" hidden id="securityTimeline">
-    <div class="bar"><h2>Security events</h2><a href="#/alerts">Alerts ›</a></div>
+    <div class="bar"><h2>Security events</h2><a href="#/alerts">Notifications ›</a></div>
     <form id="eventFilters">
       <div id="eventRange" class="usageRange" role="group" aria-label="Event period">
         <button type="button" value="1" aria-pressed="false">1 hour</button><button type="button" value="24" aria-pressed="true">24 hours</button>
@@ -159,7 +161,7 @@
     </div>
     <p class="alertsFootnote">Latest 500 events on this firewall. Notifications appear here while you’re signed in.</p>
   </section>
-  <section class="panel" data-pages="ipv6" hidden>
+  <section class="panel" data-pages="ipv6" data-section="Routing" data-icon="ipv6" hidden>
     <div class="bar"><h2>IPv6 routing</h2><button id="v6Refresh">Refresh</button></div>
     <p id="v6Status" role="status"></p>
     <div id="v6Networks"></div>
@@ -180,7 +182,7 @@
       <button class="primary" id="v6Save" disabled>Save for reboot</button>
     </form>
   </section>
-  <section class="panel" data-pages="ipv6" hidden>
+  <section class="panel" data-pages="ipv6" data-section="Firewall" data-icon="protect" hidden>
     <h2>IPv6 firewall</h2>
     <p>Unsolicited inbound traffic is blocked. An inbound rule exposes a device directly at its IPv6 address. Leave the remote prefix blank for any source or destination. Rules apply immediately.</p>
     <form class="bar" id="v6RuleForm">
@@ -195,7 +197,7 @@
     <p id="v6Error" role="alert"></p>
     <div class="adScroll"><table class="table"><thead><tr><th>Action</th><th>Device</th><th>Remote</th><th>Service</th><th>Actions</th></tr></thead><tbody id="v6Rules"></tbody></table></div>
   </section>
-  <section class="panel" data-pages="vpn-routing" hidden>
+  <section class="panel" data-pages="vpn-routing" data-section="Default" data-icon="network" hidden>
     <div class="bar"><h2>Main LAN routing</h2><button id="vpnRouteRefresh">Refresh</button></div>
     <p id="vpnRouteStatus" role="status"></p>
     <p>VPN rules follow the active <a href="#/wireguard" aria-label="WireGuard client settings">WireGuard</a> or <a href="#/openvpn" aria-label="OpenVPN client settings">OpenVPN</a> client and its IPv4 destinations. Normal WAN uses your existing WAN preferences and failover.</p>
@@ -205,13 +207,13 @@
     </form>
     <p>To protect only selected devices, set the default to Normal WAN and add Active VPN rules below.</p>
   </section>
-  <section class="panel" data-pages="vpn-routing" hidden>
+  <section class="panel" data-pages="vpn-routing" data-section="Kill switch" data-icon="protect" hidden>
     <div class="bar"><h2>VPN kill switch</h2><button id="vpnKill" type="button" role="switch" aria-label="VPN kill switch" aria-checked="false" aria-describedby="vpnKillStatus" disabled>Loading…</button></div>
     <p id="vpnKillStatus" role="status"></p>
     <p>While on, main LAN devices assigned to Active VPN can forward traffic only through the VPN. This blocks IPv6, routed access to other networks and destinations outside split tunnels. Normal WAN devices and VLAN clients are unaffected.</p>
     <p>Local gateway services remain available. The router’s DNS queries can still use WAN.</p>
   </section>
-  <section class="panel" data-pages="vpn-routing" hidden>
+  <section class="panel" data-pages="vpn-routing" data-section="Rules" data-icon="rules" hidden>
     <h2>Device and group rules</h2>
     <p>Device rules override groups. The first matching group wins. Remove a rule to restore inheritance.</p>
     <form id="vpnRouteForm" class="bar">
@@ -223,7 +225,7 @@
     <div class="adScroll"><table class="table"><thead><tr><th>Device or group</th><th>Route</th><th>Actions</th></tr></thead><tbody id="vpnRouteRows"></tbody></table></div>
     <p id="vpnRouteError" role="alert"></p>
   </section>
-  <section class="panel" data-pages="openvpn" hidden>
+  <section class="panel" data-pages="openvpn" data-section="Server" data-icon="openvpn" hidden>
     <div class="bar"><h2>OpenVPN server</h2><button id="ovRefresh">Refresh</button><button id="ovServerToggle" disabled>Enable server</button></div>
     <p id="ovServerStatus" role="status"></p>
     <form id="ovServerForm" class="bar">
@@ -238,7 +240,7 @@
     <p>Transfer /root/Laptop.ovpn privately, then refresh and enable the server. Revoking a profile reconnects other peers.</p>
     <div class="table-responsive"><table><thead><tr><th>Profile</th><th>Tunnel IP</th><th>Status</th><th>Actions</th></tr></thead><tbody id="ovPeers"></tbody></table></div>
   </section>
-  <section class="panel" data-pages="openvpn" hidden>
+  <section class="panel" data-pages="openvpn" data-section="Client" data-icon="vpn-routing" hidden>
     <div class="bar"><h2>OpenVPN client</h2><button id="ovClientToggle" disabled>Connect</button></div>
     <p id="ovClientStatus" role="status"></p>
     <p>Disconnect before importing a root-owned 0600 file with one remote and inline credentials. Refresh after import.</p>
@@ -275,7 +277,7 @@
     <p>Both main LANs can initiate IPv4 connections. Internet access stays separate. Devices covered by the VPN kill switch cannot initiate site traffic.</p>
     <p id="siteError" role="alert"></p>
   </section>
-  <section class="panel" data-pages="wireguard" hidden>
+  <section class="panel" data-pages="wireguard" data-section="Server" data-icon="wireguard" hidden>
     <div class="bar"><h2>WireGuard server</h2><button id="wgRefresh">Refresh</button><button id="wgToggle" disabled>Enable server</button></div>
     <p id="wgStatus" role="status"></p>
     <p>Save to generate a server key on Ubuntu. Enter the public hostname or IPv4 address your peers will use. If behind another router, forward the UDP port to this firewall.</p>
@@ -288,7 +290,7 @@
     <label>Server public key <input id="wgPublic" class="form-control" readonly size="34" placeholder="Save server first"></label>
     <p id="wgError" role="alert"></p>
   </section>
-  <section class="panel" data-pages="wireguard" hidden>
+  <section class="panel" data-pages="wireguard" data-section="Peers" data-icon="devices" hidden>
     <h2>Remote peers</h2>
     <p>Create a tunnel in the WireGuard app and paste its public key. Each peer can reach the main LAN. Optional IPv4 internet access also permits access to networks upstream of this firewall. Keep private keys on the peer.</p>
     <form class="bar" id="wgPeerForm">
@@ -302,7 +304,7 @@
     <p id="wgHint" hidden>Copy these settings into the peer’s tunnel. Keep its generated private key and replace the endpoint placeholder if needed.</p>
     <textarea id="wgTemplate" rows="10" class="form-control" hidden readonly aria-label="Peer configuration"></textarea>
   </section>
-  <section class="panel" data-pages="wireguard" hidden>
+  <section class="panel" data-pages="wireguard" data-section="Client" data-icon="vpn-routing" hidden>
     <div class="bar"><h2>WireGuard client</h2><button id="wcRefresh">Refresh</button><button id="wcToggle" disabled>Connect</button></div>
     <p id="wcStatus" role="status"></p>
     <p>Routes main LAN IPv4 traffic. Manage fallback and IPv6 blocking in <a href="#/vpn-routing">VPN Routing settings</a>.</p>
@@ -324,7 +326,7 @@
     </form>
     <p id="wcError" role="alert"></p>
   </section>
-  <section class="panel" data-pages="nat" hidden>
+  <section class="panel" data-pages="nat" data-section="Forwarding" data-icon="nat" hidden>
     <div class="bar"><h2>Port forwarding</h2><button id="natRefresh">Refresh</button></div>
     <p>Forward a primary WAN port to a static or reserved IPv4 address. New rules start disabled. Leave the source blank to allow any WAN client.</p>
     <form id="natForm" class="bar">
@@ -338,7 +340,7 @@
       <button id="natSave" disabled>Add forward</button>
     </form>
   </section>
-  <section class="panel" data-pages="nat" hidden>
+  <section class="panel" data-pages="nat" data-section="Exceptions" data-icon="vpn-routing" hidden>
     <h2>Outbound NAT exceptions</h2>
     <p>Keep original client addresses for a routed destination. The upstream router needs a return route to this LAN. Other destinations keep automatic masquerading.</p>
     <form id="bypassForm" class="bar">
@@ -348,12 +350,12 @@
       <button id="natAdd" disabled>Add exception</button>
     </form>
   </section>
-  <section class="panel" data-pages="nat" hidden>
+  <section class="panel" data-pages="nat" data-section="Rules" data-icon="rules" hidden>
     <h2>NAT rules</h2>
     <p id="natStatus" role="status"></p>
     <div class="adScroll"><table class="table"><thead><tr><th>Rule</th><th>Source</th><th>Destination</th><th>Status</th><th>Actions</th></tr></thead><tbody id="natRows"></tbody></table></div>
   </section>
-  <section class="panel" data-pages="addressing" hidden>
+  <section class="panel" data-pages="addressing" data-section="Reservations" data-icon="devices" hidden>
     <div class="bar"><h2>DHCP reservations</h2><button id="addressRefresh">Refresh</button></div>
     <p>Choose a known device or enter its MAC. Reserve a usable IPv4 address on its LAN, then renew the client lease.</p>
     <form class="bar" id="reservationForm">
@@ -366,7 +368,7 @@
     <p id="reservationStatus" role="status"></p>
     <div class="adScroll"><table class="table"><thead><tr><th>Network</th><th>Device</th><th>MAC</th><th>Reserved IP</th><th>Status</th><th>Actions</th></tr></thead><tbody id="reservationRows"></tbody></table></div>
   </section>
-  <section class="panel" data-pages="addressing" hidden>
+  <section class="panel" data-pages="addressing" data-section="Routes" data-icon="network" hidden>
     <h2>Static routes</h2>
     <p>Route a network or a single host (/32) through a directly connected router. LAN routes allow clients on the selected LAN to reach the downstream network. Inter-LAN isolation stays in place.</p>
     <form class="bar" id="staticForm">
@@ -378,7 +380,7 @@
     <p id="staticStatus" role="status"></p>
     <div class="adScroll"><table class="table"><thead><tr><th>Destination</th><th>Interface</th><th>Next hop</th><th>Status</th><th>Actions</th></tr></thead><tbody id="staticRows"></tbody></table></div>
   </section>
-  <section class="panel" data-pages="vlans" hidden>
+  <section class="panel" data-pages="vlans" data-section="Networks" data-icon="vlans" hidden>
     <div class="bar"><h2>LAN networks and tagged interfaces</h2><button id="vlanRefresh">Refresh</button></div>
     <p>The main LAN stays untagged. Configure matching 802.1Q tags on your switch or access point.
       Enable IPv4 routing for a private /24 with DHCP, gateway DNS and WAN access. Routing between LANs is blocked by default.</p>
@@ -403,7 +405,7 @@
     <p id="vlanStatus" role="status"></p>
     <div class="adScroll"><table class="table"><thead><tr><th>Name</th><th>ID</th><th>Interface</th><th>Gateway / DNS</th><th>DHCP range</th><th>Status</th><th>Received</th><th>Sent</th><th>Actions</th></tr></thead><tbody id="vlanRows"></tbody></table></div>
   </section>
-  <section class="panel" data-pages="vlans" hidden>
+  <section class="panel" data-pages="vlans" data-section="Access" data-icon="rules" hidden>
     <h2>Inter-LAN access</h2>
     <p>Allow connections from one LAN to another and their replies. Rules cover all devices on each network. Same-LAN traffic stays on your switch or AP.</p>
     <form id="segmentForm" class="bar">
@@ -419,7 +421,7 @@
     <p id="segmentSummary"></p>
     <div class="adScroll"><table class="table"><thead><tr><th>From</th><th>To</th><th>Service</th><th>Status</th><th>Actions</th></tr></thead><tbody id="segmentRows"></tbody></table></div>
   </section>
-  <section class="panel" data-pages="diagnostics" id="systemDiagnostics" hidden>
+  <section class="panel" data-pages="diagnostics" data-section="Health" data-icon="diagnostics" id="systemDiagnostics" hidden>
     <div class="bar"><h2>System health</h2><a href="#/storage">Storage →</a></div>
     <p id="diagStatus" role="status"></p>
     <div id="diagMetrics"></div>
@@ -429,7 +431,7 @@
     <p id="diagServiceStatus"></p>
     <div id="diagServices"></div>
   </section>
-  <section class="panel" data-pages="diagnostics" hidden>
+  <section class="panel" data-pages="diagnostics" data-section="Logs" data-icon="security-timeline" hidden>
     <div class="bar"><h2>System log</h2><a href="#/security-timeline">Security timeline →</a></div>
     <p>Initial service states, changes and monitor alarms over the last seven days. Optional services may be inactive.</p>
     <div class="bar">
@@ -484,7 +486,7 @@
         <div class="gauge"><div class="ring" id="gaugeLoad"><b id="dashboardLoad">—</b><em>Load</em></div></div>
       </div>
     </section>
-    <section class="panel" data-pages="dashboard network" id="traffic">
+    <section class="panel" data-pages="dashboard network" data-section="Traffic" data-icon="traffic" id="traffic">
       <div class="bar"><h2>Interface traffic</h2>
         <select id="trafficNic" aria-label="Traffic interface"></select>
         <select id="trafficRange" aria-label="Traffic history">
@@ -513,7 +515,7 @@
       <div id="usageRows"></div>
       <small>Zeek estimates apps from hostnames observed on the monitored LAN. Background traffic counts. Each device adds one minute per app for each minute with recorded activity. This can exceed elapsed time.</small>
     </section>
-    <section class="panel" data-pages="traffic" hidden id="historyPanel">
+    <section class="panel" data-pages="traffic" data-section="Usage" data-icon="traffic" hidden id="historyPanel">
       <div class="bar"><h2>Data usage</h2><select id="historySource" aria-label="Interface or device"></select></div>
       <div id="historyRange" class="usageRange" role="group" aria-label="History period">
         <button value="1" aria-pressed="false">1 hour</button><button value="24" aria-pressed="true">24 hours</button>
@@ -531,7 +533,7 @@
       <p role="status" id="historyDetail"></p>
       <small id="historyNote"></small>
     </section>
-    <section class="panel" data-pages="traffic" hidden>
+    <section class="panel" data-pages="traffic" data-section="Devices" data-icon="devices" hidden>
       <div class="bar"><h2>Top devices</h2><a href="#/app-usage">Application Usage ›</a></div>
       <p class="historyHelp">Across all Zeek captures for this period. Choose a device to see its history.</p>
       <div id="historyTop"></div>
@@ -540,7 +542,7 @@
       <div class="bar"><h2>Network links</h2><a href="#/topology">Network map →</a><a href="#/network">View network →</a></div>
       <div id="linkSummary"></div>
     </section>
-    <section class="panel" data-pages="speed" id="speedPanel">
+    <section class="panel" data-pages="speed" data-section="Internet" data-icon="speed" id="speedPanel">
       <div class="bar"><h2>Internet speed</h2><button id="runSpeed" class="primary" disabled>Run speed test</button></div>
       <p class="speedNote">Ubuntu tests its default route against Cloudflare. Each run transfers about 48 MB and may briefly slow other traffic.</p>
       <div id="speedMetrics" hidden>
@@ -556,7 +558,7 @@
         </table></div>
       </details>
     </section>
-    <section class="panel" data-pages="speed" id="lanPanel">
+    <section class="panel" data-pages="speed" data-section="LAN" data-icon="network" id="lanPanel">
       <div class="bar"><h2>LAN speed</h2>
         <input id="lanPeer" placeholder="Peer IPv4 address" aria-label="LAN iperf3 peer IPv4 address" maxlength="15">
         <button id="runLan" class="primary" disabled>Run LAN test</button>
@@ -739,7 +741,7 @@
       </dialog>
     </section>
     <section class="panel" data-pages="intrusion">
-      <div class="bar"><h2>Outbound scan detection</h2><a href="#/alerts">View alerts</a></div>
+      <div class="bar"><h2>Outbound scan detection</h2><a href="#/alerts">Notifications ›</a></div>
       <p id="idsStatus"></p>
       <p>Zeek watches failed TCP connections from LAN devices to public IPv4 addresses over two minutes.</p>
       <ul>
@@ -755,8 +757,8 @@
       <h3>Temporary rules</h3>
       <div id="idsRules"></div>
     </section>
-    <section class="panel" data-pages="protect">
-      <div class="bar"><h2>Active Protect</h2><a href="#/alerts">View alerts</a></div>
+    <section class="panel" data-pages="protect" data-section="Protection" data-icon="protect">
+      <div class="bar"><h2>Active Protect</h2><a href="#/alerts">Notifications ›</a></div>
       <p id="protectStatus"></p>
       <form id="protectForm">
         <label>LAN protection <select id="protectMode"><option value="monitor">Monitor only</option><option value="block">Monitor and block</option><option value="off">Off</option></select></label>
@@ -769,7 +771,7 @@
         <p role="status" id="protectResult"></p>
       </form>
     </section>
-    <section class="panel" data-pages="protect">
+    <section class="panel" data-pages="protect" data-section="Subscriptions" data-icon="storage">
       <h2>Threat subscriptions</h2>
       <p>Use a direct HTTPS link to a trusted text list with one public IPv4 address per line. Up to 8 lists, 64 KiB each and 512 distinct active addresses combined. Changes apply within a minute.</p>
       <form id="threatForm" class="dnsTools">
@@ -888,7 +890,7 @@
       <div class="adScroll"><table class="table table-striped"><thead><tr><th>Device</th><th>Adult filter</th><th>SafeSearch</th></tr></thead>
         <tbody id="familyRows"></tbody></table></div>
     </section>
-    <section class="panel" data-pages="local-dns" hidden>
+    <section class="panel" data-pages="local-dns" data-section="Records" data-icon="local-dns" hidden>
       <div class="bar"><h2>Local DNS records</h2><button id="localDnsRefresh">Refresh</button></div>
       <p>Publish a name on the main LAN and routed VLANs. A short name like printer becomes printer.home.arpa. Use a stable IP or <a href="#/addressing">reserve an address</a>.</p>
       <form class="bar" id="localDnsForm">
@@ -900,7 +902,7 @@
       <p role="status" id="localDnsStatus"></p>
       <div class="adScroll"><table class="table"><thead><tr><th>Name</th><th>Type</th><th>Address</th><th>Actions</th></tr></thead><tbody id="localDnsRows"></tbody></table></div>
     </section>
-    <section class="panel" data-pages="local-dns" hidden>
+    <section class="panel" data-pages="local-dns" data-section="Servers" data-icon="dns" hidden>
       <h2>Upstream DNS servers</h2>
       <p id="localDnsActive"></p>
       <p>Enter up to three IPv4 or IPv6 addresses in priority order. Leave all blank for router defaults. <a href="#/network">DNS over HTTPS</a> takes precedence over these servers.</p>
@@ -1003,6 +1005,11 @@
     </section>
     <section class="panel" data-pages="flows" id="flowPanel">
       <div class="bar"><h2 id="flowHeading">Recent flows</h2><select id="flowTarget" aria-label="View flows for"></select></div>
+      <div id="flowMetrics" role="group" class="qualityStatsGrid" aria-label="Current page totals" hidden>
+        <div><span>Connections</span><strong id="flowCount"></strong></div>
+        <div><span>↓ Received</span><strong id="flowReceived"></strong></div>
+        <div><span>↑ Sent</span><strong id="flowSent"></strong></div>
+      </div>
       <p id="flowSummary" role="status"></p>
       <details id="flowTotals" hidden>
         <summary>Traffic totals</summary>
@@ -1024,7 +1031,7 @@
         <tbody id="flows"></tbody>
       </table></div>
     </section>
-    <section class="panel" data-pages="network">
+    <section class="panel" data-pages="network" data-section="Failover" data-icon="network">
       <div class="bar"><h2>WAN failover</h2><button id="standbyRefresh">Refresh</button></div>
       <form id="standbyForm" class="bar">
         <label>Primary <output id="standbyPrimary"></output></label>
@@ -1034,7 +1041,7 @@
       <p id="standbyStatus" role="status"></p>
       <p>IPv4 only. The router pings 1.1.1.1 and 8.8.8.8 on each uplink about every 10 seconds. Three failed checks trigger failover to a healthy backup. Three successful checks restore the primary. Existing sessions may disconnect.</p>
     </section>
-    <section class="panel" data-pages="network">
+    <section class="panel" data-pages="network" data-section="Routing" data-icon="vpn-routing">
       <div class="bar"><h2>Policy-based routing</h2><button id="wanPolicyRefresh">Refresh</button></div>
       <p>Prefer a WAN for IPv4 internet traffic. Device rules take priority over groups, then VLANs. The first matching group wins. Local access rules still apply.</p>
       <form id="wanPolicyForm" class="bar">
@@ -1046,7 +1053,7 @@
       <div class="adScroll"><table class="table"><thead><tr><th>Target</th><th>Preferred WAN</th><th>Actions</th></tr></thead><tbody id="wanPolicyRows"></tbody></table></div>
       <p>Preferences follow failover when a WAN is unavailable. They can use metered data. Remove a preference before deleting its group or VLAN.</p>
     </section>
-    <section class="panel" data-pages="network">
+    <section class="panel" data-pages="network" data-section="DNS" data-icon="dns">
       <div class="bar"><h2>DNS over HTTPS</h2><span id="dohState" role="status"></span></div>
       <p>Encrypt upstream lookups from the LAN resolver, including devices exempt from ad blocking. If the provider goes offline, uncached lookups fail until it recovers or you switch providers.</p>
       <form id="dohForm" class="dnsTools">
@@ -1060,7 +1067,7 @@
       </form>
       <p id="dohNote"></p>
     </section>
-    <section class="panel" data-pages="network">
+    <section class="panel" data-pages="network" data-section="WAN access" data-icon="settings">
       <div class="bar"><h2>WAN dashboard access</h2>
         <button type="button" id="wanWeb" role="switch" aria-label="WAN dashboard access" aria-checked="false" disabled>Checking…</button>
       </div>
@@ -1068,14 +1075,14 @@
       <p>Anyone who can reach the WAN IPv4 address can open the login page. HTTP sends the password or key and session cookie unencrypted. Use only on a trusted test network.</p>
       <p>Stays enabled across reboots until you turn it off. LAN access stays on.</p>
     </section>
-    <section class="panel" data-pages="network"><div class="bar"><h2>Interfaces</h2><a href="#/topology">Network map →</a></div>
+    <section class="panel" data-pages="network" data-section="Interfaces" data-icon="network"><div class="bar"><h2>Interfaces</h2><a href="#/topology">Network map →</a></div>
       <div class="table-responsive"><table class="table table-hover">
         <thead><tr><th>Interface</th><th>Role</th><th>Address</th><th>Link</th><th>Received</th><th>Sent</th></tr></thead>
         <tbody id="interfaces"></tbody>
       </table></div>
     </section>
 
-  <section data-pages="rules" class="panel" id="liveRules">
+  <section data-pages="rules" data-section="Live rules" data-icon="rules" class="panel" id="liveRules">
     <div class="bar"><h2>Live outbound rules</h2><button class="primary" id="newRule">New rule</button></div>
     <p>Device rules take priority over group rules. At the same level, allow wins. Pauses, quarantine, DNS protections and administrator rules still apply.</p>
     <details id="connectionCheck">
@@ -1123,14 +1130,14 @@
       <div class="bar"><button type="button" id="cancelRule">Cancel</button><button class="primary" type="submit">Save rule</button></div>
     </form>
   </dialog>
-  <details id="editor" class="panel" data-pages="rules" open><summary>Preview outbound rules</summary>
+  <details id="editor" class="panel" data-pages="rules" data-section="Draft" data-icon="storage" open><summary>Preview outbound rules</summary>
     <p>Check a policy array before installing it on Ubuntu. This draft does not change live rules.</p>
     <textarea id="draft" aria-label="Policy JSON" rows="6" spellcheck="false">[]</textarea>
     <button id="preview" class="primary">Check rules</button>
     <button id="download" disabled>Download draft</button>
     <pre id="output" aria-live="polite"></pre>
   </details>
-  <section class="panel" data-pages="settings" hidden id="settingsPanel">
+  <section class="panel" data-pages="settings" data-section="Accounts" data-icon="groups" hidden id="settingsPanel">
     <div class="bar"><h2>System</h2><a href="#/diagnostics">Diagnostics and logs →</a></div>
     <details id="administrators">
       <summary>Administrators</summary>
@@ -1167,8 +1174,10 @@
       </div>
       <p id="adminMessage" role="status"></p>
     </details>
+  </section>
+  <section class="panel" data-pages="settings" data-section="Updates" data-icon="storage" hidden>
     <div id="softwareUpdates">
-      <h3>Software updates</h3>
+      <h2>Software updates</h2>
       <p id="updateStatus" role="status">Checking local software…</p>
       <div id="updateControls" hidden>
         <div class="settingsRow">
@@ -1185,6 +1194,10 @@
         </div>
       </div>
     </div>
+  </section>
+  <section class="panel" data-pages="settings" data-section="Maintenance" data-icon="settings" hidden>
+    <div id="operationsGuide">
+      <h2>Router maintenance</h2>
     <div class="settingsList">
       <div class="settingsRow">
         <div class="settingsRowIcon">
@@ -1198,8 +1211,7 @@
       </div>
     </div>
     <p id="rebootStatus" role="status"></p>
-    <div id="operationsGuide">
-      <h3>Router maintenance</h3>
+
       <p>Run these commands in the Ubuntu terminal with the matching installer. Keep a console available during maintenance.</p>
       <details><summary>Check this router</summary>
         <p>Compare <a href="#/diagnostics">Diagnostics</a> with the <a href="#/topology">Network Map</a>. Confirm your uplink and a LAN client before changing policy.</p>

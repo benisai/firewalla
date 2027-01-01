@@ -170,6 +170,13 @@ commands are exposed by this API.
 
 ## Navigation
 
+Long pages have shortcuts above the cards. Select a shortcut to jump to
+that section without adding a browser history entry. In Settings, choose
+Accounts to expand Administrators and reach the owner password form.
+
+The Flows cards show connection count and bytes sent and received for
+the current page. Expand the historical totals for hourly and daily usage.
+
 Only the Dashboard page shows the header hamburger menu; use it to open the
 drawer and sign out. Every other page replaces the hamburger with a back arrow
 in the title bar that follows browser history to the previous local page, such

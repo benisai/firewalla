@@ -468,7 +468,8 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#dashboardMem:text("%")');
   assert.equal(await page.locator('.timelineSegment').count(),12);
   await page.click('#bottomNav a[href="#/settings"]');
-  await page.click('#administrators summary');
+  await page.click('#pageSections button:text-is("Accounts")');
+  await page.waitForSelector('#administrators[open]');
   await page.fill('#ownerCurrent',key);
   await page.fill('#ownerNew','test password');
   await page.fill('#ownerRepeat','wrong repeat');
@@ -538,6 +539,10 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#vpnKill');
   await page.waitForSelector('#vpnKill[aria-checked="false"]');
   await visit('WireGuard');
+  await page.click('#pageSections button:text-is("Client")');
+  await page.waitForFunction(()=>document.activeElement.dataset.section==='Client');
+  assert.equal(new URL(page.url()).hash,'#/wireguard');
+  await page.click('#pageSections button:text-is("Server")');
   await page.waitForSelector('#wgSave:enabled');
   await page.fill('#wgEndpoint','vpn.example.com');
   await page.click('#wgSave');
@@ -818,6 +823,9 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.equal(await page.locator('#speedDown').textContent(),'312.5');
   assert.match(await page.locator('#speedRows').textContent(),/312.5/);
   await visit('Network');
+  assert.equal(await page.locator('#pageSections button').count(),6);
+  assert.ok(await page.locator('#pageSections').evaluate(n=>n.scrollWidth<=n.clientWidth));
+  assert.ok(await page.locator('[data-section="Failover"] .featureIcon svg').isVisible());
   await page.waitForSelector('#standbyApply:enabled');
   page.once('dialog',dialog=>dialog.accept());
   await page.click('#standbyApply');
@@ -916,7 +924,9 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.equal(await page.evaluate(()=>window.scrollY),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.setViewportSize({width:390,height:844});
-  assert.match(await page.locator('#flowSummary').textContent(),/48 B sent · 1.0 KiB received/);
+  assert.equal(await page.textContent('#flowSent'),'48 B');
+  assert.equal(await page.textContent('#flowReceived'),'1.0 KiB');
+  assert.equal(await page.textContent('#flowCount'),'1');
   await page.click("#flowTotals summary");
   assert.match(await page.locator("#trafficRows").textContent(),/48 B/);
   await page.selectOption("#flowPeriod","daily");

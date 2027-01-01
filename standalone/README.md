@@ -70,6 +70,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 10G. [Mobile interface](../CHG-NOTES/phase-10g-mobile.md) with five quick links, page search, touch controls and responsive tables.
 - [x] 10H. [System diagnostics and logs](../CHG-NOTES/phase-10h-diagnostics.md) with service history, health metrics and local JSON export.
 - [x] 10I. [Update Openwalla device cards, performance and notifications](../CHG-NOTES/phase-10i-dashboard.md), including current administrator controls.
+- [x] 10J. [Extend the Openwalla design to the remaining pages](../CHG-NOTES/phase-10j-dashboard.md) and verify section navigation, administrator access and flow totals.
 - [ ] Verify device totals, VPN routing and monitoring on the installed Ubuntu router.
 - [x] [Dashboard installer verification](../CHG-NOTES/phase-10-verification.md) compares served assets and checks eight anonymous requests against local FireApi.
 - [ ] On Ubuntu, compare Diagnostics with systemctl for FireMain, FireRouter and Zeek. Verify restart counts, link state, log export and history after reboot.

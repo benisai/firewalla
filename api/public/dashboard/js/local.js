@@ -14,6 +14,67 @@ let detailMac, detailSeq=0;
 let page = '', deviceScroll = 0, navIndex = -1;
 history.scrollRestoration = 'manual';
 
+// Share the navigation artwork with cards, including nested Ad Block panels.
+// Keep each live heading intact so labels can still be updated in place.
+el('loginBrand').append(document.querySelector('.brand > svg').cloneNode(true));
+const pageIcons=new Map(navLinks.map(link=>[link.hash.slice(2),link.querySelector('svg')]));
+for (const card of document.querySelectorAll('section.panel[data-pages], #adPanel .panel')) {
+  const name=card.dataset.pages?.split(' ').at(-1)||'adblock';
+  if (name==='dashboard') continue;
+  card.classList.add('qCard','featureCard');
+  const heading=card.querySelector('h2');
+  const icon=pageIcons.get(card.dataset.icon||name)||pageIcons.get('devices');
+  if (!heading || !icon) continue;
+  const title=document.createElement('div');
+  title.className='featureTitle';
+  const badge=document.createElement('span');
+  badge.className='featureIcon';
+  badge.setAttribute('aria-hidden','true');
+  badge.append(icon.cloneNode(true));
+  if (heading.parentElement.classList.contains('bar')) heading.parentElement.classList.add('featureHeader');
+  heading.before(title);
+  title.append(badge,heading);
+}
+
+const sections=el('pageSections');
+let destinations=[];
+function markSection() {
+  if (sections.hidden) return;
+  const edge=sections.offsetHeight+30;
+  const end=window.scrollY>0 && window.scrollY+innerHeight>=document.documentElement.scrollHeight-2;
+  const last=destinations.findLastIndex(card=>card.getBoundingClientRect().top<=edge);
+  const index=end?destinations.length-1:Math.max(0,last);
+  const current=sections.children[index];
+  if (!current.hasAttribute('aria-current')) {
+    sections.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    current.setAttribute('aria-current','location');
+  }
+}
+function sectionLinks() {
+  destinations=page==='dashboard'?[]:panels.filter(card=>!card.hidden && card.dataset.section);
+  sections.hidden=destinations.length<2;
+  sections.replaceChildren();
+  if (sections.hidden) return;
+  for (const card of destinations) {
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent=card.dataset.section;
+    button.onclick=()=>{
+      if (card.tagName==='DETAILS') card.open=true;
+      if (card.id==='settingsPanel') el('administrators').open=true;
+      card.tabIndex=-1;
+      card.focus({preventScroll:true});
+      card.scrollIntoView({block:'start'});
+      sections.querySelector('[aria-current]')?.removeAttribute('aria-current');
+      button.setAttribute('aria-current','location');
+    };
+    sections.append(button);
+  }
+  sections.scrollLeft=0;
+  markSection();
+}
+window.addEventListener('scroll',markSection,{passive:true});
+
 function searchMenu() {
   const query=el('navSearch').value.trim().toLowerCase();
   for (const a of navLinks) a.hidden=!a.getAttribute('aria-label').toLowerCase().includes(query);
@@ -191,6 +252,7 @@ function route() {
   if (page !== 'settings') clearAdmins();
   if (page === 'settings') { el('alertBanner').hidden = true; loadUpdates(); }
   document.body.dataset.page = page;
+  sectionLinks();
   closeAlertMenu();
   closeAlertFilterMenu();
   if (previous === 'devices' && page !== 'devices') closeDeviceDetails();
@@ -215,6 +277,8 @@ function session(active) {
   if (!active) {
     menu();
     page = '';
+    sections.hidden=true;
+    sections.replaceChildren();
     document.body.dataset.page = '';
     navIndex = 0;
     try { history.replaceState({...history.state, navIndex: 0}, ''); } catch {}
@@ -362,6 +426,8 @@ function session(active) {
     for (const id of ['devices','interfaces','cards','output','errors','status','flows','flowSummary','flowTarget']) el(id).replaceChildren();
     showTotals();
     delete el('flowTable').dataset.view;
+    el('flowMetrics').hidden=true;
+    for (const id of ['flowSent','flowReceived','flowCount']) el(id).textContent='';
     el('flowTable').hidden = true;
     devicePage = 0;
     el('draft').value = '[]';
@@ -1438,6 +1504,7 @@ async function refreshFlows() {
   const keep = el('flowTable').dataset.view === target+'/'+flowPage;
   if (!keep) {
     showTotals();
+    el('flowMetrics').hidden=true;
     el('flowTable').scrollTop = 0;
     el('flows').replaceChildren();
     el('flowTable').hidden = el('flowPages').hidden = true;
@@ -1452,7 +1519,7 @@ async function refreshFlows() {
   el('flowHeading').textContent=result?.days ? 'Recent flows · '+(result.days===1?'24 hours':result.days+' days') : 'Recent flows';
   showTotals(result?.summary);
   if (!res?.ok || !result?.flows) {
-    el('flowTable').hidden = el('flowPages').hidden = true;
+    el('flowMetrics').hidden=el('flowTable').hidden = el('flowPages').hidden = true;
     summary.textContent = result?.error || 'Unable to load flows.';
     return;
   }
@@ -1465,13 +1532,16 @@ async function refreshFlows() {
       [f.protocol,f.service].filter(Boolean).join(' · '),bytes(f.upload),bytes(f.download),
       f.duration.toFixed(1)+' s'+(f.ongoing ? ' · active' : '')]);
   }
-  el('flowTable').hidden = !result.flows.length;
+  el('flowCount').textContent=result.flows.length.toLocaleString();
+  el('flowSent').textContent=bytes(sent);
+  el('flowReceived').textContent=bytes(received);
+  el('flowMetrics').hidden=el('flowTable').hidden=!result.flows.length;
   el('flowPages').hidden = !flowPage && !result.more;
   el('older').disabled = !result.more;
   el('newer').disabled = flowPage === 0;
   el('pageNumber').textContent = 'Page '+(flowPage+1);
   summary.textContent = result.flows.length ?
-    (result.live ? '' : 'Saved history · ')+result.flows.length+' connections on this page · '+bytes(sent)+' sent · '+bytes(received)+' received' :
+    (result.live ? 'Live capture' : 'Saved history')+' · Totals for this page' :
     flowPage ? 'This page has expired. Select Newer.' : result.summary?.daily.length ? 'Only traffic totals remain for this device.' : 'No matches in '+result.records+' captured connections on '+data.zeek?.interface+
       ' for '+(target === 'self' ? result.addresses.join(', ') || 'an unaddressed interface' : target)+'.';
 }

@@ -673,7 +673,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     case $report_upgrade in
       --traffic-history) panel=historyPanel; endpoint=v1/traffic/24/interface/lan0; feature='Traffic History' ;;
       --app-usage) panel=appUsage; endpoint=v1/app-usage/24/all; feature='Application Usage' ;;
-      --dashboard) panel=devicesPage; endpoint=dashboard/json/stats.json; feature='Dashboard' ;;
+      --dashboard) panel=pageSections; endpoint=dashboard/json/stats.json; feature='Dashboard' ;;
       --admins) panel=administrators; endpoint=v1/administrators; feature='Settings' ;;
       --updates) panel=softwareUpdates; endpoint=v1/system/updates; feature='Settings' ;;
       --operations) panel=operationsGuide; endpoint=v1/system/diagnostics; feature='Settings' ;;
