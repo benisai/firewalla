@@ -15,8 +15,14 @@ They have full router controls. Only the owner can issue, replace or remove keys
 Sign out ends active sessions and keeps the key valid. Replace key or Remove
 invalidates both the prior key and its sessions.
 
+On a configured router, open **Settings → Administrators → Change owner password**.
+Enter your current password or original owner key. Type a different password
+(8–256 characters) twice. Select **Change password** and sign in again.
+This ends every owner session and keeps named administrator keys and sessions.
+Use an SSH tunnel or a trusted network because HTTP is unencrypted.
+
 Use `sudo bash install-firewalla-ubuntu.sh --reset-owner` from a trusted
-interactive terminal to replace the owner password or switch from a key.
+interactive terminal to recover a lost owner login.
 Enter RESET, then enter the new password twice. This revokes **all** named
 accounts and sessions. Existing routers must first upgrade with --admins.
 See [the recovery notes](../CHG-NOTES/phase-7f-administrators.md).

@@ -377,6 +377,30 @@ function setWanWeb(enable, marker='/etc/firewalla/wan-web.enabled', run=execFile
   }
 }
 
+// Called under the policy lock. Only the root helper can replace the systemd
+// credential. Verify the current secret again against the live file.
+function replaceOwner({current,next},file='/etc/firewalla/admin.sha256') {
+  const {scryptSync,timingSafeEqual,randomBytes,createHash}=require('node:crypto');
+  if (typeof current!=='string' || !current || current.length>512 ||
+      typeof next!=='string' || !/^scrypt-v1:[a-f0-9]{32}:[a-f0-9]{64}$/.test(next))
+    throw Error('Invalid owner request');
+  const stat=fs.lstatSync(file);
+  if (!stat.isFile() || stat.uid!==process.getuid() || (stat.mode&0o777)!==0o600)
+    throw Error('Unsafe owner credential');
+  const saved=fs.readFileSync(file,'utf8').trim();
+  if (!/^(?:scrypt-v1:[a-f0-9]{32}:)?[a-f0-9]{64}$/.test(saved)) throw Error('Invalid owner credential');
+  const [,salt,hash]=saved.split(':');
+  const proof=salt?scryptSync(current,Buffer.from(salt,'hex'),32,{N:131072,r:8,p:1,maxmem:192*1024*1024}):
+    createHash('sha256').update(current).digest();
+  if (!timingSafeEqual(proof,Buffer.from(hash||saved,'hex'))) throw Error('Owner verification failed');
+  const tmp=file+'.'+randomBytes(16).toString('hex');
+  try {
+    fs.writeFileSync(tmp,next+'\n',{flag:'wx',mode:0o600,flush:true});
+    fs.renameSync(tmp,file);
+  } finally { fs.rmSync(tmp,{force:true}); }
+  return {changed:true};
+}
+
 function main(action, arg) {
   if (action === 'probe') {
     const current = JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8'));
@@ -450,6 +474,8 @@ function main(action, arg) {
   if (size > 12288) throw Error('Oversized device request');
   execFileSync('/usr/bin/systemctl',['is-active','--quiet','firewalla-network.service']);
   const message = JSON.parse(buffer.toString('utf8',0,size));
+  if (message?.ownerPassword)
+    return fs.writeSync(1,JSON.stringify(replaceOwner(message.ownerPassword)));
   if (['update-check','update-enable','update-disable','update-apply','update-rollback'].includes(message)) {
     if (!fs.existsSync('/etc/firewalla/confirmed')||fs.existsSync('/etc/firewalla/safeguard-checkpoint'))
       throw Error('Finish router setup before managing updates');
@@ -502,5 +528,5 @@ function main(action, arg) {
   while (offset < response.length) offset += fs.writeSync(1,response,offset,response.length-offset);
 }
 
-module.exports = {setWanWeb, orderedManual, compile, apply, combined, update, validMac, sendDevice, automatic};
+module.exports = {replaceOwner,setWanWeb, orderedManual, compile, apply, combined, update, validMac, sendDevice, automatic};
 if (require.main === module) main(process.argv[2], process.argv[3]);

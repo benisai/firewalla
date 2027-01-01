@@ -42,6 +42,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [ ] 7G. Interrupt a separate disposable installation during the countdown and verify --rollback-check, SSH and upstream access.
 - [x] 7G.1. [Harden the installer](../CHG-NOTES/phase-7g1-installer.md). Resume selected features, handle unavailable downloads, summarize service and connectivity status.
 - [x] 7G.2. [Let owners choose an Openwalla password](../CHG-NOTES/phase-7g2-password.md) and preserve existing logins.
+- [x] 7G.3. [Change the owner password in Settings](../CHG-NOTES/phase-7g3-owner-password.md) while preserving named administrators.
+- [ ] Verify the new owner password on an Ubuntu router after reboot.
 - [ ] 7G.1. Confirm the fresh Ubuntu summary with a delayed AP, retry after interruption, and check both daily feed refreshes.
 - [x] 8A. [Tagged LAN interfaces](../CHG-NOTES/phase-8a-vlans.md).
 - [x] 8B. [Multiple IPv4 LANs on tagged interfaces](../CHG-NOTES/phase-8b-lans.md).

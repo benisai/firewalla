@@ -61,6 +61,7 @@ async function fixture(t,options={}) {
   ovState.client.remote='provider.example:1194';
   let siteState=wg.site.empty,serverState=wg.server.empty,clientState=wg.client.empty;
   const deviceControl = {
+    ownerPassword:options.ownerPassword,
     updateStatus:()=>({automatic:false,available:2,current:1,previous:0,checkedAt:now,result:'queued'}),
     softwareUpdate:async()=>({requested:true}),
     systemReboot:async()=>({rebooting:true}),
@@ -451,6 +452,11 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.equal(await page.locator('.timelineSegment').count(),12);
   await page.click('#bottomNav a[href="#/settings"]');
   await page.click('#administrators summary');
+  await page.fill('#ownerCurrent',key);
+  await page.fill('#ownerNew','test password');
+  await page.fill('#ownerRepeat','wrong repeat');
+  await page.click('#ownerPassword button');
+  await page.waitForSelector('#passwordMessage:text("do not match")');
   await page.fill('#adminName','alex');
   await page.click('#adminCreate button');
   await page.fill('#ownerProof',key);
@@ -462,6 +468,7 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.click('#administrators summary');
   await page.waitForFunction(()=>document.getElementById('adminKey').value==='');
+  for (const id of ['ownerCurrent','ownerNew','ownerRepeat']) assert.equal(await page.inputValue('#'+id),'');
   await page.waitForSelector('#updateApply:enabled');
   assert.match(await page.textContent('#updateStatus'),/Release 1/);
   assert.match(await page.textContent('#updateSource'),/Release 2 queued/);
@@ -1730,4 +1737,44 @@ test('owner manages local keys across restarts, session revocation and terminal 
   const reset=await fixture(t,{adminFile});
   await reset.login();
   for(const old of [next.key,key]) assert.equal((await reset.request('/v1/session',{key:old})).status,401);
+});
+
+test('owner password rotation persists, revokes owner sessions and preserves named keys',async t=>{
+  const fs=require('node:fs'), {replaceOwner}=require(process.cwd()+'/standalone/policies');
+  const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'rotation-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file=dir+'/admin.sha256', adminFile=dir+'/admins.sqlite';
+  const ownerPassword=input=>replaceOwner(input,file);
+  const {request,login,key}=await fixture(t,{adminFile,ownerPassword});
+  fs.writeFileSync(file,createHash('sha256').update(key).digest('hex'),{mode:0o600});
+  const path='/v1/administrators', session='/v1/session';
+  const revision=async fn=>(await (await fn(path)).json()).revision;
+  await login();
+  const second=await request(session,{key});
+  const extra={cookie:second.headers.get('set-cookie').split(';')[0]};
+  const named=await (await request(path,{action:'create',name:'alex',key,revision:await revision(request)})).json();
+  const member=await request(session,{key:named.key});
+  const headers={cookie:member.headers.get('set-cookie').split(';')[0]};
+  const password='new owner password';
+  const change={action:'password',key,password,confirm:password,revision:await revision(request)};
+  assert.equal((await request(path,change,headers)).status,403);
+  assert.equal((await request(path,{...change,confirm:'other'})).status,400);
+  assert.equal((await request(path,{...change,password:'short',confirm:'short'})).status,400);
+  assert.equal((await request(path,{...change,key:'wrong'})).status,403);
+  assert.equal((await request(path,change)).status,204);
+  for (const h of [extra,{}]) assert.equal((await request(path,undefined,h)).status,401);
+  assert.equal((await request(path,undefined,headers)).status,200);
+  assert.equal((await request(session,{key})).status,401);
+  assert.equal((await request(session,{key:password})).status,204);
+  const ownerDigest=fs.readFileSync(file,'utf8').trim();
+  assert.match(ownerDigest,/^scrypt-v1:/);
+  assert.equal(fs.statSync(file).mode&0o777,0o600);
+  assert.throws(()=>ownerPassword({current:key,next:ownerDigest}));
+  const restart=await fixture(t,{ownerDigest,ownerKey:password,adminFile,ownerPassword});
+  await restart.login();
+  assert.equal((await restart.request(session,{key:named.key})).status,204);
+  const next='another secure password';
+  assert.equal((await restart.request(path,{action:'password',revision:await revision(restart.request),
+    key:password,password:next,confirm:next})).status,204);
+  assert.equal((await restart.request(session,{key:next})).status,204);
 });

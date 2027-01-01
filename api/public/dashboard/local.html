@@ -1005,7 +1005,18 @@
       <summary>Administrators</summary>
       <div class="bar"><strong id="adminIdentity"></strong><button id="adminLogout">Sign out my other sessions</button></div>
       <div id="adminOwner" hidden>
-        <p>Administrators have full router controls. Only the owner can manage accounts. Keys travel unencrypted over HTTP. Use an SSH tunnel or a trusted network.</p>
+        <p>Administrators have full router controls. Only the owner can manage accounts. Passwords and keys travel unencrypted over HTTP. Use an SSH tunnel or a trusted network.</p>
+        <form id="ownerPassword">
+          <h3>Change owner password</h3>
+          <p>Use 8–256 characters. Saving signs you out on every device. Other administrators keep their keys.</p>
+          <div class="bar">
+            <label>Current password or owner key <input type="password" id="ownerCurrent" autocomplete="current-password" required></label>
+            <label>New password <input type="password" id="ownerNew" autocomplete="new-password" required></label>
+            <label>Confirm new password <input type="password" id="ownerRepeat" autocomplete="new-password" required></label>
+            <button class="primary">Change password</button>
+          </div>
+          <p id="passwordMessage" role="status"></p>
+        </form>
         <div id="adminList"></div>
         <form class="bar" id="adminCreate">
           <label>New administrator <input id="adminName" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="alex" autocomplete="off"></label>

@@ -286,7 +286,7 @@ if [[ ${1:-} == --reset-owner ]]; then
   work=$(mktemp -d /etc/firewalla/.owner.XXXXXXXX)
   sources "$work/app"
   python3 -IB "$work/app/standalone/wizard.py" --reset-owner "$work/admin.sha256"
-  mv -T "$work/admin.sha256" /etc/firewalla/admin.sha256
+  flock -w 10 /run/firewalla-policy.lock mv -T "$work/admin.sha256" /etc/firewalla/admin.sha256
   systemctl restart firewalla@api
   echo 'Owner password replaced. Sign in with the new password.'
   exit 0
@@ -684,7 +684,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       --security-timeline) panel=securityTimeline; endpoint=v1/security-events; feature='Security Timeline' ;;
     esac
     changes=(sensor/retentionCore.js standalone/alerts.js standalone/system-log.js standalone/apps.js standalone/app-domains.json standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
-    if [[ $report_upgrade == --admins ]]; then changes+=(standalone/security.js); fi
+    if [[ $report_upgrade == --admins ]]; then changes+=(standalone/security.js standalone/policies.js); fi
     if [[ $report_upgrade == --updates ]]; then
       changes+=(standalone/updates.py standalone/firewalla-update{.timer,@.service,-recover.service})
       if [[ $1 == --storage ]]; then changes+=(standalone/policies.js standalone/protect.js); fi

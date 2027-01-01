@@ -59,6 +59,7 @@ const {openHistory,maxPages,interfaceTarget,chartRanges} = require('../standalon
 
 const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   state: () => JSON.parse(readFileSync('/run/firewalla-network/policies.json','utf8')),
+  ownerPassword:ownerPassword=>sendDevice({ownerPassword}),
   intrusion:intrusion=>sendDevice({intrusion}),
   contain:(revision,contain)=>sendDevice({revision,contain}),
   protect:protect=>sendDevice({protect}),
@@ -103,12 +104,20 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
 // Keep the recovery credential in systemd, outside writable application state.
 const deriveOwner=require('node:util').promisify(require('node:crypto').scrypt);
 function administrators(digest,file) {
-  const password=digest.startsWith('scrypt-v1:');
-  const [,salt,expected]=digest.split(':');
+  const params={N:131072,r:8,p:1,maxmem:192*1024*1024};
   let checking=false;
   const db = new (require('node:sqlite').DatabaseSync)(file || ':memory:');
   db.exec('CREATE TABLE IF NOT EXISTS admins(name TEXT PRIMARY KEY, hash TEXT UNIQUE, created INTEGER, owner TEXT)');
-  const binding = createHash('sha256').update('Openwalla owner '+digest).digest('hex');
+  const bind=value=>createHash('sha256').update('Openwalla owner '+value).digest('hex');
+  let binding=bind(digest);
+  // Recover if the helper persisted the password just before FireApi stopped.
+  db.exec('CREATE TABLE IF NOT EXISTS owner_change(previous TEXT, next TEXT)');
+  const finish=()=>{
+    db.prepare('UPDATE admins SET owner=? WHERE owner IN (SELECT previous FROM owner_change WHERE next=?)')
+      .run(binding,binding);
+    db.exec('DELETE FROM owner_change');
+  };
+  finish();
   db.prepare('DELETE FROM admins WHERE owner IS NOT ?').run(binding);
   const list = () => [{name:'owner',hash:digest,created:null},...db.prepare('SELECT name,hash,created FROM admins ORDER BY name').all()];
   return {
@@ -117,11 +126,12 @@ function administrators(digest,file) {
     async identify(key) {
       if (typeof key!=='string' || !key || key.length>512 || [...key].length>256) return;
       // Bound memory to one password check and keep the API responsive.
+      const [,salt,expected]=digest.split(':');
+      const password=!!salt;
       if (password) {
         checking=true;
         try {
-          const derived=await deriveOwner(key,Buffer.from(salt,'hex'),32,
-            {N:131072,r:8,p:1,maxmem:192*1024*1024});
+          const derived=await deriveOwner(key,Buffer.from(salt,'hex'),32,params);
           if (timingSafeEqual(derived,Buffer.from(expected,'hex'))) return 'owner';
         } finally { checking=false; }
       }
@@ -130,6 +140,21 @@ function administrators(digest,file) {
         if (password && row.name==='owner') continue;
         if (timingSafeEqual(hash,Buffer.from(row.hash,'hex'))) return row.name;
       }
+    },
+    async changePassword(current,value,save) {
+      checking=true;
+      try {
+        const salt=randomBytes(16);
+        const hash=await deriveOwner(value,salt,32,params);
+        const next='scrypt-v1:'+salt.toString('hex')+':'+hash.toString('hex');
+        const target=bind(next);
+        db.exec('DELETE FROM owner_change');
+        db.prepare('INSERT INTO owner_change VALUES(?,?)').run(binding,target);
+        if (!(await save({current,next}))?.changed) throw Error('Owner change failed');
+        digest=next;
+        binding=target;
+        finish();
+      } finally { checking=false; }
     },
     issue(name,time) {
       const key=randomBytes(32).toString('base64url');
@@ -218,7 +243,14 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
       return res.sendStatus(204);
     }
     if (current!=='owner') return res.sendStatus(403);
-    if (!['create','rotate','remove','disconnect'].includes(action) ||
+    const changing=action==='password';
+    if (changing) {
+      const {password,confirm}=req.body;
+      if (typeof password!=='string' || password!==confirm || password===key ||
+          password.length>512 || [...password].length<8 || [...password].length>256 ||
+          !password.trim() || /[\x00-\x1f]/.test(password)) return res.sendStatus(400);
+      if (!deviceControl?.ownerPassword) return res.sendStatus(503);
+    } else if (!['create','rotate','remove','disconnect'].includes(action) ||
         typeof name!=='string'|| !/^[a-z][a-z0-9_-]{0,31}$/.test(name)||name==='owner') return res.sendStatus(400);
     const t=now();
     challenges=challenges.filter(at=>t-at<60000);
@@ -230,6 +262,14 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
     if (proof!=='owner') {
       challenges.push(t);
       return res.sendStatus(403);
+    }
+    if (changing) {
+      if (req.body.revision!==revision) return res.sendStatus(409);
+      try { await accounts.changePassword(key,req.body.password,deviceControl.ownerPassword); }
+      catch { return res.sendStatus(503); }
+      for (const [id,s] of sessions) if (s.name==='owner') sessions.delete(id);
+      revision=randomBytes(16).toString('hex');
+      return res.sendStatus(204);
     }
     const rows=accounts.list();
     const exists=rows.some(a=>a.name===name);

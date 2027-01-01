@@ -4147,6 +4147,8 @@ function clearAdmins() {
   adminSeq++;
   cancelAdmin();
   hideAdminKey();
+  el('ownerPassword').reset();
+  el('passwordMessage').textContent='';
   el('administrators').open=false;
   el('adminOwner').hidden=true;
   el('adminList').replaceChildren();
@@ -4215,6 +4217,40 @@ async function changeAdmin(body) {
   await loadAdmins();
 }
 el('administrators').ontoggle=()=>el('administrators').open?loadAdmins():clearAdmins();
+el('ownerPassword').onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.currentTarget, note=el('passwordMessage');
+  const key=el('ownerCurrent').value, password=el('ownerNew').value, confirm=el('ownerRepeat').value;
+  if (password!==confirm) {
+    note.textContent='New passwords do not match.';
+    el('ownerRepeat').focus();
+    return;
+  }
+  if ([...password].length<8 || [...password].length>256 || !password.trim() || /[\x00-\x1f]/.test(password)) {
+    note.textContent='Use 8–256 characters without control characters or all spaces.';
+    return;
+  }
+  if (password===key) { note.textContent='Choose a different password.'; return; }
+  const seq=++adminSeq;
+  cancelAdmin();
+  hideAdminKey();
+  form.inert=true;
+  note.textContent='Changing password…';
+  const res=await api('/v1/administrators',{action:'password',key,password,confirm,revision:adminRevision}).catch(()=>null);
+  form.inert=false;
+  if (seq!==adminSeq) return;
+  form.reset();
+  if (res?.status===204) {
+    session(false);
+    el('loginError').textContent='Password changed. Sign in with your new password.';
+    el('key').focus();
+    return;
+  }
+  if (res?.status===401) return session(false);
+  note.textContent=res?.status===403?'Check your current password or owner key.':
+    res?.status===429?'Try again in one minute.':res?.status===409?'Reopen Administrators and try again.':
+    'Could not confirm the password change. Check the router and sign in again.';
+};
 el('adminLogout').onclick=()=>changeAdmin({action:'logoutOthers'});
 el('adminCreate').onsubmit=e=>{ e.preventDefault(); prepareAdmin('create',el('adminName').value,'Add administrator'); };
 el('adminConfirm').onsubmit=e=>{ e.preventDefault(); if (adminTask) changeAdmin({...adminTask,key:el('ownerProof').value}); };

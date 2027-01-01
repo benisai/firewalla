@@ -126,7 +126,7 @@ Run the same downloaded installer again with
 If the network trial is active, let it finish or reboot to revert before retrying.
 Review the ports and LAN address and confirm the saved feature choices.
 The installer fills missing initial policies and stops on conflicting edits.
-It keeps the existing owner credential. If you lose access, see [owner recovery](standalone/DASHBOARD.md#administrator-access).
+It keeps the existing owner credential. To change it, open **Settings → Administrators** and enter your current password or key, then your new password twice. If you lose access, see [owner recovery](standalone/DASHBOARD.md#administrator-access).
 Resetting the owner revokes all administrator credentials.
 
 If the Normal ad list is unavailable, setup reports a pending download and the
