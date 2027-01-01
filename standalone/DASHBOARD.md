@@ -168,6 +168,14 @@ The local adapter skips the original dashboard's cloud latency, Wi-Fi station
 and VIP queries. No Encipher routes, external scripts or privileged network
 commands are exposed by this API.
 
+## Interface size
+
+In **Settings → System → Interface size**, choose **Compact** (default)
+or **Normal**. Compact scales the previous layout to 85% while keeping the
+content width and allowing extra room for phone controls. The choice takes
+effect immediately and is saved for this dashboard address in this browser.
+Other browsers and addresses can use different sizes.
+
 ## Navigation
 
 Long pages have shortcuts above the cards. Select a shortcut to jump to

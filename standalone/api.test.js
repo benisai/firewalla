@@ -1136,6 +1136,19 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await visit('Dashboard');
   await page.click('#cards a:first-child');
   await page.waitForSelector('#devices .deviceCard');
+  const deviceHeight = () => page.locator('.deviceStat').first().evaluate(n=>n.getBoundingClientRect().height);
+  assert.ok(Math.abs(await deviceHeight()-85)<1);
+  await visit('Settings');
+  await page.click('#uiDensity [value=normal]');
+  await page.reload();
+  await page.waitForSelector('#uiDensity [value=normal][aria-pressed=true]');
+  await visit('Devices');
+  assert.equal(await deviceHeight(),100);
+  await visit('Settings');
+  await page.click('#uiDensity [value=compact]');
+  await visit('Devices');
+  await page.waitForSelector('#devices .deviceCard');
+  assert.ok(Math.abs(await deviceHeight()-85)<1);
   const dimensions = await page.evaluate(() => ['#search','.deviceStat','.deviceCardIconWrap'].map(
     selector => document.querySelector(selector).offsetHeight));
   assert.deepEqual(dimensions,[44,100,44]);

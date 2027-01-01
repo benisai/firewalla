@@ -1139,6 +1139,13 @@
   </details>
   <section class="panel" data-pages="settings" data-section="Accounts" data-icon="groups" hidden id="settingsPanel">
     <div class="bar"><h2>System</h2><a href="#/diagnostics">Diagnostics and logs →</a></div>
+    <div class="densityRow">
+      <div><strong>Interface size</strong><small id="densityNote">Saved in this browser.</small></div>
+      <div id="uiDensity" role="group" aria-label="Interface size" aria-describedby="densityNote">
+        <button type="button" value="compact" aria-pressed="true">Compact</button>
+        <button type="button" value="normal" aria-pressed="false">Normal</button>
+      </div>
+    </div>
     <details id="administrators">
       <summary>Administrators</summary>
       <div class="bar"><strong id="adminIdentity"></strong><button id="adminLogout">Sign out my other sessions</button></div>

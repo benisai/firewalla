@@ -1,5 +1,27 @@
 'use strict';
 const el = id => document.getElementById(id);
+const densityKey = 'openwalla.density';
+const densityButtons = el('uiDensity').querySelectorAll('button');
+function applyDensity(value) {
+  const mode = value === 'normal' ? 'normal' : 'compact';
+  document.body.dataset.density = mode;
+  for (const button of densityButtons) button.setAttribute('aria-pressed', String(button.value === mode));
+}
+function readDensity() {
+  try { return localStorage.getItem(densityKey); } catch { return null; }
+}
+applyDensity(readDensity());
+for (const button of densityButtons) button.onclick = () => {
+  applyDensity(button.value);
+  try {
+    localStorage.setItem(densityKey, button.value);
+    el('densityNote').textContent = 'Saved in this browser.';
+  } catch {
+    el('densityNote').textContent = 'Browser storage unavailable. Applies to this tab until reload.';
+  }
+  markSection();
+};
+
 let data, generation = 0, lastActivity = 0;
 async function api(path, body) {
   return fetch(path, body === undefined ? {} : {
@@ -40,7 +62,7 @@ const sections=el('pageSections');
 let destinations=[];
 function markSection() {
   if (sections.hidden) return;
-  const edge=sections.offsetHeight+30;
+  const edge=sections.getBoundingClientRect().height+30;
   const end=window.scrollY>0 && window.scrollY+innerHeight>=document.documentElement.scrollHeight-2;
   const last=destinations.findLastIndex(card=>card.getBoundingClientRect().top<=edge);
   const index=end?destinations.length-1:Math.max(0,last);
@@ -2413,9 +2435,9 @@ function renderPerformance(samples,nowMs,prefix='dashboardPerf') {
     tip.textContent=text;
     tip.hidden=false;
     const wrap=bar.parentElement.getBoundingClientRect(), rect=piece.getBoundingClientRect();
-    const half=tip.offsetWidth/2;
+    const half=tip.getBoundingClientRect().width/2;
     const center=rect.left+rect.width/2-wrap.left;
-    tip.style.left=Math.max(half+2,Math.min(wrap.width-half-2,center))+'px';
+    tip.style.left=100*Math.max(half+2,Math.min(wrap.width-half-2,center))/wrap.width+'%';
   }
   const hours = 12, start = nowMs - hours * 3600000;
   const segments = Array.from({length:hours}, (_, i) => ({

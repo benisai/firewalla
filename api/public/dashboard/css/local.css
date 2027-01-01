@@ -1411,3 +1411,26 @@ body:not([data-page="dashboard"]) .titlebar h1{width:100%;text-align:center}
   #ruleTools{grid-template-columns:repeat(2,minmax(0,1fr))}
   #ruleTools #applyRules{grid-column:1/-1;max-width:none}
 }
+
+/* Scale the layout together, retaining the original content width and viewport height. */
+body[data-density="compact"]{
+  --density:.85;
+  zoom:var(--density);
+  min-height:calc(100vh / var(--density));
+}
+body[data-density="compact"] :is(main,.brand.bar){max-width:calc(860px / var(--density))}
+.densityRow{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.densityRow small{display:block}
+#uiDensity{display:flex;gap:3px;padding:3px;background:#131e30;border:1px solid var(--border);border-radius:13px}
+#uiDensity button{border:1px solid transparent;background:transparent;color:var(--muted);padding:8px 14px}
+#uiDensity button[aria-pressed=true]{background:#163557;color:#75bcff;border-color:#326599}
+@media(max-width:900px){
+  /* Maintain phone tap targets and avoid automatic zoom when typing. */
+  body[data-density="compact"] :where(main button,dialog button,#navigation a,#navigation button,main summary,#bottomNav a):not(.deviceStat,.deviceShortcut,.vpnChoice,.inlineRefresh,.titleIcon){
+    min-height:52px
+  }
+  body[data-density="compact"] main :is(input,select,textarea):not([type=checkbox],[type=radio],[type=range]){
+    font-size:19px!important;min-height:52px
+  }
+  body[data-density="compact"] #deviceDialog{width:min(610px,calc(100% - 16px))}
+}
