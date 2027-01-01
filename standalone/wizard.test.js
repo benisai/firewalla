@@ -21,11 +21,13 @@ from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0,'standalone')
 import wizard
+values=iter(['short','abcdefgh','mismatch',' 8chars!',' 8chars!'])
+wizard.getpass.getpass=lambda prompt:next(values)
 wan = {'ifname':'enp4s0','address':'aa','link_type':'ether','addr_info':[{'family':'inet','dynamic':True,'local':'10.0.5.252'}]}
 lan = {'ifname':'enp5s0','address':'bb','link_type':'ether','addr_info':[]}
 wizard.query = lambda *args: [{'dst':'default','dev':'enp4s0'},{'dst':'10.0.5.0/24'}]
 wizard.subprocess.check_output = lambda *args: json.dumps([wan,lan])
-with patch.object(Path,'exists',lambda path:path.name=='device'):
+with patch.object(Path,'exists',lambda path:path.name=='device' or (path.name=='admin.sha256' and sys.argv[3]!='null')):
     wizard.main(Path(sys.argv[1]),sys.argv[2],sys.argv[3]=='null',json.loads(sys.argv[3]))
 `;
   const result = spawnSync('python3',['-IB','-c',program,dir,ssh,JSON.stringify(saved)],{input:answers.join('\n')+'\n',encoding:'utf8'});
@@ -35,6 +37,14 @@ with patch.object(Path,'exists',lambda path:path.name=='device'):
     return;
   }
   assert.equal(result.status,0,result.stderr);
+  assert.equal(fs.existsSync(dir+'/owner.hash'),!saved);
+  if (!saved) {
+    assert.match(result.stdout,/8 to 256/);
+    assert.match(result.stdout,/Passwords do not match/);
+    assert.doesNotMatch(result.stdout,/8chars!/);
+    assert.equal(fs.statSync(dir+'/owner.hash').mode&0o777,0o600);
+    assert.match(fs.readFileSync(dir+'/owner.hash','utf8'),/^scrypt-v1:[a-f0-9]{32}:[a-f0-9]{64}\n$/);
+  }
   const profile = JSON.parse(fs.readFileSync(dir+'/network.json'));
   const admin = JSON.parse(fs.readFileSync(dir+'/admin.json'));
   const features=JSON.parse(fs.readFileSync(dir+'/features.json'));

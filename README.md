@@ -105,6 +105,7 @@ No stable release has been declared.
 - [x] [Full two-NIC setup wizard](INSTALL.md) — one approval, automated installation and protected startup
 - [ ] 7G — [Clean installation and reboot testing](CHG-NOTES/phase-7g-reboot.md) · automated checks implemented, live Ubuntu runs pending
 - [x] 7G.1 — [Installer hardening](CHG-NOTES/phase-7g1-installer.md) · resumable setup, threat feed, connectivity checks and completion summary
+- [x] 7G.2 — [Openwalla owner password setup and recovery](CHG-NOTES/phase-7g2-password.md)
 
 ### Phase 8 — Advanced networking
 

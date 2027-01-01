@@ -66,8 +66,8 @@
 <form id="login" class="panel" hidden>
   <h1 class="loginTitle">Openwalla</h1>
   <p class="loginSub">Sign in to your dashboard</p>
-  <label for="key">Administrator key</label>
-  <input class="form-control" type="password" id="key" placeholder="Enter your administrator key" required autocomplete="current-password">
+  <label for="key">Password or administrator key</label>
+  <input class="form-control" type="password" id="key" placeholder="Enter password or key" required autocomplete="current-password">
   <button class="primary">Sign in</button><p id="loginError" role="alert"></p>
 </form>
 <section id="dashboard" hidden>
@@ -937,7 +937,7 @@
         <button type="button" id="wanWeb" role="switch" aria-label="WAN dashboard access" aria-checked="false" disabled>Checking…</button>
       </div>
       <p id="wanWebStatus" role="status"></p>
-      <p>Anyone who can reach the WAN IPv4 address can open the login page. HTTP sends the administrator key and session cookie unencrypted. Use only on a trusted test network.</p>
+      <p>Anyone who can reach the WAN IPv4 address can open the login page. HTTP sends the password or key and session cookie unencrypted. Use only on a trusted test network.</p>
       <p>Stays enabled across reboots until you turn it off. LAN access stays on.</p>
     </section>
     <section class="panel" data-pages="network"><div class="bar"><h2>Interfaces</h2><a href="#/topology">Network map →</a></div>
@@ -1014,14 +1014,14 @@
         <p>Use lowercase letters, digits, underscores or hyphens. Start with a letter. Up to 16 administrators.</p>
         <form id="adminConfirm" hidden>
           <strong id="adminPrompt"></strong>
-          <div class="bar"><label>Owner key <input type="password" id="ownerProof" autocomplete="off" required></label>
+          <div class="bar"><label>Owner password or key <input type="password" id="ownerProof" autocomplete="off" required></label>
           <button class="primary">Confirm</button><button type="button" id="adminCancel">Cancel</button></div>
         </form>
         <div id="adminSecret" hidden>
           <label>Save this key now. It disappears in two minutes.<input readonly id="adminKey" autocomplete="off" spellcheck="false"></label>
           <button id="adminDone">Saved, hide key</button>
         </div>
-        <p>To replace the owner key and revoke all accounts, run the installer with <code>--reset-owner</code> in a trusted terminal.</p>
+        <p>To reset owner access and revoke all named accounts, run the installer with <code>--reset-owner</code> in a trusted terminal.</p>
       </div>
       <p id="adminMessage" role="status"></p>
     </details>

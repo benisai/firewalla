@@ -40,7 +40,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 7G. [Clean install and reboot checks](../CHG-NOTES/phase-7g-reboot.md) with separate saved and interrupted trial evidence.
 - [ ] 7G. Run a fresh Ubuntu installation, reboot after the full countdown, and verify --reboot-check and LAN client access.
 - [ ] 7G. Interrupt a separate disposable installation during the countdown and verify --rollback-check, SSH and upstream access.
-- [x] 7G.1. [Harden the installer](../CHG-NOTES/phase-7g1-installer.md). Resume selected features, handle unavailable downloads, show the owner key at the test window and summarize service and connectivity status.
+- [x] 7G.1. [Harden the installer](../CHG-NOTES/phase-7g1-installer.md). Resume selected features, handle unavailable downloads, summarize service and connectivity status.
+- [x] 7G.2. [Let owners choose an Openwalla password](../CHG-NOTES/phase-7g2-password.md) and preserve existing logins.
 - [ ] 7G.1. Confirm the fresh Ubuntu summary with a delayed AP, retry after interruption, and check both daily feed refreshes.
 - [x] 8A. [Tagged LAN interfaces](../CHG-NOTES/phase-8a-vlans.md).
 - [x] 8B. [Multiple IPv4 LANs on tagged interfaces](../CHG-NOTES/phase-8b-lans.md).
@@ -105,7 +106,7 @@ sudo bash install-firewalla-ubuntu.sh --interactive "${SSH_CONNECTION:-}"
    The wizard uses /24, DHCP .100–.249 for 24 hours and the selected LAN address
    for gateway and DNS. DNS forwards via Ubuntu's resolver. Choose a gateway
    outside the pool and a subnet separate from existing routes.
-3. Enter **c** to customize optional settings or **y** to approve once. Save the administrator key when the test window opens. The installer
+3. Create and confirm an Openwalla owner password (minimum eight characters). Enter **c** to customize optional settings or **y** to approve once. The installer
    starts observation, monitoring, speed tests and Zeek, then activates protected
    routing and device controls. It also builds the pinned Firewalla DNS service
    and verifies the DoH profiles before network activation. No additional installer flags

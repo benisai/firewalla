@@ -11,18 +11,10 @@ flowModules=(net2/{flowStats,zeekRecords,flowEndpoints}.js standalone/zeek/{fing
 hostModules=(standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js net2/{HostRecords,hostIdentity}.js sensor/neighbor6.js standalone/hosts.js)
 routerModules=(firerouter/util/{validation,wan_names}.js firerouter/plugins/{registry,interface/link,dns/render}.js
   firerouter/sensors/wan_probe.js firerouter/core/{interface_queries,validate_config,standalone,ubuntu}.js)
-owner_notice=
-show_owner() {
-  if [[ -n $owner_notice ]]; then
-    printf '\n%s\n\n' "$owner_notice"
-    owner_notice=
-  fi
-}
 progress() {
   if (( interactive )); then printf '\n[%s/8] %s\n' "$1" "$2"; fi
 }
 cleanup() {
-  show_owner
   if [[ -n $work && -d $work ]]; then rm -rf -- "$work"; fi
 }
 trap cleanup EXIT
@@ -110,7 +102,7 @@ launch_trial() {
     if [[ -e $stage/testing ]]; then
       progress 8 'Firewall active. Testing for 300 seconds.'
       echo "LAN dashboard: http://$(cat "$stage/gateway")/"
-      show_owner
+      echo 'Sign in with your Openwalla password or existing owner key.'
       echo '300-second test window started. Check a new SSH login, dashboard, DHCP, DNS and internet now.'
       echo 'Reboot to revert or leave powered on to keep. No confirmation needed.'
       local started=$SECONDS remaining
@@ -288,15 +280,15 @@ flock -n 9 || die 'Another installer is running'
 [[ ! -e /var/lib/firewalla-updates/private/pending.json ]] || die 'Recover the interrupted worker update first'
 if [[ ${1:-} == --reset-owner ]]; then
   [[ -t 0 && -t 1 && -f $app/.firewalla-managed && ! -L $app && -f /etc/firewalla/admin.sha256 ]] || die 'Use a trusted interactive terminal on a managed router'
-  read -r -p 'Replace owner key and revoke ALL administrator keys and sessions? Type RESET to proceed. ' answer
+  grep -q 'scrypt-v1' "$app/api/local-server.js" && grep -q 'scrypt-v1' "$app/standalone/security.js" || die 'Run --admins first to install password support.'
+  read -r -p 'Replace owner login and revoke ALL named accounts and sessions? Type RESET to proceed. ' answer
   [[ $answer == RESET ]] || die 'Cancelled'
   work=$(mktemp -d /etc/firewalla/.owner.XXXXXXXX)
-  "$app/bin/node" --no-addons "$app/standalone/admin.js" "$work/admin.sha256"
-  read -r -p 'Save the new key before continuing. Type SAVED to activate it. ' answer
-  [[ $answer == SAVED ]] || die 'Cancelled'
+  sources "$work/app"
+  python3 -IB "$work/app/standalone/wizard.py" --reset-owner "$work/admin.sha256"
   mv -T "$work/admin.sha256" /etc/firewalla/admin.sha256
   systemctl restart firewalla@api
-  echo 'Owner key replaced. Sign in with the new key.'
+  echo 'Owner password replaced. Sign in with the new password.'
   exit 0
 fi
 if [[ ${1:-} == --queue-update || ${1:-} == --apply-update || ${1:-} == --rollback ]]; then
@@ -692,6 +684,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       --security-timeline) panel=securityTimeline; endpoint=v1/security-events; feature='Security Timeline' ;;
     esac
     changes=(sensor/retentionCore.js standalone/alerts.js standalone/system-log.js standalone/apps.js standalone/app-domains.json standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
+    if [[ $report_upgrade == --admins ]]; then changes+=(standalone/security.js); fi
     if [[ $report_upgrade == --updates ]]; then
       changes+=(standalone/updates.py standalone/firewalla-update{.timer,@.service,-recover.service})
       if [[ $1 == --storage ]]; then changes+=(standalone/policies.js standalone/protect.js); fi
@@ -1177,6 +1170,14 @@ if (( interactive )); then
   export NEEDRESTART_MODE=l GIT_TERMINAL_PROMPT=0
   exec </dev/null
   python3 -IB "$work/app/standalone/full-install.py" remember "$work/features.json"
+  if [[ -f $work/owner.hash ]]; then
+    install -d -m 0755 /etc/firewalla
+    staged_owner=$(mktemp /etc/firewalla/.owner.XXXXXXXX)
+    install -m 0600 "$work/owner.hash" "$staged_owner"
+    ln -T "$staged_owner" /etc/firewalla/admin.sha256 || die 'Owner credential already exists'
+    unlink "$staged_owner"
+  fi
+  grep -Eq '^(scrypt-v1:[a-f0-9]{32}:)?[a-f0-9]{64}$' /etc/firewalla/admin.sha256 || die 'Invalid owner credential'
   progress 1 'Installing Ubuntu packages and checking kernel support'
   zeek_interface=$(cat "$work/lan")
 fi
@@ -1259,14 +1260,11 @@ getent group firewalla-flows >/dev/null || groupadd --system firewalla-flows
 install -d -m 0755 /etc/firewalla "$units/firewalla@api.service.d"
 credential=/etc/firewalla/admin.sha256
 if [[ ! -e $credential ]]; then
-  if (( interactive )); then
-    owner_notice=$("$new/bin/node" "$new/standalone/admin.js" "$credential")
-  else
-    "$new/bin/node" "$new/standalone/admin.js" "$credential"
-  fi
+  (( !interactive )) || die 'Owner credential missing after setup'
+  "$new/bin/node" "$new/standalone/admin.js" "$credential"
 else
-  [[ -f $credential && ! -L $credential ]] && grep -Eq '^[a-f0-9]{64}$' "$credential" || die 'Invalid administrator digest'
-  echo 'Keeping existing administrator key. If lost, use --reset-owner from a trusted terminal after setup.'
+  [[ -f $credential && ! -L $credential ]] && grep -Eq '^(scrypt-v1:[a-f0-9]{32}:)?[a-f0-9]{64}$' "$credential" || die 'Invalid administrator credential'
+  echo 'Owner credential preserved.'
 fi
 chmod 600 "$credential"
 touch "$new/.firewalla-managed"

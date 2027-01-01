@@ -1,4 +1,8 @@
 """Collect a dedicated two-port router profile before package installation."""
+import getpass
+import hashlib
+import os
+import warnings
 import ipaddress as ip
 import json
 from pathlib import Path
@@ -65,6 +69,29 @@ def ethernet_ports(links, root=Path('/sys/class/net')):
             continue
         ports[name] = link
     return ports
+
+
+def create_password():
+    # Never fall back to echoed input, including when invoked without a terminal.
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        while True:
+            password=getpass.getpass('Create Openwalla owner password (minimum 8 characters): ')
+            if not 8 <= len(password) <= 256 or not password.strip() or any(ord(c)<32 for c in password):
+                print('Use 8 to 256 characters, without control characters or all spaces.')
+                continue
+            if password != getpass.getpass('Confirm owner password: '):
+                print('Passwords do not match. Try again.')
+                continue
+            salt=os.urandom(16)
+            key=hashlib.scrypt(password.encode('utf-8'),salt=salt,n=131072,r=8,p=1,
+                               maxmem=192*1024*1024,dklen=32)
+            return 'scrypt-v1:'+salt.hex()+':'+key.hex()
+
+
+def store_password(path,verifier):
+    with os.fdopen(os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'w') as f:
+        f.write(verifier+'\n')
 
 
 def choose_features(saved=None):
@@ -150,7 +177,12 @@ def main(out, ssh, fresh=True, saved=None):
     print('VPN, VLAN, multi-WAN, IPv6 and routing tools are installed. Configure peers, networks and rules in Openwalla.')
     print('An advisory WAN HTTPS check uses example.com. No response or missing clients will not undo setup.')
     print('WAN dashboard stays closed. Approved local updates install at 04:00 on new systems.')
-    print('Use an isolated LAN with no DHCP server. Save the owner key when printed.')
+    print('Use an isolated LAN with no DHCP server. The dashboard login is separate from Ubuntu.')
+    verifier=None
+    if Path('/etc/firewalla/admin.sha256').exists():
+        print('Keeping the existing dashboard password or owner key.')
+    else:
+        verifier=create_password()
     print('A healthy trial saves automatically after 300 seconds. Reboot during the countdown to undo networking.')
     if saved:
         print('Resuming interrupted setup. Previously selected features will be reconciled.')
@@ -166,6 +198,8 @@ def main(out, ssh, fresh=True, saved=None):
         if input('Install now? [y/N] ').strip().lower() not in ('y','yes'):
             sys.exit('Cancelled before installation.')
         options=None
+    if verifier:
+        store_password(out/'owner.hash',verifier)
     (out/'features.json').write_text(json.dumps(options))
     (out/'network.json').write_text(json.dumps(config,indent=2)+'\n')
     (out/'admin.json').write_text(json.dumps({'client':client,'port':str(port)}))
@@ -174,8 +208,13 @@ def main(out, ssh, fresh=True, saved=None):
 
 if __name__=='__main__':
     try:
+        if sys.argv[1]=='--reset-owner':
+            store_password(Path(sys.argv[2]),create_password())
+            sys.exit(0)
         pending=Path('/etc/firewalla/setup-pending.json')
         main(Path(sys.argv[1]),sys.argv[2],sys.argv[3]=='clean',
              json.loads(pending.read_text()) if pending.exists() else None)
+    except getpass.GetPassWarning:
+        sys.exit('Hidden input unavailable. Use an interactive SSH session or local console.')
     except (EOFError,KeyboardInterrupt):
         sys.exit('Cancelled.')

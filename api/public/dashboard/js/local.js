@@ -901,11 +901,11 @@ async function refresh() {
 }
 el('login').onsubmit = async event => {
   event.preventDefault();
-  const key = el('key').value.trim();
+  const key = el('key').value;
   el('key').value = '';
   const res = await api('/v1/session',{key}).catch(()=>null);
   el('loginError').textContent = res?.ok ? '' : res?.status===429 ? 'Try again in one minute.' :
-    res?.status===401 ? 'Incorrect key.' : 'Cannot sign in. Check the local API.';
+    res?.status===401 ? 'Incorrect password or key.' : 'Cannot sign in. Check the local API.';
   if (res?.ok) refresh();
 };
 el('logout').onclick = async () => {
@@ -4200,7 +4200,7 @@ async function changeAdmin(body) {
   const result=res?.status===200?await res.json().catch(()=>null):null;
   if (seq!==adminSeq) return;
   if (res?.status===401) return session(false);
-  el('adminMessage').textContent=res?.ok?'Saved.':res?.status===403?'Check your owner key.':
+  el('adminMessage').textContent=res?.ok?'Saved.':res?.status===403?'Check your owner password or key.':
     res?.status===409?'List changed, name taken or limit reached. Review and retry.':
     res?.status===429?'Try again in one minute.':'Unable to confirm. Check the list before retrying.';
   if (result?.key) {

@@ -8,16 +8,17 @@ to check the installed router profile.
 ## Administrator access
 
 Use `sudo bash install-firewalla-ubuntu.sh --admins` to upgrade. Sign in with
-your original key as owner. Under **Settings → Administrators**, add a name,
-confirm with your owner key and save the generated key within two minutes.
+your chosen Openwalla password or original owner key. Under **Settings → Administrators**, add a name,
+confirm with your owner password or key and save the generated key within two minutes.
 Share it privately. Each administrator signs in with their own key alone.
 They have full router controls. Only the owner can issue, replace or remove keys.
 Sign out ends active sessions and keeps the key valid. Replace key or Remove
 invalidates both the prior key and its sessions.
 
 Use `sudo bash install-firewalla-ubuntu.sh --reset-owner` from a trusted
-interactive terminal to replace a lost or exposed owner key. This revokes
-**all** named keys and sessions. Save the new key before confirming.
+interactive terminal to replace the owner password or switch from a key.
+Enter RESET, then enter the new password twice. This revokes **all** named
+accounts and sessions. Existing routers must first upgrade with --admins.
 See [the recovery notes](../CHG-NOTES/phase-7f-administrators.md).
 
 ## LAN access
@@ -28,7 +29,7 @@ existing, confirmed two-port router with hardening active, run
 port conflicts, derives the LAN address from the active profile and prints the URL.
 
 Connect to the downstream LAN or bridged access point, then open
-`http://10.10.0.1/` (substitute your LAN gateway). Use your administrator key.
+`http://10.10.0.1/` (substitute your LAN gateway). Use your password or administrator key.
 HTTP on port 80 carries credentials and session cookies in cleartext. Use it
 only on a trusted LAN. Do not forward port 80 on an upstream router.
 
@@ -93,7 +94,7 @@ only edits the local draft.
 
 ## Authentication and API
 
-One local administrator key, at most eight in-memory sessions, a 30-minute
+Each account has at most eight in-memory sessions, a 30-minute
 idle timeout and an eight-hour session maximum. Background reads do not renew
 sessions. Five failed logins throttle sign-in for up to a minute. All POSTs
 require JSON and the X-Firewalla header set to 1. Use the session cookie returned

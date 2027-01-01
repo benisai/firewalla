@@ -62,11 +62,12 @@ clears environment variables.
    The wizard uses a /24, a 24-hour DHCP pool from .100 through .249,
    and your LAN IP for both gateway and DNS. Choose a usable address
    outside the pool.
-4. Review the summary. Enter **c** to customize before installation,
+4. Create and confirm your Openwalla owner password (8–256 characters).
+   Input stays hidden. Use a unique password for the dashboard, separate
+   from your Ubuntu login. Retries preserve your original login.
+5. Review the summary. Enter **c** to customize before installation,
    **n** to cancel or **y** to start. No further feature commands or
    confirmations are required. The installer shows eight progress stages.
-   **Save the new owner key when the test window opens.**
-   Never include it in logs or support messages.
 
 ## What starts automatically
 
@@ -100,7 +101,7 @@ Open a second SSH connection. Connect a phone to the LAN Wi-Fi with cellular
 data off. Verify its DHCP address, DNS, internet and device flows.
 
 Open the LAN gateway in a browser, e.g. **http://10.10.0.1/**, and sign in
-with the owner key. HTTP is unencrypted. For a protected connection or to
+with your Openwalla password. HTTP is unencrypted. For a protected connection or to
 approve the first devices under quarantine, run this on the management
 computer using the actual Ubuntu user and WAN address.
 
@@ -125,8 +126,7 @@ Run the same downloaded installer again with
 If the network trial is active, let it finish or reboot to revert before retrying.
 Review the ports and LAN address and confirm the saved feature choices.
 The installer fills missing initial policies and stops on conflicting edits.
-It keeps the existing owner credential. If SSH disconnected before you could
-save the key, see [owner recovery](standalone/DASHBOARD.md#administrator-access).
+It keeps the existing owner credential. If you lose access, see [owner recovery](standalone/DASHBOARD.md#administrator-access).
 Resetting the owner revokes all administrator credentials.
 
 If the Normal ad list is unavailable, setup reports a pending download and the

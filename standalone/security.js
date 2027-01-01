@@ -118,7 +118,7 @@ function main() {
   const read = file=>fs.readFileSync('/etc/firewalla/'+file,'utf8');
   const admin = fs.lstatSync('/etc/firewalla/admin.sha256');
   requireState(admin.isFile() && admin.uid===0 && (admin.mode&0o777)===0o600 &&
-    /^[a-f0-9]{64}$/.test(read('admin.sha256').trim()),'Expected root-only administrator digest');
+    /^(?:scrypt-v1:[a-f0-9]{32}:)?[a-f0-9]{64}$/.test(read('admin.sha256').trim()),'Expected root-only administrator digest');
   const lan = web.profile();
   const wan = fs.existsSync('/etc/firewalla/wan-web.enabled') ? web.profile(true) : null;
   if (wan) console.warn('WARNING: WAN HTTP enabled for all reachable sources. Disable under Network after testing.');

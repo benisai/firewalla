@@ -10,7 +10,7 @@ const mac = '02:00:00:00:00:01';
 
 async function fixture(t,options={}) {
   const key = options.ownerKey || randomBytes(32).toString('base64url');
-  const digest = createHash('sha256').update(key).digest('hex');
+  const digest = options.ownerDigest || createHash('sha256').update(key).digest('hex');
   const names = {};
   const snapshot = {observedAt:Date.now(),interfaces:[{name:'lan0',type:'lan',uuid:'one',ip_address:'10.0.0.1',subnet:'10.0.0.1/24'}],
     zeek:{state:'running',interface:'lan0'},devices:[{mac,intf:'one',bname:'<b>Phone</b>',ipv4:'10.0.0.8',status:'recent'}],links:[],policies:{rules:2}};
@@ -304,7 +304,7 @@ test('installed dashboard verification checks matching assets and authentication
 test('public assets are local, data requires login, cross-origin writes denied', async t => {
   const {request,login,key} = await fixture(t);
   const html = await (await request('/dashboard/')).text();
-  assert.match(html,/Administrator key/);
+  assert.match(html,/Password or administrator key/);
   assert.doesNotMatch(html,/https?:\/\/cdn|10\.0\.0\.8/);
   for (const path of ['/dashboard/css/bootstrap.min.css','/dashboard/css/local.css','/dashboard/js/local.js'])
     assert.equal((await request(path)).status,200);
@@ -1659,6 +1659,26 @@ test('VPN preferences require login, a known target and a current revision',asyn
   assert.equal((await request(path,body)).status,200);
   assert.equal((await request(path,body)).status,409);
   assert.deepEqual((await (await request(path)).json()).state,{...body,revision:1});
+});
+
+test('wizard password signs in, preserves whitespace and authorizes named administrator keys',async t=>{
+  const key=' password  ';
+  const ownerDigest=require('node:child_process').execFileSync('python3',['-IB','-c',`
+import sys
+sys.path.insert(0,'standalone')
+import wizard
+wizard.getpass.getpass=lambda prompt:' password  '
+print(wizard.create_password())
+`],{encoding:'utf8'}).trim();
+  const {request,login}=await fixture(t,{ownerKey:key,ownerDigest});
+  assert.equal((await request('/v1/session',{key:key.trim()})).status,401);
+  await login();
+  const path='/v1/administrators';
+  const {revision,current}=await (await request(path)).json();
+  assert.equal(current,'owner');
+  const issued=await (await request(path,{name:'alex',action:'create',key,revision})).json();
+  assert.equal(issued.key.length,43);
+  assert.equal((await request('/v1/session',{key:issued.key})).status,204);
 });
 
 test('owner manages local keys across restarts, session revocation and terminal recovery',async t=>{

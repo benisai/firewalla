@@ -101,7 +101,11 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
 
 // Single FireApi process owns the registry and the matching session map.
 // Keep the recovery credential in systemd, outside writable application state.
+const deriveOwner=require('node:util').promisify(require('node:crypto').scrypt);
 function administrators(digest,file) {
+  const password=digest.startsWith('scrypt-v1:');
+  const [,salt,expected]=digest.split(':');
+  let checking=false;
   const db = new (require('node:sqlite').DatabaseSync)(file || ':memory:');
   db.exec('CREATE TABLE IF NOT EXISTS admins(name TEXT PRIMARY KEY, hash TEXT UNIQUE, created INTEGER, owner TEXT)');
   const binding = createHash('sha256').update('Openwalla owner '+digest).digest('hex');
@@ -109,14 +113,23 @@ function administrators(digest,file) {
   const list = () => [{name:'owner',hash:digest,created:null},...db.prepare('SELECT name,hash,created FROM admins ORDER BY name').all()];
   return {
     list,
-    identify(key) {
-      if (typeof key!=='string' || !key || key.length>256) return;
-      const hash=createHash('sha256').update(key).digest();
-      let account;
-      for (const row of list()) {
-        if (timingSafeEqual(hash,Buffer.from(row.hash,'hex'))) account=row.name;
+    get busy() { return checking; },
+    async identify(key) {
+      if (typeof key!=='string' || !key || key.length>512 || [...key].length>256) return;
+      // Bound memory to one password check and keep the API responsive.
+      if (password) {
+        checking=true;
+        try {
+          const derived=await deriveOwner(key,Buffer.from(salt,'hex'),32,
+            {N:131072,r:8,p:1,maxmem:192*1024*1024});
+          if (timingSafeEqual(derived,Buffer.from(expected,'hex'))) return 'owner';
+        } finally { checking=false; }
       }
-      return account;
+      const hash=createHash('sha256').update(key).digest();
+      for (const row of list()) {
+        if (password && row.name==='owner') continue;
+        if (timingSafeEqual(hash,Buffer.from(row.hash,'hex'))) return row.name;
+      }
     },
     issue(name,time) {
       const key=randomBytes(32).toString('base64url');
@@ -129,7 +142,7 @@ function administrators(digest,file) {
 }
 
 function createApp({digest, adminFile, store, deviceControl = control, now = Date.now, readFlows = flows.load, history = openHistory(':memory:')}) {
-  if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid administrator credential');
+  if (typeof digest!=='string' || !/^(?:scrypt-v1:[a-f0-9]{32}:)?[a-f0-9]{64}$/.test(digest)) throw Error('Invalid administrator credential');
   const app = express();
   app.disable('x-powered-by');
   app.set('query parser', false);
@@ -159,11 +172,13 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
   for (const file of ['css/bootstrap.min.css','css/local.css','js/local.js'])
     app.get('/dashboard/' + file, (req,res) => res.sendFile(join(assets,file)));
 
-  app.post('/v1/session', (req,res) => {
+  app.post('/v1/session', async (req,res) => {
     const t = now();
     failures = failures.filter(at => t - at < 60000);
-    if (failures.length >= 5) return res.sendStatus(429);
-    const name=accounts.identify(req.body?.key);
+    if (accounts.busy || failures.length >= 5) return res.sendStatus(429);
+    let name;
+    try { name=await accounts.identify(req.body?.key); }
+    catch { return res.sendStatus(503); }
     if (!name) {
       failures.push(t);
       return res.sendStatus(401);
@@ -195,7 +210,7 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
       .map(({name,created})=>({name,created,sessions:active.filter(s=>s.name===name).length}));
     res.json({current,revision,items});
   });
-  app.post('/v1/administrators',(req,res)=>{
+  app.post('/v1/administrators',async (req,res)=>{
     const {action,name,key}=req.body||{};
     const current=sessions.get(res.locals.sid).name;
     if (action==='logoutOthers') {
@@ -207,8 +222,12 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
         typeof name!=='string'|| !/^[a-z][a-z0-9_-]{0,31}$/.test(name)||name==='owner') return res.sendStatus(400);
     const t=now();
     challenges=challenges.filter(at=>t-at<60000);
-    if (challenges.length>=5) return res.sendStatus(429);
-    if (accounts.identify(key)!=='owner') {
+    if (accounts.busy || challenges.length>=5) return res.sendStatus(429);
+    let proof;
+    try { proof=await accounts.identify(key); }
+    catch { return res.sendStatus(503); }
+    if (!sessions.has(res.locals.sid)) return res.sendStatus(401);
+    if (proof!=='owner') {
       challenges.push(t);
       return res.sendStatus(403);
     }
