@@ -145,37 +145,45 @@ support from the upstream project.
 
 ### Phase 0 — Baseline and inventory
 
-- [ ] Stay on the existing branch `deekseekv4.1-Flash-1214` (do not create a
-      separate branch). Add the currently untracked `openwalla-APK/` folder to
-      git and commit the baseline before large deletions.
-- [ ] Record baseline: `flutter pub get`, `flutter analyze`, `flutter test`,
-      `flutter build apk --debug`.
-- [ ] Inventory every screen and service:
-  - Keep / port to Firewalla API / delete.
+- [x] Stay on the existing branch `deekseekv4.1-Flash-1214` (do not create a
+      separate branch). Add the `openwalla-APK/` folder to git and commit the
+      baseline before large deletions.
+- [x] Record baseline: `flutter pub get`, `flutter analyze`, `flutter test`
+      passed on the original OpenWrt app. (`flutter build apk --debug` remains
+      environment-dependent because Android cmdline-tools/licenses are missing
+      on this machine.)
+- [x] Inventory every screen and service:
+  - Keep the Openwalla design system, self-contained visual widgets, theme and
+    reusable shell concepts; delete OpenWrt screens/services/tests and replace
+    them with the Firewalla-only implementation.
 - [ ] Decide whether to keep the existing Android application ID for update
       continuity or use a separate Firewalla app ID.
-- [ ] Record the Firewalla API snapshot schema and endpoint fixtures from the
+- [x] Record the Firewalla API snapshot schema and endpoint fixtures from the
       `firewalla` repository (`api/local-server.js`).
 
 ### Phase 1 — Strip OpenWrt and build the clean shell
 
-- [ ] Replace `Router` model with Firewalla router profile:
-  - `id`, `name`, `address`, `adminKey` reference, `useHttps`, TLS options,
-    cached snapshot metadata.
-- [ ] Replace LuCI login with Firewalla administrator-key login:
+- [x] Replace `Router` model with Firewalla router profile:
+  - `id`, `name`, `address`, `adminKey`, `useHttps`, last known hostname.
+- [x] Replace LuCI login with Firewalla administrator-key login:
   - Address input and admin key input.
-  - HTTP/HTTPS protocol detection and self-signed certificate flow reuse.
-  - Test connection / show clear 401, 403, timeout and unreachable errors.
-- [ ] Implement `FirewallaClient`:
-  - Cookie jar for `firewalla_session`.
+  - HTTP with HTTPS fallback and self-signed certificate prompt flow.
+  - Clear auth/API/timeout/unreachable errors.
+- [x] Implement `FirewallaClient`:
+  - Manual `firewalla_session` cookie handling.
   - `X-Firewalla: 1` header on POST.
-  - JSON encoding/decoding, timeouts, 401 session-expiry event.
+  - JSON encoding/decoding, timeouts, 401 session-expiry exception.
   - Keepalive, logout and router switch/session cleanup.
-- [ ] Remove LuCI/UCI/ubus/SSH service code and OpenWrt setup assets.
-- [ ] Simplify main shell:
-  - Dashboard tab, Notifications, Devices, Network Performance, More/Settings.
-  - Shared dark Openwalla design, rounded cards, responsive layout.
-- [ ] Add per-router secure storage and migration note for old profiles.
+  - Fixture tests against a local Dart `HttpServer`.
+- [x] Remove LuCI/UCI/ubus/SSH service code, OpenWrt setup assets, old
+      OpenWrt screens/tests and `openwalla-server` from this app.
+- [x] Simplify main shell:
+  - Dashboard, Devices, Notifications, Network Performance and More tabs.
+  - Shared dark Openwalla theme, cards, gauges and responsive layout.
+- [x] Add per-router secure storage (`firewalla_routers`,
+      `firewalla_selected_router_id`) and ignore old OpenWrt profile keys.
+- [x] Verification: `flutter analyze` has no issues; `flutter test` has 4
+      passing Firewalla foundation tests.
 
 ### Phase 2 — Core data layer and mock fixture
 

@@ -1,17 +1,10 @@
 class AppConfig {
+  static const String appName = 'Openwalla';
+  static const String appSubtitle = 'Firewalla standalone';
   static const String githubRepositoryUrl =
-      'https://github.com/benisai/Openwalla';
-  static const String githubPubspecUrl =
-      'https://raw.githubusercontent.com/benisai/Openwalla/main/pubspec.yaml';
+      'https://github.com/benisai/firewalla';
   static const String privacyPolicyUrl =
-      '$githubRepositoryUrl/blob/main/PRIVACY_POLICY.md';
-
-  // GitHub issues URL
+      'https://github.com/benisai/Openwalla/blob/main/PRIVACY_POLICY.md';
   static const String githubIssuesUrl = '$githubRepositoryUrl/issues';
-
-  // Reviewer mode configuration
   static const String reviewerModeKey = 'reviewer_mode_enabled';
-  static const String mockDataPath = 'assets/mock/';
-  static const Duration reviewerModeActivationDuration = Duration(seconds: 5);
-  static const String reviewerModeWatermark = 'Reviewer Mode';
 }
