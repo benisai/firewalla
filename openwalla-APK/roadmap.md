@@ -1,143 +1,102 @@
-# Openwalla APK Update Roadmap — Firewalla-Only Rebuild
+# Openwalla APK Update Roadmap — Reuse UI, Replace Backend
 
 ## Decision
 
-Yes — for a dedicated Firewalla standalone mobile client, it is cleaner to
-**remove the OpenWrt/LuCI backend and reuse the Openwalla UI/design system**,
-rather than maintaining two very different backends and hiding unsupported
-screens with capability flags everywhere.
+Keep the existing Openwalla Flutter **screens and UI**. The current app already
+has the desired interface, visual language, navigation, dialogs and widgets.
+Only the OpenWrt/LuCI code underneath should be replaced with the Firewalla
+standalone local API.
 
-This is a fork of the existing Openwalla Flutter app into a Firewalla
-standalone controller:
+This means:
 
-- Keep the Openwalla visual identity, app shell, widgets, themes and screens
-  that map to Firewalla features.
-- Remove LuCI/ubus/UCI RPC, OpenWrt setup/install scripts, SSH-based router
-  provisioning, OpenWrt package management, Wi-Fi radio management and other
-  OpenWrt-only behavior.
-- Replace the data layer with the Firewalla standalone local API.
-- Keep multiple saved **Firewalla routers** (name, address, administrator key,
-  HTTPS/self-signed setting, cached snapshot).
-- `openwalla-APK/` now lives inside the `firewalla` git repository, so use git
-  commits on the existing branch **`deekseekv4.1-Flash-1214`** for checkpoints.
-  Keep the original upstream Openwalla/OpenWrt project unchanged as the
-  fallback; this copy becomes the Firewalla-focused app.
+- **Reuse all existing screens, layouts, widgets, themes and visual components
+  under `lib/screens`, `lib/widgets`, `lib/design` and `lib/modules`.**
+- Replace the OpenWrt data layer under the screens:
+  - LuCI RPC, UCI, ubus, SSH provisioning and OpenWrt helper setup
+  - OpenWrt-shaped models and `AppState` logic
+  - OpenWrt-only management flows that have no Firewalla equivalent
+- Keep the same screen routes and visual behavior wherever possible.
+- Adapt data mapping inside screens/state only where Firewalla fields differ.
+- Remove OpenWrt-only screens/actions only at the end, after the shared screens
+  have been ported to Firewalla data.
+- Treat `openwalla-APK/` as part of the `firewalla` git repository on the
+  existing branch **`deekseekv4.1-Flash-1214`**. Commit and push after each
+  phase.
 
-### Why this is cleaner
+> Status note: the first Phase 1 attempt deleted the old screens to create a
+> clean app shell. That was reverted because it discarded the good UI. The UI
+> is restored from baseline commit `91c2ef5b9`; implementation restarts from
+> this screen-reuse plan.
 
-- One authentication model (admin key + `firewalla_session` cookie).
-- One set of router models, providers and errors.
-- No LuCI object/method compatibility layer.
-- No per-screen capability flags for OpenWrt-only features.
-- Smaller surface area, simpler tests and easier validation.
-- UI work can focus on matching the Firewalla/Openwalla dashboard designs
-  instead of maintaining two interaction models.
+### Why reuse the screens
 
-### Tradeoffs
-
-- This is not an incremental wrapper around the current `AppState`; the
-  LuCI-heavy `lib/state/app_state.dart` and `lib/services/api_service.dart`
-  need to be replaced or reduced.
-- OpenWrt-only screens are deleted/ported rather than preserved, so the
-  original app remains the place for OpenWrt users.
-- Some Firewalla features have no OpenWrt-screen equivalent (for example
-  device detail actions, VPN profile chooser, Notifications archive/filter),
-  so new Firewalla-native screens will be written with reused components.
+- The existing UI is the product design: dark navy theme, rounded cards,
+  charts, status colors, navigation, dialogs, toasts and animations.
+- Rewriting screens would lose visual consistency and duplicate work.
+- The real incompatibility is the backend: screens currently call LuCI-shaped
+  `AppState`/`IApiService` methods. Replace that data layer while keeping the
+  widget tree.
+- Firewalla standalone already exposes local APIs for the same domains; the
+  Flutter app becomes a native client for those endpoints.
 
 ---
 
-## Target application
-
-### Backend
-
-The app talks only to the Firewalla standalone local API:
-
-- Base URL: `http://<router-lan-ip>` or `https://<router-lan-ip>:<port>`
-  (support self-signed certificates consistently with the old app).
-- Authentication:
-  - `POST /v1/session` with `{"key":"<administrator-key>"}`.
-  - Session cookie `firewalla_session` stored per router.
-  - `X-Firewalla: 1` and JSON content type on POST requests.
-  - `/v1/session/keepalive`, `/v1/session/logout`.
-  - Handle 401 by prompting for the administrator key again.
-- Source of truth:
-  - `/dashboard/json/stats.json`
-  - feature endpoints under `/v1/...` described below.
-- No Encipher, Firewalla Cloud, LuCI RPC, UCI, ubus or SSH dependency.
-
-### App architecture
+## Target architecture
 
 ```text
 lib/
-  app/
-    app.dart                  # Material shell, theme, navigation
-    router_session.dart       # selected Firewalla router/session
-  design/
-    ...                       # reused Openwalla dark design system/tokens
-  models/
-    firewalla_router.dart     # id, name, address, admin key, TLS setting, cache
-    firewalla_snapshot.dart   # typed snapshot/interfaces/devices/links/policies
-    device.dart / alert.dart / quality.dart / flow.dart / rule.dart ...
+  design/                 # keep existing design system/tokens
+  widgets/                # keep existing reusable UI widgets (remove only
+                          # widgets coupled to OpenWrt-only behavior later)
+  screens/                # keep existing screens; change data wiring/source
+  models/                 # keep screen-facing models; add Firewalla DTOs /
+                          # converters
   services/
-    firewalla_client.dart     # HTTP, cookie jar, headers, errors, timeouts
-    firewalla_api.dart        # endpoint groups (auth, devices, quality, ...)
-    secure_store.dart         # admin keys + router profiles
-    snapshot_cache.dart       # per-router offline/stale cache
+    api_service.dart      # eventually replaced by Firewalla client / adapter
+    auth_service.dart     # Firewalla admin-key session instead of LuCI
+    firewalla_client.dart # new: cookie/session HTTP client
+    firewalla_api.dart    # new: endpoint groups and typed responses
+    router_service.dart   # keep multi-router UI; Firewalla router profiles
   state/
-    ... Riverpod providers notifiers
-  screens/
-    login/
-    dashboard/
-    notifications/
-    devices/
-    device_details/
-    network_performance/
-    flows/
-    rules/
-    groups/
-    quotas/
-    qos/
-    adblock/
-    family/
-    dns/
-    vpn/
-    network/
-    system/
-    settings/
-  widgets/
-    reused cards, gauges, charts, dialogs, status badges, navigation bars
+    app_state.dart        # keep public screen-facing API; port internals from
+                          # OpenWrt/LuCI to Firewalla domain by domain
 ```
 
-### What to keep from the current APK
+### Backend
 
-- Flutter project setup, Android/iOS build config, signing/release scripts.
-- Color palette, typography, rounded card design, navigation bar/tab shell,
-  dialogs, form controls, secure storage patterns.
-- Reviewer/mock mode idea (rebuilt around Firewalla mock data).
-- Multi-router picker and profile management UX.
-- Dashboard card/gauge/chart widgets where they fit Firewalla data.
-- Existing app tests as design references only; replace OpenWrt API tests.
+The app connects only to the Firewalla standalone local API:
 
-### What to remove
+- Base URL: `http://<router-lan-ip>` or `https://<router-lan-ip>:<port>`
+  - Support self-signed certificates consistently with the existing app.
+- Authentication:
+  - `POST /v1/session` with `{"key":"<administrator-key>"}`.
+  - Session cookie `firewalla_session` stored per router.
+  - `X-Firewalla: 1` and `Content-Type: application/json` on POST.
+  - `/v1/session/keepalive` and `/v1/session/logout`.
+  - 401 -> return to login/key prompt.
+- Snapshot/source of truth:
+  - `/dashboard/json/stats.json`
+  - feature endpoints under `/v1/...`
+- No Encipher, Firewalla Cloud, LuCI RPC, UCI, ubus or SSH dependency.
 
-- `lib/services/api_service.dart` LuCI RPC implementation and LuCI login.
-- `lib/services/auth_service.dart` LuCI session logic.
-- OpenWrt RPC ACL, router setup/install-job, SSH terminal/provisioning logic.
-- OpenWrt-specific screens and helpers that do not exist in Firewalla
-  standalone, including:
-  - Wi-Fi radio/SSID/repeater management
-  - OpenWrt package manager and router component deployment
-  - Router password/router setup wizard/SSH terminal (unless later replaced by
-    Firewalla administrator/session management)
-  - LuCI interface/UCI mutation screens
-  - Tor/Tailscale/OpenVPN/OpenWrt helpers that are not backed by Firewalla
-    endpoints
-  - OpenWrt-specific `openwrt-setup/` scripts and RPC ACL assets
-- OpenWrt-only tests and mocks.
-- Any cloud/remote tunnel logic not supported by Firewalla local API.
+### Screen reuse strategy
 
-Keep the original upstream Openwalla project intact; do not remove OpenWrt
-support from the upstream project.
+The existing screens depend heavily on `AppState` (`lib/state/app_state.dart`)
+and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
+
+1. Add `FirewallaClient`, `FirewallaApi`, Firewalla router model/session and
+   converters as new files alongside the existing interfaces.
+2. Keep all screen files intact initially and keep the app compiling.
+3. Move `AppState` domains one at a time from LuCI/UCI calls to Firewalla API
+   calls, preserving the getters, notifier fields and action methods the
+   screens already consume.
+4. Where Firewalla data differs, translate into screen-facing models or adjust
+   only that screen's binding/widgets while keeping its layout and visuals.
+5. Use feature availability / router type to hide or replace only screens with
+   no Firewalla equivalent at the end (for example OpenWrt Wi-Fi radio setup,
+   OpenWrt package manager, OpenWrt router setup/deployment).
+6. Keep `flutter analyze` and relevant screen/widget tests green after each
+   domain.
 
 ---
 
@@ -145,187 +104,152 @@ support from the upstream project.
 
 ### Phase 0 — Baseline and inventory
 
-- [ ] Stay on the existing branch `deekseekv4.1-Flash-1214` (do not create a
-      separate branch). Add the currently untracked `openwalla-APK/` folder to
-      git and commit the baseline before large deletions.
-- [ ] Record baseline: `flutter pub get`, `flutter analyze`, `flutter test`,
-      `flutter build apk --debug`.
-- [ ] Inventory every screen and service:
-  - Keep / port to Firewalla API / delete.
-- [ ] Decide whether to keep the existing Android application ID for update
-      continuity or use a separate Firewalla app ID.
-- [ ] Record the Firewalla API snapshot schema and endpoint fixtures from the
-      `firewalla` repository (`api/local-server.js`).
+- [x] Work on existing branch `deekseekv4.1-Flash-1214`; add and commit
+      `openwalla-APK/` baseline with roadmap.
+- [x] Baseline checks: `flutter pub get`, `flutter analyze`, `flutter test`
+      passed on the original app. (`flutter build apk --debug` remains
+      environment-dependent; Android cmdline-tools/licenses missing locally.)
+- [ ] Inventory each screen/service as **reuse as-is / reuse with Firewalla
+      binding / Firewalla replacement / OpenWrt-only remove later**.
+- [ ] Record Firewalla API endpoint/response fixtures from
+      `api/local-server.js`.
+- [ ] Decide whether to keep the existing Android application ID or use a
+      separate Firewalla app ID.
 
-### Phase 1 — Strip OpenWrt and build the clean shell
+### Phase 1 — Add Firewalla foundation without deleting UI
 
-- [ ] Replace `Router` model with Firewalla router profile:
-  - `id`, `name`, `address`, `adminKey` reference, `useHttps`, TLS options,
-    cached snapshot metadata.
-- [ ] Replace LuCI login with Firewalla administrator-key login:
-  - Address input and admin key input.
-  - HTTP/HTTPS protocol detection and self-signed certificate flow reuse.
-  - Test connection / show clear 401, 403, timeout and unreachable errors.
-- [ ] Implement `FirewallaClient`:
-  - Cookie jar for `firewalla_session`.
+- [ ] Keep all current `lib/screens`, `lib/widgets`, `lib/design` and
+      `lib/modules` files in place.
+- [ ] Add Firewalla router profile model/session storage alongside current
+      `Router`/`SecureStorageService`:
+  - `id`, `name`, `address`, `adminKey`, `useHttps`, cached snapshot metadata.
+- [ ] Add `FirewallaClient`:
+  - `POST /v1/session` with administrator key.
+  - `firewalla_session` cookie handling.
   - `X-Firewalla: 1` header on POST.
-  - JSON encoding/decoding, timeouts, 401 session-expiry event.
-  - Keepalive, logout and router switch/session cleanup.
-- [ ] Remove LuCI/UCI/ubus/SSH service code and OpenWrt setup assets.
-- [ ] Simplify main shell:
-  - Dashboard tab, Notifications, Devices, Network Performance, More/Settings.
-  - Shared dark Openwalla design, rounded cards, responsive layout.
-- [ ] Add per-router secure storage and migration note for old profiles.
+  - HTTP/HTTPS fallback, self-signed certificate acceptance flow.
+  - Keepalive, logout, 401 session expiry, friendly errors.
+- [ ] Add `FirewallaApi` endpoint groups and screen-facing DTO/converters.
+- [ ] Adapt existing login/router management UI to support Firewalla
+      administrator-key authentication while keeping the current visual
+      layout and navigation.
+- [ ] Add a Firewalla mock backend/fixture for reviewer mode and tests.
 
-### Phase 2 — Core data layer and mock fixture
+### Phase 2 — Core data layer inside existing `AppState`
 
-- [ ] Implement `FirewallaApi` endpoint groups with typed models:
-  - Snapshot, resources, status, devices, alerts, quality, flows, reports,
-    rules/groups/quotas/qos, adblock, VPN, network and system.
-- [ ] Add `AppState`/Riverpod providers for:
-  - selected router, session, snapshot polling (15 s), pull-to-refresh,
-    loading/error/offline states.
-- [ ] Add Firewalla mock backend for reviewer mode and widget tests:
-  - Sample devices (online/blocked/quarantined/offline), notifications,
-    quality samples, flows, rules, VPN profiles.
-- [ ] Add secure/stale snapshot cache per router for fast startup and offline
-      display.
+- [ ] Replace OpenWrt snapshot loading in `AppState` with Firewalla
+      `/dashboard/json/stats.json` polling (15 s) while keeping screen-visible
+      state/notifier behavior.
+- [ ] Add `/v1/system/resources`, `/v1/system/status`, `/v1/quality`,
+      `/v1/alerts`, `/v1/bandwidth/:name`, `/v1/traffic/*`, `/v1/app-usage/*`.
+- [ ] Port loading/error/offline/stale snapshot behavior without changing
+      screen layouts.
+- [ ] Keep pull-to-refresh and existing navigation/tab structure.
 
-### Phase 3 — Dashboard and Notifications
+### Phase 3 — Dashboard and Notifications screens
 
-- [ ] Dashboard:
+- [ ] Reuse existing Dashboard screen/widgets with Firewalla data:
   - Devices, Notifications, Rules summary cards.
-  - Network Performance timeline with current latency and hourly average
-    tooltips/labels.
-  - System Resources gauges (CPU, memory, load) from `/v1/system/resources`.
-  - Live traffic chart from `/v1/bandwidth/:name`.
-  - Network links summary from snapshot/status.
-- [ ] Notifications screen (`/v1/alerts`):
-  - Search events.
-  - Openwalla/Android-style colored notification cards.
-  - Dismiss/archive individual cards, mark all as read.
+  - Network Performance timeline and hover/focus/detail behavior.
+  - System Resources gauges.
+  - Live traffic chart and link summary.
+- [ ] Reuse existing Notifications screen with `/v1/alerts`:
+  - Search, colored notification cards, archive/read state.
+  - Mark all as read.
   - Show/hide archived notifications.
-  - Filter by New device / Latency / Internet connection.
-  - Unread count in navigation/banner.
+  - Filters for New device / Latency / Internet connection if matching the
+    current design.
+- [ ] Keep dashboard/notifications widget tests updated for Firewalla data.
 
 ### Phase 4 — Devices and Device Details
 
-- [ ] Devices page:
-  - Online / Blocked / Offline clickable filters and counts.
-  - Search by hostname/IP/MAC, sort by hostname/IP/status/usage.
-  - Status dots and blocked/quarantined card styling.
-- [ ] Device Details:
-  - Download/upload totals.
-  - Flows card with device flow count and navigation to `/v1/flows/:mac/:page`.
-  - IP/MAC copy actions, interface, vendor, type, last seen, groups, schedule,
-    identity/fingerprint evidence.
-  - Rename via pencil.
-  - Actions:
-    - Approve / Revoke & quarantine.
-    - Block/Unblock internet (`/v1/host/:mac/internet`).
-    - Quarantine/Release (`/v1/host/:mac/quarantine`).
-    - Edit schedule (`/v1/host/:mac/schedule`).
-    - Ad Block shortcut (`/v1/adblock`).
-    - VPN chooser shortcut (WireGuard/OpenVPN from `/v1/wgClient`,
-      `/v1/openvpn`).
-  - Busy states and confirmation dialogs.
-- [ ] Flows:
-  - Device/self target selector, live/history summary, paginated table,
-    traffic totals.
+- [ ] Reuse existing Devices screen with Firewalla snapshot devices:
+  - Online / Blocked / Offline counts and clickable filters.
+  - Search, sort, device cards, status styling.
+- [ ] Reuse/adapt Device Details screen:
+  - Download/upload, Flows card/count, IP/MAC, interface, vendor, type,
+    groups, schedule, identity evidence.
+  - Rename, approve/revoke, block/unblock internet, quarantine/release,
+    schedule, Ad Block, VPN chooser, flows.
+- [ ] Map actions to:
+  - `/v1/host/all`, `/v1/host/:mac/{name,schedule,internet,quarantine,approve,revoke}`
+  - `/v1/policy/new-devices`, `/v1/flows/:target/:page`, `/v1/adblock`
+- [ ] Reuse existing Flows screen and pagination with `/v1/flows`.
 
-### Phase 5 — Network Performance, speed and monitoring
+### Phase 5 — Network Performance and monitoring screens
 
-- [ ] Network Performance page:
-  - Network Timeline card with 12-hour hourly averages and hover/tap info.
-  - Recent Events card with latest event and event list.
-  - Ping Test card with Last 5 average, Min/Avg/Max and recent colored bars.
-  - Monitoring Settings modal/screen: source interface, ping/DNS target,
-    interval, Test now, Enable/Save, Pause.
-- [ ] Speed tests (`/v1/speed`) and LAN speed tests (`/v1/lan-test`).
-- [ ] Traffic and application usage reports (`/v1/traffic/*`,
-      `/v1/app-usage/*`).
-- [ ] Storage (`/v1/storage`), diagnostics (`/v1/system/diagnostics`), updates
-      (`/v1/system/updates`), reboot (`/v1/system/reboot`), administrators
-      (`/v1/administrators`), security events (`/v1/security-events`).
+- [ ] Reuse Network Performance screen/widgets:
+  - Network Timeline, Recent Events, Ping Test Min/Avg/Max and colored bars.
+  - Monitoring settings UI for source/target/interval/Test now/Enable/Pause.
+- [ ] Reuse Speed Tests and LAN speed UI with `/v1/speed`, `/v1/lan-test`.
+- [ ] Reuse Storage/Diagnostics/System Logs screens with `/v1/storage`,
+      `/v1/system/diagnostics`, `/v1/system/updates`, `/v1/security-events`.
+- [ ] Map reboot/settings to `/v1/system/reboot` and `/v1/administrators`.
 
-### Phase 6 — Rules, groups, quotas and QoS
+### Phase 6 — Rules, groups, quotas and QoS screens
 
-- [ ] Rules:
-  - `/v1/policy/rules`, `/v1/policy/preview`.
-  - Device/group/app/category/country/region/domain/IPv4/port rules.
-- [ ] Groups and schedules (`/v1/policy/groups`):
-  - Members, pause, access hours, bedtime.
-- [ ] Data quotas (`/v1/policy/quotas`).
-- [ ] Smart Queue (`/v1/policy/qos`).
-- [ ] Intrusion Detection (`/v1/policy/intrusion`), Active Protect
-      (`/v1/policy/protect`) and diagnostics (`/v1/policy/diagnose`).
+- [ ] Reuse existing Rules UI with `/v1/policy/rules`,
+      `/v1/policy/preview`, app/category/country/region/domain/IPv4/port
+      targets.
+- [ ] Reuse groups/parental/scheduler UI with `/v1/policy/groups` and
+      schedules.
+- [ ] Reuse Quotas UI with `/v1/policy/quotas`.
+- [ ] Reuse Smart Queue UI with `/v1/policy/qos`.
+- [ ] Reuse Intrusion/Active Protect UI with `/v1/policy/intrusion`,
+      `/v1/policy/protect`, `/v1/policy/diagnose`.
 
-### Phase 7 — DNS, Ad Block, Family and security
+### Phase 7 — DNS, Ad Block, Family and security screens
 
-- [ ] Ad Block (`/v1/adblock`):
-  - Status, mode, lists/subscriptions, domain decisions, reports.
-  - Per-device enable/exclusions.
-- [ ] Family protection and SafeSearch (`/v1/adblock`).
-- [ ] DoH (`/v1/adblock`).
-- [ ] DNS logs and retention (`/v1/adblock`).
-- [ ] Local DNS (`/v1/local-dns`).
-- [ ] Geo-blocking only if supported by the current Firewalla API; otherwise
-      leave it out until a backend endpoint exists.
+- [ ] Reuse Ad Block screen/reports/exclusions with `/v1/adblock`.
+- [ ] Reuse Family/SafeSearch screen with `/v1/adblock` family actions.
+- [ ] Reuse DoH/DNS Logs/Local DNS UI with `/v1/adblock`, `/v1/local-dns`.
+- [ ] Map geo-blocking only if Firewalla API exposes equivalent support.
 
-### Phase 8 — VPN
+### Phase 8 — VPN screens
 
-- [ ] WireGuard server (`/v1/wgServer`), client (`/v1/wgClient`), site-to-site
-      (`/v1/wgSite`).
-- [ ] OpenVPN server/client (`/v1/openvpn`).
-- [ ] Per-device/group VPN routing (`/v1/policy/vpn-routes`).
-- [ ] VPN kill switch state.
-- [ ] Device VPN chooser matching the web UI:
-  - Off.
-  - Configured WireGuard profile.
-  - Configured OpenVPN profile.
-  - Others... -> WireGuard/OpenVPN settings.
+- [ ] Reuse VPN screen for WireGuard server/client/site-to-site and OpenVPN:
+  - `/v1/wgServer`, `/v1/wgClient`, `/v1/wgSite`, `/v1/openvpn`
+- [ ] Reuse VPN routing/kill switch UI with `/v1/policy/vpn-routes`.
+- [ ] Add/adapt Device Details VPN chooser:
+  - Off / configured WireGuard / configured OpenVPN / Others...
   - Selecting one disconnects the other; Off disconnects both.
 
-### Phase 9 — Network configuration
+### Phase 9 — Network configuration screens
 
-- [ ] Interfaces/address/link state from snapshot + `/v1/system/status`.
-- [ ] VLANs (`/v1/vlans`).
-- [ ] NAT/port forwarding (`/v1/nat`).
-- [ ] IPv6 (`/v1/ipv6`).
-- [ ] Addressing — DHCP reservations and static routes (`/v1/addressing`).
-- [ ] WAN failover (`/v1/standby`) and policy-based routing
-      (`/v1/policy/routes`).
-- [ ] WAN dashboard access (`/v1/wan-web`).
+- [ ] Reuse Interfaces/Network screen with snapshot + `/v1/system/status`.
+- [ ] Reuse VLANs (`/v1/vlans`), NAT (`/v1/nat`), IPv6 (`/v1/ipv6`),
+      Addressing (`/v1/addressing`), WAN failover (`/v1/standby`), routing
+      (`/v1/policy/routes`), WAN web access (`/v1/wan-web`).
+- [ ] Remove OpenWrt-only network screens/controls only where no Firewalla
+      equivalent exists.
 
-### Phase 10 — UX polish, offline and tests
+### Phase 10 — Remove OpenWrt-only code and finish offline/UX
 
-- [ ] Match Openwalla/Android design consistently across all ported screens.
-- [ ] Session expiry, router offline, stale snapshot and reconnect UX.
-- [ ] Multi-router switching with isolated caches and cookies.
-- [ ] Clear empty/error states for unsupported or unavailable features.
-- [ ] Widget/unit/integration tests:
-  - Login/session/401.
-  - Dashboard and notifications.
-  - Devices/actions/VPN chooser.
-  - Network Performance settings.
-  - Rules/groups/quotas/QoS.
-  - Firewalla mock fixture.
-- [ ] Remove/replace obsolete OpenWrt tests; keep design regression coverage.
+- [ ] Delete dead LuCI/UCI/ubus/SSH services, OpenWrt setup helpers,
+      `openwrt-setup/`, OpenWrt-only tests and unused models after domains are
+      ported.
+- [ ] Remove/hide screens with no Firewalla equivalent (Wi-Fi radio setup,
+      package manager, OpenWrt router setup/component deployment, etc.).
+- [ ] Keep Openwalla dark theme, screen layout, dialogs, animations, navigation
+      and reusable widgets intact.
+- [ ] Offline/stale snapshot caching per router; session expiry recovery; clear
+      errors and empty states.
+- [ ] Widget/unit/integration tests for reused screens with Firewalla mock
+      fixture and real-router smoke checks.
 
 ### Phase 11 — Build and release
 
 - [ ] `flutter analyze`
 - [ ] `flutter test`
 - [ ] `flutter build apk --debug`
-- [ ] Validate against a real Ubuntu Firewalla standalone router on LAN.
-- [ ] Sign and build release APK/AAB per `RELEASING.md`.
+- [ ] Validate on a real Firewalla standalone Ubuntu router on LAN.
+- [ ] Sign/build release APK/AAB per `RELEASING.md`.
 - [ ] Update README, screenshots, privacy/security notes and release notes.
-- [ ] Publish release builds/source archive as appropriate and keep the
-      OpenWrt app separate.
+- [ ] Commit and push each phase on `deekseekv4.1-Flash-1214`.
 
 ---
 
-## Endpoint map
+## Firewalla endpoint map
 
 | Area | Firewalla endpoints |
 |---|---|
@@ -344,43 +268,33 @@ support from the upstream project.
 | VPN | `/v1/wgServer`, `/v1/wgClient`, `/v1/wgSite`, `/v1/openvpn`, `/v1/policy/vpn-routes` |
 | Network | `/v1/vlans`, `/v1/nat`, `/v1/ipv6`, `/v1/addressing`, `/v1/standby`, `/v1/policy/routes`, `/v1/wan-web` |
 
+No Firewalla backend changes are required for the first pass unless a screen
+needs data not exposed; add endpoints only when necessary and keep everything
+local/no-cloud.
+
 ---
 
 ## How we will execute it
 
-1. **Use git on the existing branch** — stay on
-   `deekseekv4.1-Flash-1214`, add `openwalla-APK/` to git and commit a baseline
-   before deleting OpenWrt code.
-2. **Cut the backend cleanly** — replace `api_service.dart`,
-   `auth_service.dart`, `Router` and `app_state.dart` LuCI assumptions with
-   `FirewallaClient`/`FirewallaApi` and Firewalla models. Prefer deleting dead
-   OpenWrt code over leaving disabled branches.
-3. **Keep the visual layer** — copy the design system, widgets and useful
-   screen layouts; rebuild data wiring around the snapshot/providers.
-4. **Ship one slice early** — login + dashboard + notifications + devices +
-   device details + network performance, against the Firewalla mock fixture and
-   a real router.
-5. **Add feature groups in order** — rules/groups/quotas/QoS → DNS/Ad
-   Block/Family → VPN → network configuration → system/admin.
-6. **Test as we go** — mock fixture unit/widget tests, OpenWrt regression not
-   needed for the new app, real-router smoke checks, then release build.
+1. **Stay on `deekseekv4.1-Flash-1214`** and commit/push each phase.
+2. **Keep all screens and UI files**; do not delete UI to simplify the port.
+3. **Add Firewalla client/API/models first**, behind the existing screen state.
+4. **Port `AppState`/services domain by domain**, preserving screen-facing
+   getters/actions and widget layouts.
+5. **Start with Dashboard + Notifications + Devices + Device Details +
+   Network Performance**, using a Firewalla mock fixture and real router.
+6. **Continue domains in phases** (rules/groups/quotas/QoS, DNS/adblock,
+   VPN, network config, system/admin).
+7. **Delete only dead OpenWrt-specific code and non-mappable screens at the
+   end**, after all shared screens work on Firewalla.
 
-### Immediate first tasks
+### Immediate next tasks
 
-- [ ] On the existing `deekseekv4.1-Flash-1214` branch, add and commit the
-      initial `openwalla-APK/` baseline (it is currently untracked).
-- [ ] Run baseline Flutter checks.
-- [ ] Write a short keep/delete screen inventory.
-- [ ] Implement Firewalla router model + administrator-key login + session
-      client.
-- [ ] Build the Firewalla dashboard data provider and mock fixture.
-- [ ] Port the Dashboard and Notifications screens first.
-
-## Open decisions
-
-- Whether to keep the same Android application ID (update path for existing
-  users) or publish a separate Firewalla app ID.
-- Final app name and branding for the Firewalla-only variant.
-- Whether to preserve any OpenWrt features in the new app at all (recommended:
-  no; use the original Openwalla app for OpenWrt).
-- Minimum Firewalla router version/snapshot schema to support.
+- [ ] Confirm the screen reuse inventory (`lib/screens` files list).
+- [ ] Add Firewalla router/session/client/API files without removing existing
+      OpenWrt files.
+- [ ] Wire Firewalla login option into existing login/manage-router UI while
+      keeping the layout.
+- [ ] Build snapshot/resources/alerts/quality mapping consumed by existing
+      Dashboard/Notifications/Devices screens.
+- [ ] Add Firewalla mock fixture and first widget tests.
