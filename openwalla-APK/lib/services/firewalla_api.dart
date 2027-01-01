@@ -1,3 +1,5 @@
+import 'package:openwalla/models/firewalla_quality.dart';
+import 'package:openwalla/models/firewalla_snapshot.dart';
 import 'package:openwalla/services/firewalla_client.dart';
 
 class FirewallaApi {
@@ -9,6 +11,10 @@ class FirewallaApi {
     final result = await client.getJson('/dashboard/json/stats.json');
     if (result is Map) return Map<String, dynamic>.from(result);
     return <String, dynamic>{};
+  }
+
+  Future<FirewallaSnapshot> snapshot() async {
+    return FirewallaSnapshot.fromJson(await stats());
   }
 
   Future<Map<String, dynamic>> resources() async {
@@ -27,6 +33,10 @@ class FirewallaApi {
     final result = await client.getJson('/v1/quality');
     if (result is Map) return Map<String, dynamic>.from(result);
     return <String, dynamic>{};
+  }
+
+  Future<FirewallaQuality> qualityData() async {
+    return FirewallaQuality.fromJson(await quality());
   }
 
   Future<List<dynamic>> alerts() async {

@@ -142,8 +142,16 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 - [x] Tests: Firewalla client auth/cookie/header tests and router/model tests
       pass; `flutter analyze` clean.
 
-### Phase 2 — Core data layer inside existing `AppState`
+### Phase 2 — Core Firewalla models, mock fixture and `AppState` bridge
 
+- [x] Typed Firewalla models:
+  - `FirewallaSnapshot`, `FirewallaDevice`, `FirewallaInterface`,
+    `FirewallaLink`; `toClient()` conversion to existing `Client`.
+  - `FirewallaQuality`, `FirewallaQualitySample`, `FirewallaQualityConfig`.
+  - `FirewallaApi.snapshot()` and `FirewallaApi.qualityData()`.
+- [x] Local Firewalla mock fixture (`lib/services/firewalla_mock.dart`) with
+      sample devices, blocked/quarantined state, resources, quality samples
+      and notifications.
 - [ ] Replace OpenWrt snapshot loading in `AppState` with Firewalla
       `/dashboard/json/stats.json` polling (15 s) while keeping screen-visible
       state/notifier behavior.
