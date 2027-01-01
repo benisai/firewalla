@@ -1438,3 +1438,33 @@ body :is(main,.brand.bar){max-width:calc(860px / var(--density))}
   }
   body #deviceDialog{width:min(610px,calc(100% - 16px))}
 }
+
+/* Geo-Blocking uses the dashboard's cards and a searchable selection sheet. */
+#geoFields{margin-bottom:14px}
+#geoFields label{flex:1 1 210px;min-width:0}
+#geoFields select{width:100%}
+body[data-page=geo] .featureCard #geoPower:checked{background:var(--blue);border-color:var(--blue)}
+#geoChoose{width:100%;text-align:left;background:#131e30;padding:11px 14px}
+#geoChoose::after{content:'▾';float:right}
+#geoChips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+#geoChips button{background:#173453;color:#9cceff;border:1px solid #345880;min-height:32px}
+#geoEditor #geoApply{flex:1}
+#geoPicker,#geoConfirm{
+  width:min(490px,96%);max-height:85dvh;padding:18px;color:var(--text);
+  background:var(--card);border:1px solid var(--border);border-radius:var(--radius)
+}
+:is(#geoPicker,#geoConfirm)::backdrop{background:rgba(4,9,18,.72)}
+#geoPicker[open]{display:flex;flex-direction:column;gap:12px}
+#geoPicker h2{flex:1}
+#geoSearch{width:100%;min-height:42px;background:#131e30}
+#geoList{overflow-y:auto;overscroll-behavior:contain;min-height:0}
+#geoList label{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer}
+#geoList label:has(:checked){color:#87c5ff;background:#192e45}
+#geoList small{width:26px;flex:none;font-weight:700}
+#geoList input{margin:0 0 0 auto;width:18px;height:18px;accent-color:var(--blue);flex:none}
+#geoList:not(:has(label:not([hidden])))::before{content:'No matching locations';color:var(--muted)}
+#geoSummary{overflow-wrap:anywhere;margin:14px 0;color:var(--muted)}
+#geoDone,#geoSave{background:#167de7;border-color:#2686eb;min-height:42px;border-radius:20px}
+@media(max-width:540px){
+  #geoPicker{width:100%;max-width:100%;margin:auto 0 0;border-radius:18px 18px 0 0;padding:15px 14px calc(16px + env(safe-area-inset-bottom))}
+}

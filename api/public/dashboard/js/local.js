@@ -235,6 +235,7 @@ function refreshPage() {
   if (page === 'quotas') renderQuotas();
   if (page === 'qos') renderQueue();
   if (page === 'rules') renderRules();
+  if (page === 'geo') renderGeo();
   if (page === 'quality') refreshQuality();
   if (page === 'speed') {
     refreshSpeed();
@@ -253,6 +254,7 @@ function route() {
   detailMac=/^#\/devices\/((?:[0-9a-f]{2}:){5}[0-9a-f]{2})$/i.exec(location.hash)?.[1].toUpperCase();
   const link = navLinks.find(a=>a.hash === (detailMac?'#/devices':location.hash)) || navLinks[0];
   const previous = page;
+  if (previous === 'geo' && link.hash!=='#/geo') resetGeo();
   if (previous === 'devices') deviceScroll = window.scrollY;
   page = detailMac?'device':link.hash.slice(2);
   if (page==='vpn-routing') vpnState=null;
@@ -411,6 +413,8 @@ function session(active) {
     queueDirty=false;
     el('queueForm').reset();
     for (const id of ['queueRows','queueStatus','queueResult']) el(id).replaceChildren();
+    resetGeo();
+    geoScope.replaceChildren();
     ruleDialog.close();
     ruleEdit=null;
     el('ruleForm').reset();
@@ -1745,6 +1749,148 @@ function ruleScopes() {
     choices.set(mac,(data.savedNames?.[mac]||'Offline')+' · '+mac);
   return choices;
 }
+// Edit only one scope and one geographic rule type at a time. Keep drafts
+// separate from the live status so polling cannot silently rebase an edit.
+const firewallLabel='Firewall · All devices';
+let geoDraft, geoSelection;
+const geoScope=el('geoScope'), geoType=el('geoType'), geoPower=el('geoPower');
+function resetGeo() {
+  geoDraft=geoSelection=null;
+  el('geoPicker').close();
+  el('geoConfirm').close();
+  for (const id of ['geoResult','geoSummary','geoList','geoChips','geoStatus']) el(id).replaceChildren();
+  el('geoSearch').value='';
+}
+function geoNames() {
+  return geoType.value==='country'?data.catalog.countries:data.catalog.regions;
+}
+function geoLabel(code) {
+  return geoNames()[code]+(geoType.value==='country'?' ('+code+')':'');
+}
+function renderGeo() {
+  const {revision,items}=ruleState(), scopes=new Map([['firewall',firewallLabel],...ruleScopes()]);
+  const scope=geoDraft?.scope||geoScope.value, type=geoType.value;
+  const available=!!(data.blocks && data.catalog && scopes.size);
+  if (!geoDraft?.dirty && !geoSelection) {
+    geoScope.replaceChildren(...Array.from(scopes,([id,label])=>new Option(label,id)));
+    if (scopes.has(scope)) geoScope.value=scope;
+  }
+  geoScope.disabled=geoType.disabled=geoPower.disabled=!available||ruleSaving;
+  el('geoCoverage').textContent=geoScope.value==='firewall'?
+    'All current and future devices, including routed VLANs. Outbound IPv4 only. IPv6 and traffic from the router are unaffected.':
+    'Outbound IPv4 for this device or group. On dual-stack networks the existing policy also restricts IPv6 forwarding for these clients.';
+  const rows=items.filter(r=>r.scope===geoScope.value && r.type===type);
+  const active=rows.filter(r=>!r.disabled).length;
+  const group=groupState().items.find(g=>'tag:'+g.uid===geoScope.value);
+  const noun=type==='country'?'countries':'regions';
+  el('geoStatus').textContent=!available ? (!data.blocks?'Device controls unavailable.':'Connect a LAN device or create a group first.') :
+    active+' of '+rows.length+' '+type+' rules enabled for this selection. '+
+    (group&&!group.members.length?'Empty group — no traffic affected. ':'')+items.length+' / 128 custom rules used.';
+  if (!available) {
+    el('geoState').textContent='Protection unavailable';
+    geoPower.checked=false;
+    el('geoEditor').hidden=true;
+    return;
+  }
+  if (!geoDraft?.dirty && !geoSelection) geoDraft={scope:geoScope.value,type,revision,targets:new Set(rows.map(r=>r.target)),enabled:active>0};
+  const d=geoDraft, stale=d.revision!==revision||!scopes.has(d.scope);
+  geoPower.checked=d.enabled;
+  el('geoState').textContent=d.dirty ? (d.enabled?'Enable protection':'Pause protection')+' · Pending' :
+    active?'Protection enabled':'Protection off';
+  el('geoEditor').hidden=!d.enabled&&!rows.length;
+  el('geoHeading').textContent=el('geoTitle').textContent='Blocked '+noun;
+  el('geoChoose').textContent='Select '+noun+' · '+d.targets.size;
+  el('geoChoose').disabled=!d.enabled||ruleSaving||stale;
+  el('geoChips').replaceChildren();
+  for (const code of d.targets) {
+    const chip=document.createElement('button');
+    chip.textContent=geoLabel(code);
+    if (!d.dirty && rows.some(r=>r.target===code&&r.disabled)) chip.append(' · Paused');
+    chip.disabled=!d.enabled||ruleSaving||stale;
+    if (!chip.disabled) {
+      chip.setAttribute('aria-label','Remove '+geoLabel(code));
+      chip.append(' ×');
+      chip.onclick=()=>{ d.targets.delete(code); d.dirty=true; renderGeo(); };
+    }
+    el('geoChips').append(chip);
+  }
+  const over=items.length-rows.length+d.targets.size>128;
+  el('geoHint').textContent=stale?'Rules changed. Reset to load the current list.':
+    !d.enabled?'Turning protection off keeps this list for later.':
+    over?'Too many selections. The router supports 128 custom rules in total.':
+    'Applying enables every selection, including paused entries, and removes unselected entries in this list.';
+  el('geoApply').disabled=ruleSaving||stale||!d.dirty||(d.enabled?(over||(!rows.length&&!d.targets.size)):!active);
+  el('geoReset').disabled=ruleSaving||!d.dirty;
+}
+geoScope.onchange=geoType.onchange=el('geoReset').onclick=()=>{ resetGeo(); renderGeo(); };
+geoPower.onchange=()=>{
+  geoDraft.enabled=geoPower.checked;
+  geoDraft.dirty=geoPower.checked||ruleState().items.some(r=>r.scope===geoDraft.scope&&r.type===geoDraft.type&&!r.disabled);
+  el('geoResult').textContent='';
+  renderGeo();
+};
+function geoCount() { el('geoDone').textContent='Done · '+geoSelection.size+' selected'; }
+el('geoChoose').onclick=()=>{
+  geoSelection=new Set(geoDraft.targets);
+  el('geoSearch').value='';
+  const list=el('geoList');
+  list.replaceChildren();
+  for (const [code,name] of Object.entries(geoNames()).sort((a,b)=>a[1].localeCompare(b[1]))) {
+    const label=document.createElement('label'), input=document.createElement('input');
+    const tag=document.createElement('small');
+    tag.textContent=geoType.value==='country'?code:'';
+    input.type='checkbox';
+    input.value=code;
+    input.checked=geoSelection.has(code);
+    input.onchange=()=>{
+      if (input.checked) geoSelection.add(code); else geoSelection.delete(code);
+      geoCount();
+    };
+    label.append(tag,name,input);
+    label.dataset.search=(name+' '+code).toLowerCase();
+    list.append(label);
+  }
+  geoCount();
+  el('geoPicker').showModal();
+  list.scrollTop=0;
+};
+el('geoSearch').oninput=event=>{
+  const query=event.target.value.trim().toLowerCase();
+  for (const label of el('geoList').children) label.hidden=!label.dataset.search.includes(query);
+};
+el('geoClear').onclick=()=>{
+  geoSelection.clear();
+  for (const input of el('geoList').querySelectorAll('input')) input.checked=false;
+  geoCount();
+};
+el('geoPicker').onclose=()=>{
+  geoSelection=null;
+  if (page==='geo' && data) renderGeo();
+};
+el('geoCancel').onclick=()=>el('geoPicker').close();
+el('geoDone').onclick=()=>{
+  geoDraft.dirty=true;
+  geoDraft.targets=geoSelection;
+  el('geoResult').textContent='';
+  el('geoPicker').close();
+  renderGeo();
+};
+el('geoApply').onclick=()=>{
+  const {scope,type,enabled,targets}=geoDraft;
+  const change=!enabled?'Pause all saved '+type+' rules':!targets.size?'Delete all saved '+type+' rules':
+    'Replace the '+type+' list and enable '+Array.from(targets,geoLabel).join(', ');
+  el('geoSummary').textContent=change+' for '+(scope==='firewall'?firewallLabel:ruleScopes().get(scope))+'? '+el('geoCoverage').textContent;
+  el('geoConfirm').showModal();
+};
+el('geoBack').onclick=()=>el('geoConfirm').close();
+el('geoSave').onclick=async()=>{
+  el('geoConfirm').close();
+  const {revision,scope,type,targets,enabled}=geoDraft;
+  const uids=ruleState().items.filter(r=>r.scope===scope&&r.type===type).map(r=>r.uid);
+  const edit=enabled?{revision,scope,geography:type,targets:[...targets]}:{revision,uids,operation:'disable'};
+  await saveRule(edit,false,true);
+};
+
 let queueDirty=false,queueRevision=0,queueSaving=false;
 function queueRequired() {
   el('queueDown').required=el('queueUp').required=el('queueEnabled').checked;
@@ -1847,6 +1993,7 @@ function renderRules() {
   if (clients.has(prior)) select.value=prior;
   if (prior!==select.value) clearTrace();
   el('traceRun').disabled=!data.blocks||!clients.size;
+  if (items.some(r=>r.scope==='firewall')) scopes.set('firewall',firewallLabel);
   const search=el('ruleSearch').value.trim().toLowerCase(),filter=el('ruleFilter').value;
   visibleRules=[];
   el('newRule').disabled=!data.blocks||!scopes.size||ruleSaving||items.length>=128;
@@ -1929,6 +2076,14 @@ el('catalogTarget').onchange=describeCatalog;
 function ruleFields(selected) {
   const type=el('ruleType').value;
   const target=el('ruleTarget');
+  const scopes=el('ruleScope');
+  const global=scopes.querySelector('option[value="firewall"]');
+  if (type==='country'||type==='region') {
+    if (!global) scopes.add(new Option(firewallLabel,'firewall'));
+  } else if (global) {
+    if (scopes.value==='firewall') scopes.value='';
+    global.remove();
+  }
   const preset=['app','category','country','region'].includes(type);
   el('targetLabel').hidden=target.disabled=preset||type==='port';
   target.required=!target.disabled;
@@ -1972,6 +2127,7 @@ function openRule(uid=null,value={type:'domain',action:'block',protocol:'any'}) 
   el('ruleHeading').textContent=uid?'Edit rule':'New rule';
   el('ruleError').textContent='';
   const options=ruleScopes();
+  if (value.scope==='firewall') options.set('firewall',firewallLabel);
   if (value.scope&&!options.has(value.scope)&&!value.scope.startsWith('tag:')) options.set(value.scope,value.scope);
   const select=el('ruleScope');
   select.replaceChildren(new Option('Select a device or group',''));
@@ -1993,25 +2149,30 @@ el('ruleForm').onsubmit=e=>{
     protocol:el('ruleProtocol').value,port:el('rulePort').value.trim(),disabled:!el('ruleEnabled').checked};
   saveRule({...ruleEdit,value},true);
 };
-async function saveRule(edit,modal=false) {
+async function saveRule(edit,modal=false,geo=false) {
   if (ruleSaving) return;
   ruleSaving=true;
   ruleDialog.inert=true;
-  const result=el(modal?'ruleError':'ruleResult');
+  if (geo) renderGeo();
+  const result=el(geo?'geoResult':modal?'ruleError':'ruleResult');
   result.textContent='';
   try {
     const res=await api('/v1/policy/rules',edit);
     if (res.status===401) return session(false);
     if (res.status===409) {
       ruleDialog.close();
-      el('ruleResult').textContent='Rules changed. Check the current list before editing.';
+      if (geo) resetGeo();
+      el(geo?'geoResult':'ruleResult').textContent='Rules changed. Check the current list before editing.';
     } else if (!res.ok) {
       result.textContent=res.status===400?'Check the device, destination, ports and rule limits.':'Could not apply the change. Check the policy service.';
       return;
     } else {
       ruleDialog.close();
       clearTrace();
-      el('ruleResult').textContent=edit.uids?'Updated '+edit.uids.length+' rules.':edit.value?'Rule saved.':'Rule deleted.';
+      if (geo) {
+        resetGeo();
+        result.textContent='Geographic rules updated.';
+      } else el('ruleResult').textContent=edit.uids?'Updated '+edit.uids.length+' rules.':edit.value?'Rule saved.':'Rule deleted.';
     }
   } catch { result.textContent='Could not verify the change. Refresh the list.'; }
   finally {

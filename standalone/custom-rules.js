@@ -41,6 +41,27 @@ function validate(v) {
     throw Error('Expected a hostname');
 }
 function change(state,edit,groups,known,validMac) {
+  // Replace one geographic list through the same validator and policy transaction
+  // as Rules. Keep existing IDs and never touch a different scope or rule type.
+  if (exact(edit,['revision','scope','geography','targets'])) {
+    const {revision,scope,geography:type,targets}=edit;
+    if (revision!==state.revision || !geo.managed({type}) || typeof scope!=='string' ||
+        !Array.isArray(targets) || targets.length>128 || new Set(targets).size!==targets.length)
+      throw Error('Invalid geographic list');
+    const remaining=new Set(targets);
+    let next=state;
+    const write=(uid,value)=>{
+      next=change(next,{revision:next.revision,uid,value},groups,known,validMac);
+    };
+    for (const {uid,...rule} of state.items) {
+      if (rule.scope!==scope || rule.type!==type) continue;
+      if (!remaining.delete(rule.target)) write(uid,null);
+      else if (rule.disabled) write(uid,{...rule,disabled:false});
+    }
+    for (const target of remaining)
+      write(null,{scope,type,target,action:'block',disabled:false,port:'',protocol:'any'});
+    return next;
+  }
   if (exact(edit,['revision','uids','operation'])) {
     const {revision,uids,operation}=edit;
     if (state.revision!==revision || !['enable','disable','delete'].includes(operation) ||
@@ -65,7 +86,9 @@ function change(state,edit,groups,known,validMac) {
   const revision=state.revision+1;
   if (value!==null) {
     validate(value);
-    if (value.scope.startsWith(Policy.TAG_PREFIX)) {
+    if (value.scope==='firewall') {
+      if (!geo.managed(value)) throw Error('Expected a geographic block');
+    } else if (value.scope.startsWith(Policy.TAG_PREFIX)) {
       if (!groups.items.some(g=>Policy.TAG_PREFIX+g.uid===value.scope)) throw Error('Unknown group');
     } else if (!validMac(value.scope)||value.scope!==value.scope.toUpperCase()||
       (known && !known.has(value.scope) && old?.scope!==value.scope)) throw Error('Unknown device');
@@ -128,9 +151,12 @@ function orderedRules(state,groups,validMac) {
   for (const {uid,...v} of state.items) {
     validate(v);
     const group=v.scope.startsWith(Policy.TAG_PREFIX);
-    const members=group?groups.items.find(g=>Policy.TAG_PREFIX+g.uid===v.scope)?.members||[]:[v.scope];
-    if (!members.every(validMac)) throw Error('Invalid rule MAC');
-    const rule=Object.assign(new Policy(),{uid,...v,scope:group?undefined:members,tag:group?[v.scope]:undefined,members});
+    // Firewalla orders rules without a scope or tag after device and group
+    // exceptions. Like manual global rules, emit one match without a MAC.
+    const global=v.scope==='firewall' && geo.managed(v);
+    const members=global?[null]:group?groups.items.find(g=>Policy.TAG_PREFIX+g.uid===v.scope)?.members||[]:[v.scope];
+    if (!global && !members.every(validMac)) throw Error('Invalid rule MAC');
+    const rule=Object.assign(new Policy(),{uid,...v,scope:global||group?undefined:members,tag:group?[v.scope]:undefined,members});
     if (rule.isDisabled()) continue;
     if (apps.managed(v)) {
       rule.action='app_block';
@@ -156,7 +182,8 @@ function expand(state,groups,cache,validMac) {
     const targets=destinations(r,cache);
     const protocols=r.protocol!=='any'?[r.protocol]:r.port?['tcp','udp']:[null];
     for (const mac of r.members) for (const target of targets) for (const proto of protocols) {
-      const rule=new Rule().chn('FIREWALLA_POLICY').mdl('mac','--mac-source '+mac);
+      const rule=new Rule().chn('FIREWALLA_POLICY');
+      if (mac!==null) rule.mdl('mac','--mac-source '+mac);
       if (r.type==='domain' && !isIPv4(target)) throw Error('Invalid mapping');
       if (geo.managed(r)) rule.set(geo.setName(r),'dst');
       else if (target) rule.dst(target);

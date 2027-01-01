@@ -40,6 +40,8 @@ test('trace covers stale DNS, geographic matches, timed holds and threat address
   const result=trace(q,state,[]);
   assert.equal(result.notes.length,1);
   assert.equal(result.matches[0].detail,'US any');
+  state.custom.items[1].scope='firewall';
+  assert.equal(trace(q,state,[]).matches[0].source,'Rule #2 · Firewall');
   state.protect={mode:'block',targets:[ip]};
   state.containment=[{mac,host:ip,until:100}];
   assert.equal(trace(q,state,[],99).matches[0].source,'Intrusion prevention');

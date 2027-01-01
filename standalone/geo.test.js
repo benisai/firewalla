@@ -79,3 +79,38 @@ test('install once, preserve old sets on failed replacement, remove after last r
   active.add(geo.setName(rule));
   assert.throws(()=>geography.prepare(new Set([geo.setName(rule)])),/already in use/);
 });
+
+test('geographic list edits preserve IDs, unrelated rules and scopes, and reject invalid batches',()=>{
+  const groups={items:[{uid:'1',members:[mac]}]};
+  const known=new Set([mac]);
+  const state={revision:3,items:[{...region,uid:'1'},{...rule,uid:'2',disabled:true},{...rule,uid:'3',scope:'tag:1'}]};
+  const edit={revision:3,scope:mac,geography:'country',targets:['AD','CA','US']};
+  const apply=(input,request)=>custom.change(input,request,groups,known,validMac);
+  const next=apply(state,edit);
+  assert.deepEqual(next.items.map(r=>r.uid),['1','2','3','5','6']);
+  assert.equal(next.items[1].disabled,false);
+  assert.equal(state.items[1].disabled,true);
+  assert.throws(()=>apply(next,edit));
+  for (const bad of [{targets:['CA','ZZ']},{targets:['CA','CA']},{scope:'tag:99'},{geography:'ip'}])
+    assert.throws(()=>apply(state,{...edit,...bad}));
+  assert.deepEqual(apply(next,{...edit,revision:next.revision,targets:[]}).items,[state.items[0],state.items[2]]);
+  const group=apply(state,{...edit,scope:'tag:1',geography:'region',targets:['asia']});
+  assert.equal(group.items.at(-1).target,'asia');
+  assert.equal(group.items.length,3);
+});
+
+test('firewall geography covers unknown clients after specific exceptions without denying all IPv6',()=>{
+  const groups={items:[{uid:'1',members:[mac]}]};
+  const edit={revision:0,scope:'firewall',geography:'country',targets:['US']};
+  const state=custom.change(custom.empty,edit,groups,new Set(),validMac);
+  const lines=custom.expand(state,groups,{},validMac);
+  assert.deepEqual(lines,['-A FIREWALLA_POLICY -m set --match-set '+geo.setName(state.items[0])+' dst -j DROP']);
+  assert.deepEqual(require('./ipv6').restricted({custom:state}),[]);
+  assert.deepEqual(require('./ipv6').policies(lines.join('\n')),[]);
+  const allow={...rule,action:'allow',target:'8.8.8.8',type:'ip'};
+  const both={items:[...state.items,{...allow,scope:'tag:1'},allow]};
+  assert.deepEqual(custom.expand(both,groups,{},validMac).map(l=>l.split(' ').at(-1)),['RETURN','RETURN','DROP']);
+  assert.throws(()=>custom.change(custom.empty,{revision:0,uid:null,value:{...allow,scope:'firewall'}},groups,null,validMac));
+  const paused=custom.change(state,{revision:1,uids:['1'],operation:'disable'},groups,null,validMac);
+  assert.deepEqual(custom.expand(paused,groups,{},validMac),[]);
+});

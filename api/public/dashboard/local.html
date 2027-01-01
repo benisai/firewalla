@@ -53,6 +53,7 @@
     <a href="#/family" aria-label="Family"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M8 10q0-4 4-1 4-3 4 1 0 2-4 6-4-4-4-6Z"/></svg>Family</a>
     <a href="#/local-dns" aria-label="Local DNS"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v7H4zM4 14h16v7H4zM7 6h2m-2 11h2M12 10v4"/></svg>Local DNS</a>
     <a href="#/dns" aria-label="DNS Logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 11h9M3 17h6M19 17l4 4"/><circle cx="16" cy="14" r="4"/></svg>DNS Logs</a>
+    <a href="#/geo" aria-label="Geo-Blocking"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>Geo-Blocking</a>
     <a href="#/rules" aria-label="Rules"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M8 12l3 3 5-6"/></svg>Rules</a>
     <div class="navLabel">Monitoring</div>
     <a href="#/quality" aria-label="Network Performance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Network Performance</a>
@@ -1081,6 +1082,43 @@
         <tbody id="interfaces"></tbody>
       </table></div>
     </section>
+
+  <section class="panel" data-pages="geo" hidden>
+    <h2>Outbound protection</h2>
+    <div class="bar" id="geoFields">
+      <label>Apply to<select id="geoScope"></select></label>
+      <label>Block by<select id="geoType"><option value="country">Country or territory</option><option value="region">Region</option></select></label>
+    </div>
+    <label class="queueSwitch"><strong id="geoState">Protection off</strong><input id="geoPower" type="checkbox" role="switch" aria-label="Enable selected geographic list"></label>
+    <small id="geoCoverage"></small>
+    <p role="status" id="geoResult"></p>
+  </section>
+  <section class="panel" data-pages="geo" id="geoEditor" hidden>
+    <h2 id="geoHeading">Blocked countries</h2>
+    <button id="geoChoose" aria-haspopup="dialog">Select countries</button>
+    <div id="geoChips"></div>
+    <p id="geoHint"></p>
+    <div class="bar"><button id="geoReset">Reset</button><button class="primary" id="geoApply">Apply changes</button></div>
+  </section>
+  <section class="panel" data-pages="geo" hidden>
+    <h2>Router status</h2>
+    <p id="geoStatus"></p>
+    <details><summary>GeoIP data and rule priority</summary>
+      <p>Local January 2020 GeoIP data may be outdated. VPNs, shared hosting and unmapped addresses can affect results. Device rules take priority over groups, then firewall rules. At equal priority, allow wins. Country and region lists work independently.</p>
+      <a href="#/rules">Inspect individual rules and check a connection →</a>
+    </details>
+  </section>
+  <dialog id="geoPicker" aria-labelledby="geoTitle">
+    <div class="bar"><h2 id="geoTitle">Blocked countries</h2><button id="geoClear">Clear</button><button id="geoCancel" aria-label="Cancel selection">✕</button></div>
+    <input id="geoSearch" type="search" placeholder="Search by name or code" aria-label="Search by name or code">
+    <div id="geoList"></div>
+    <button class="primary" id="geoDone">Done</button>
+  </dialog>
+  <dialog id="geoConfirm" aria-labelledby="geoQuestion">
+    <h2 id="geoQuestion">Update geographic blocks?</h2>
+    <p id="geoSummary"></p>
+    <div class="bar"><button id="geoBack">Cancel</button><button class="primary" id="geoSave">Apply</button></div>
+  </dialog>
 
   <section data-pages="rules" data-section="Live rules" data-icon="rules" class="panel" id="liveRules">
     <div class="bar"><h2>Live outbound rules</h2><button class="primary" id="newRule">New rule</button></div>

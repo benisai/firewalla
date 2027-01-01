@@ -45,9 +45,9 @@ function trace(q,state,manual,now=Date.now()) {
   const groups=state.groups||{items:[]},cache=state.addresses||{};
   let country;
   for (const r of rules.orderedRules(state.custom||rules.empty,groups,validMac)) {
-    if (!r.members.includes(mac) || !service(r.protocol,r.port)) continue;
+    if ((!r.members.includes(null) && !r.members.includes(mac)) || !service(r.protocol,r.port)) continue;
     const group=r.tag && groups.items.find(g=>'tag:'+g.uid===r.tag[0]);
-    const source='Rule #'+r.uid+' · '+(group?group.name:'Device');
+    const source='Rule #'+r.uid+' · '+(group?group.name:r.members.includes(null)?'Firewall':'Device');
     if (rules.geo.managed(r)) {
       if (country===undefined) country=rules.geo.country(ip);
       if ((r.type==='country'?country:rules.geo.catalog.membership[country])!==r.target) continue;

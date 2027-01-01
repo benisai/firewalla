@@ -673,7 +673,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     case $report_upgrade in
       --traffic-history) panel=historyPanel; endpoint=v1/traffic/24/interface/lan0; feature='Traffic History' ;;
       --app-usage) panel=appUsage; endpoint=v1/app-usage/24/all; feature='Application Usage' ;;
-      --dashboard) panel=uiScale; endpoint=dashboard/json/stats.json; feature='Dashboard' ;;
+      --dashboard) panel=geoPicker; endpoint=dashboard/json/stats.json; feature='Dashboard' ;;
       --admins) panel=administrators; endpoint=v1/administrators; feature='Settings' ;;
       --updates) panel=softwareUpdates; endpoint=v1/system/updates; feature='Settings' ;;
       --operations) panel=operationsGuide; endpoint=v1/system/diagnostics; feature='Settings' ;;
@@ -684,7 +684,8 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       --device-details) panel=deviceDetail; endpoint=v1/app-usage/24/all; feature='Device details' ;;
       --security-timeline) panel=securityTimeline; endpoint=v1/security-events; feature='Security Timeline' ;;
     esac
-    changes=(sensor/retentionCore.js standalone/alerts.js standalone/system-log.js standalone/apps.js standalone/app-domains.json standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
+    changes=(sensor/retentionCore.js standalone/alerts.js standalone/system-log.js standalone/apps.js standalone/app-domains.json standalone/custom-rules.js standalone/diagnostics.js standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
+    if [[ $1 == --storage && -f $app/standalone/ipv6.js ]]; then changes+=(standalone/ipv6.js); fi
     if [[ $report_upgrade == --admins || ( $report_upgrade == --dashboard && $1 == --storage ) ]]; then changes+=(standalone/security.js standalone/policies.js); fi
     if [[ $report_upgrade == --updates ]]; then
       changes+=(standalone/updates.py standalone/firewalla-update{.timer,@.service,-recover.service})
@@ -1044,7 +1045,7 @@ if [[ ${1:-} == --device-controls ]]; then
     elif [[ ${quotas:-0} == 1 ]]; then
       echo 'Data quotas ready. Sign back in and open Quotas. Use Zeek on the LAN for accounting.'
     elif [[ ${regions:-0} == 1 ]]; then
-      echo 'Country and region blocking ready. Sign back in and open Rules > New rule. Routing unchanged.'
+      echo 'Country and region blocking ready. Sign back in and open Geo-Blocking. Routing unchanged.'
     elif [[ ${check_qos:-0} == 1 ]]; then
       echo 'Device controls ready. Sign back in and open Smart Queue to configure QoS. Routing unchanged.'
     else

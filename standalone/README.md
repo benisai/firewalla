@@ -74,6 +74,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 10K. [Compact desktop and mobile layouts](../CHG-NOTES/phase-10k-compact.md) and verify the stylesheet served after dashboard upgrades.
 - [x] 10L. [Default to Compact and save the interface size in each browser](../CHG-NOTES/phase-10l-interface-size.md).
 - [x] 10M. [Adjust interface size from 85% to 115%](../CHG-NOTES/phase-10m-slider.md) with saved presets and keyboard control.
+- [x] 10N. [Manage firewall, device and group geographic blocks](../CHG-NOTES/phase-10n-geo.md) with searchable selection, confirmation and pause controls.
 - [ ] Verify device totals, VPN routing and monitoring on the installed Ubuntu router.
 - [x] [Dashboard installer verification](../CHG-NOTES/phase-10-verification.md) compares served assets and checks eight anonymous requests against local FireApi.
 - [ ] On Ubuntu, compare Diagnostics with systemctl for FireMain, FireRouter and Zeek. Verify restart counts, link state, log export and history after reboot.

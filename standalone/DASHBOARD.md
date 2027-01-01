@@ -168,6 +168,29 @@ The local adapter skips the original dashboard's cloud latency, Wi-Fi station
 and VIP queries. No Encipher routes, external scripts or privileged network
 commands are exposed by this API.
 
+## Geo-Blocking
+
+Open **Geo-Blocking** from the Dashboard menu. Under **Apply to**, choose
+**Firewall · All devices**, a LAN device or a group. Select **Country or
+territory** or **Region**. Turn protection
+on, choose entries by name or code, then select **Done → Apply changes**.
+Review the scope and list before confirming.
+
+Applying replaces only the selected list. It enables all selected entries,
+including paused ones. Clear the selection and apply to remove the list.
+To keep entries for later, switch protection off and apply. Check **Rules**
+for individual exceptions, group policies and connection diagnostics.
+
+Firewall rules cover current and future clients on forwarded IPv4 paths
+through FIREWALLA_POLICY, including routed VLANs. Device and group exceptions
+take priority. Router-originated traffic and inbound source addresses are
+outside this filter. Global rules leave IPv6 unchanged, so destinations may
+remain reachable over IPv6. The existing device and group restrictions can
+also deny IPv6 forwarding to prevent bypass.
+
+The January 2020 GeoIP snapshot can misclassify addresses. Router status
+shows saved policy counts, not packet counters.
+
 ## Interface size
 
 Under **Settings → System → Interface size**, drag the slider or use the
