@@ -76,6 +76,13 @@ void main() {
   late List<String> autoApproved;
   late Map<String, dynamic>? newDevicesRequest;
   late int statsRequests;
+  late String adminKey;
+  late String activeCookie;
+  late Map<String, dynamic> qualityConfig;
+  late bool speedRunRequested;
+  late bool speedConflict;
+  late Map<String, dynamic>? administratorRequest;
+  late bool rebootRequested;
   const alertMarkHeader = 'x-firewalla';
 
   setUp(() async {
@@ -106,6 +113,17 @@ void main() {
         .toList();
     newDevicesRequest = null;
     statsRequests = 0;
+    adminKey = 'secret';
+    activeCookie = '';
+    qualityConfig = {
+      'enabled': true,
+      'target': '1.1.1.1',
+      'minutes': 5,
+    };
+    speedRunRequested = false;
+    speedConflict = false;
+    administratorRequest = null;
+    rebootRequested = false;
 
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
@@ -122,13 +140,14 @@ void main() {
         sessionRequests++;
         final data = jsonDecode(body) as Map<String, dynamic>;
         final valid =
-            data['key'] == 'secret' &&
+            data['key'] == adminKey &&
             request.headers.value(alertMarkHeader) == '1';
         if (valid) {
+          activeCookie = 'session-$sessionRequests';
           request.response.statusCode = 204;
           request.response.headers.add(
             'set-cookie',
-            'firewalla_session=test-session; Path=/; HttpOnly; SameSite=Strict',
+            'firewalla_session=$activeCookie; Path=/; HttpOnly; SameSite=Strict',
           );
         } else {
           request.response.statusCode = 401;
@@ -137,7 +156,7 @@ void main() {
         return;
       }
       final cookie = request.headers.value('cookie');
-      if (cookie != 'firewalla_session=test-session') {
+      if (activeCookie.isEmpty || cookie != 'firewalla_session=$activeCookie') {
         request.response.statusCode = 401;
         await request.response.close();
         return;
@@ -206,8 +225,92 @@ void main() {
       if (request.uri.path == '/v1/system/resources') {
         return json(FirewallaMockData.resources());
       }
-      if (request.uri.path == '/v1/quality') {
-        return json(FirewallaMockData.quality());
+      if (request.uri.path == '/v1/quality' && request.method == 'GET') {
+        final quality = FirewallaMockData.quality();
+        quality['config'] = qualityConfig;
+        return json(quality);
+      }
+      if (request.uri.path == '/v1/quality' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        qualityConfig = Map<String, dynamic>.from(
+          jsonDecode(body) as Map<String, dynamic>,
+        );
+        request.response.statusCode = 204;
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/v1/storage') {
+        return json({
+          'days': 7,
+          'rows': 1000,
+          'bytes': 123456789,
+          'reusable': 1024,
+          'count': 5,
+          'disk': {
+            'available': 50 * 1024 * 1024 * 1024,
+            'total': 100 * 1024 * 1024 * 1024,
+            'low': false,
+          },
+        });
+      }
+      if (request.uri.path == '/v1/system/diagnostics') {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        return json({
+          'at': now,
+          'redis': true,
+          'zeek': 'running',
+          'services': {
+            'at': now,
+            'rows': [
+              {
+                'name': 'firewalla-main',
+                'state': 'active',
+                'restarts': 0,
+              },
+            ],
+          },
+          'logs': [
+            {
+              'at': now - 60000,
+              'name': 'firewalla-watchdog',
+              'state': 'active',
+            },
+          ],
+          'links': [
+            {'name': 'lan0', 'type': 'lan', 'state': 'UP'},
+          ],
+        });
+      }
+      if (request.uri.path == '/v1/system/reboot' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        rebootRequested = true;
+        return json({'rebooting': true}, status: 202);
+      }
+      if (request.uri.path == '/v1/administrators' &&
+          request.method == 'GET') {
+        return json({
+          'current': 'owner',
+          'revision': 'rev-1',
+          'items': [
+            {'name': 'owner', 'created': null, 'sessions': 1},
+          ],
+        });
+      }
+      if (request.uri.path == '/v1/administrators' &&
+          request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        administratorRequest = jsonDecode(body) as Map<String, dynamic>;
+        if (administratorRequest?['action'] == 'password' &&
+            administratorRequest?['key'] == adminKey &&
+            administratorRequest?['revision'] == 'rev-1') {
+          adminKey = administratorRequest!['password'].toString();
+          activeCookie = '';
+          request.response.statusCode = 204;
+        } else {
+          request.response.statusCode = 403;
+        }
+        await request.response.close();
+        return;
       }
       if (request.uri.path == '/v1/alerts' && request.method == 'GET') {
         return json(alerts);
@@ -228,13 +331,26 @@ void main() {
         await request.response.close();
         return;
       }
-      if (request.uri.path == '/v1/speed') {
+      if (request.uri.path == '/v1/speed' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        if (speedConflict) {
+          request.response.statusCode = 409;
+          await request.response.close();
+          return;
+        }
+        speedRunRequested = jsonDecode(body)['run'] == true;
+        request.response.statusCode = 202;
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/v1/speed' && request.method == 'GET') {
         final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
         return json({
           'results': [
             {
               'timestamp': now - 3600,
               'success': true,
+              'server': {'sponsor': 'Cloudflare', 'host': 'speed.test'},
               'result': {'download': 412.5, 'upload': 38.2},
             },
             {
@@ -488,6 +604,84 @@ void main() {
     expect(newDevicesRequest?['known'], isEmpty);
     await state.runQuarantineDiscovery();
     expect(statsRequests, greaterThan(1));
+  });
+
+  test('Firewalla network performance settings and speed tests', () async {
+    await login();
+
+    var settings = await state.fetchNetworkMonitorSettings();
+    expect(settings.target, '1.1.1.1');
+    expect(settings.thresholdMs, 100);
+
+    await state.saveNetworkMonitorSettings(
+      const NetworkMonitorSettings(target: '8.8.8.8', thresholdMs: 180),
+    );
+    expect(qualityConfig['target'], '8.8.8.8');
+    expect(qualityConfig['enabled'], isTrue);
+    expect(qualityConfig['minutes'], 5);
+    settings = await state.fetchNetworkMonitorSettings();
+    expect(settings.target, '8.8.8.8');
+    expect(settings.thresholdMs, 180);
+    expect(state.dashboardData?['pingThresholdMs'], 180);
+
+    await expectLater(
+      state.saveNetworkMonitorSettings(
+        const NetworkMonitorSettings(target: 'example.com', thresholdMs: 100),
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    await state.saveDnsMonitorSettings(const DnsMonitorSettings(hostname: 'example.com'));
+    expect((await state.fetchDnsMonitorSettings()).hostname, 'example.com');
+
+    await state.saveSpeedtestMonitorSettings(
+      const SpeedtestMonitorSettings(
+        enabled: false,
+        runDate: null,
+        runHour: 4,
+        runMinute: 45,
+      ),
+    );
+    final speedSettings = await state.fetchSpeedtestMonitorSettings();
+    expect(speedSettings.enabled, isFalse);
+    expect(speedSettings.runHour, 4);
+    expect(speedSettings.runMinute, 45);
+
+    await state.runSpeedtestMonitorOnce();
+    expect(speedRunRequested, isTrue);
+    speedConflict = true;
+    await expectLater(
+      state.runSpeedtestMonitorOnce(),
+      throwsA(isA<StateError>()),
+    );
+
+    final speed = await state.fetchSpeedtestMonitorSamples(limit: 10);
+    expect(speed.first.server, 'Cloudflare');
+  });
+
+  test('Firewalla storage, diagnostics logs, reboot and password change', () async {
+    await login();
+
+    final storage = await state.fetchSystemStorageDetails();
+    expect(storage.mounts, hasLength(1));
+    expect(storage.mounts.single.totalBytes, 100 * 1024 * 1024 * 1024);
+    expect(storage.mounts.single.freeBytes, 50 * 1024 * 1024 * 1024);
+
+    final logs = await state.fetchSystemLogs(limit: 100);
+    expect(logs.any((line) => line.contains('firewalla-watchdog: active')), isTrue);
+    expect(logs.any((line) => line.contains('[service] firewalla-main: active')), isTrue);
+    expect(logs.any((line) => line.contains('[link] lan0: UP')), isTrue);
+
+    await state.changeRouterPassword('new-password');
+    expect(administratorRequest?['action'], 'password');
+    expect(administratorRequest?['key'], 'secret');
+    expect(administratorRequest?['password'], 'new-password');
+    expect(state.selectedRouter?.adminKey, 'new-password');
+    expect(state.isFirewallaSelected, isTrue);
+    expect(await state.fetchClientsForSelectedRouter(), hasLength(4));
+
+    expect(await state.reboot(), isTrue);
+    expect(rebootRequested, isTrue);
   });
 
   test('Firewalla logout clears session and dashboard', () async {

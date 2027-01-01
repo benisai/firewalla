@@ -202,13 +202,21 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 
 ### Phase 5 — Network Performance and monitoring screens
 
-- [ ] Reuse Network Performance screen/widgets:
-  - Network Timeline, Recent Events, Ping Test Min/Avg/Max and colored bars.
-  - Monitoring settings UI for source/target/interval/Test now/Enable/Pause.
-- [ ] Reuse Speed Tests and LAN speed UI with `/v1/speed`, `/v1/lan-test`.
-- [ ] Reuse Storage/Diagnostics/System Logs screens with `/v1/storage`,
-      `/v1/system/diagnostics`, `/v1/system/updates`, `/v1/security-events`.
-- [ ] Map reboot/settings to `/v1/system/reboot` and `/v1/administrators`.
+- [x] Reuse Network Performance screen/widgets:
+  - [x] Network Timeline, Recent Events, Ping Test Min/Avg/Max and colored
+        bars from `/v1/quality` and `/v1/alerts`.
+  - [x] Monitoring settings UI: target saved via `/v1/quality`, threshold
+        kept locally; speedtest schedule preferences stored locally.
+  - [ ] Dedicated enable/pause and Test-now controls mapped to `/v1/quality/run`.
+- [x] Reuse Speed Tests with `/v1/speed` (manual `POST {run:true}`, result
+      parsing with server/sponsor label). LAN speed API wrappers added; no
+      existing LAN speed screen in the app yet.
+- [x] Reuse Storage/Diagnostics/System Logs screens with `/v1/storage`,
+      `/v1/system/diagnostics`; `/v1/system/updates` and
+      `/v1/security-events` wrappers added.
+- [x] Map reboot/password settings to `/v1/system/reboot` and
+      `/v1/administrators` (password change re-authenticates with the new
+      administrator key).
 
 ### Phase 6 — Rules, groups, quotas and QoS screens
 

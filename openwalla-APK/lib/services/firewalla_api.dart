@@ -104,6 +104,13 @@ class FirewallaApi {
   Future<Map<String, dynamic>> administrators() =>
       _asMap(client.getJson('/v1/administrators'));
 
+  Future<Map<String, dynamic>> lanTest() =>
+      _asMap(client.getJson('/v1/lan-test'));
+
+  Future<void> runLanTest(String peer) async {
+    await client.postJson('/v1/lan-test', {'run': true, 'peer': peer});
+  }
+
   Future<List<dynamic>> hosts() async {
     final result = await client.getJson('/v1/host/all');
     if (result is Map && result['hosts'] is List) {

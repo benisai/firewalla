@@ -2144,6 +2144,7 @@ class AppState extends ChangeNotifier {
   FirewallaSnapshot? _firewallaSnapshot;
   FirewallaQuality? _firewallaQuality;
   List<dynamic> _firewallaAlerts = const [];
+  int _firewallaPingThresholdMs = NetworkMonitorSettings.defaultThresholdMs;
   Timer? _firewallaKeepaliveTimer;
   RouterService? _routerService;
   ThroughputService? _throughputService;
@@ -3151,6 +3152,33 @@ class AppState extends ChangeNotifier {
     }
     if (newPassword.isEmpty) {
       throw ArgumentError('Router password cannot be empty.');
+    }
+    if (router.backendType == model.RouterBackendType.firewalla) {
+      if (!isFirewallaSelected || _firewallaApi == null) {
+        throw StateError('Firewalla session is not available.');
+      }
+      final administrators = await _firewallaApi!.administrators();
+      final revision = administrators['revision'];
+      final currentKey = router.adminKey;
+      if (currentKey.isEmpty) {
+        throw StateError('The saved Firewalla administrator key is missing.');
+      }
+      await _firewallaApi!.post('/v1/administrators', {
+        'action': 'password',
+        'key': currentKey,
+        'password': newPassword,
+        'confirm': newPassword,
+        'revision': revision,
+      });
+      await updateRouter(router.copyWith(adminKey: newPassword));
+      return _loginFirewalla(
+        router.ipAddress,
+        newPassword,
+        router.useHttps,
+        fromRouter: true,
+        saveCredentials: false,
+        context: context?.mounted == true ? context : null,
+      );
     }
 
     if (!_reviewerModeEnabled) {
@@ -6553,6 +6581,45 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       );
     }
 
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final data = await _firewallaApi!.storage();
+        final disk = data['disk'];
+        final mounts = <SystemStorageMount>[];
+        if (disk is Map) {
+          final total = disk['total'];
+          final available = disk['available'];
+          if (total is num && available is num) {
+            mounts.add(
+              SystemStorageMount(
+                device: 'Firewalla storage',
+                mountPath: '/',
+                totalBytes: total.round(),
+                freeBytes: available.round(),
+              ),
+            );
+          }
+        } else {
+          final bytes = data['bytes'];
+          if (bytes is num && bytes > 0) {
+            mounts.add(
+              SystemStorageMount(
+                device: 'Firewalla storage',
+                mountPath: '/',
+                totalBytes: bytes.round(),
+                freeBytes: 0,
+              ),
+            );
+          }
+        }
+        return SystemStorageDetails(mounts: mounts);
+      } catch (e, stack) {
+        Logger.warning('Firewalla storage fetch failed: $e');
+        Logger.debug('Firewalla storage stack: $stack');
+        return SystemStorageDetails.empty;
+      }
+    }
+
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
@@ -6877,6 +6944,65 @@ done | sort -nr | head -n ''' +
         'Fri Sep 11 10:14:07 2026 user.info openwalla-network-monitor: latency 18.4ms target=benisai.com',
         'Fri Sep 11 10:14:12 2026 kern.info kernel: br-lan: port 1(eth0) entered forwarding state',
       ].take(safeLimit).toList();
+    }
+
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final diagnostics = await _firewallaApi!.systemDiagnostics();
+        String clock(int? ms) {
+          if (ms == null) return '--';
+          final time = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
+          String two(int value) => value.toString().padLeft(2, '0');
+          return '${time.year}-${two(time.month)}-${two(time.day)} '
+              '${two(time.hour)}:${two(time.minute)}:${two(time.second)}';
+        }
+
+        final lines = <String>[];
+        final rawLogs = diagnostics['logs'];
+        if (rawLogs is List) {
+          for (final entry in rawLogs.whereType<Map>()) {
+            final at = entry['at'];
+            final name = entry['name']?.toString() ?? 'firewalla';
+            final state = entry['state']?.toString() ?? '';
+            lines.add(
+              '[${clock(at is num ? at.round() : null)}] $name: $state',
+            );
+          }
+        }
+        final services = diagnostics['services'];
+        if (services is Map) {
+          final rows = services['rows'];
+          if (rows is List) {
+            for (final row in rows.whereType<Map>()) {
+              final name = row['name']?.toString() ?? 'service';
+              final state = row['state']?.toString() ?? 'unknown';
+              final restarts = row['restarts'];
+              lines.add(
+                '[service] $name: $state'
+                '${restarts != null ? ' (restarts: $restarts)' : ''}',
+              );
+            }
+          }
+        }
+        final links = diagnostics['links'];
+        if (links is List) {
+          for (final link in links.whereType<Map>()) {
+            lines.add(
+              '[link] ${link['name']}: ${link['state']} (${link['type']})',
+            );
+          }
+        }
+        if (lines.isEmpty) {
+          final zeek = diagnostics['zeek']?.toString() ?? 'unknown';
+          final redis = diagnostics['redis'] == true ? 'online' : 'offline';
+          lines.add('Firewalla diagnostics: redis=$redis, zeek=$zeek');
+        }
+        return lines.take(safeLimit).toList();
+      } catch (e, stack) {
+        Logger.warning('Firewalla system logs fetch failed: $e');
+        Logger.debug('Firewalla system logs stack: $stack');
+        return const [];
+      }
     }
 
     final router = _routerService?.selectedRouter;
@@ -12000,7 +12126,7 @@ done | sort -nr | head -n ''' +
         _firewallaQuality = quality;
         return NetworkMonitorSettings(
           target: quality.config.target,
-          thresholdMs: NetworkMonitorSettings.defaultThresholdMs,
+          thresholdMs: _firewallaPingThresholdMs,
         );
       } catch (error) {
         Logger.warning('Firewalla network settings fetch failed: $error');
@@ -12059,6 +12185,41 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return;
+    if (isFirewallaSelected && _firewallaApi != null) {
+      const targets = {'1.1.1.1', '8.8.8.8'};
+      if (!targets.contains(settings.target)) {
+        throw StateError(
+          'Firewalla monitoring supports 1.1.1.1 or 8.8.8.8 as the ping target.',
+        );
+      }
+      final current =
+          _firewallaQuality ??
+          await _firewallaApi!.qualityData();
+      await _firewallaApi!.post('/v1/quality', {
+        'enabled': current.config.enabled,
+        'target': settings.target,
+        'minutes': const [1, 5, 15].contains(current.config.minutes)
+            ? current.config.minutes
+            : 5,
+      });
+      _firewallaPingThresholdMs = settings.thresholdMs;
+      _firewallaQuality = FirewallaQuality(
+        config: FirewallaQualityConfig(
+          enabled: current.config.enabled,
+          target: settings.target,
+          minutes: current.config.minutes,
+        ),
+        online: current.online,
+        pending: current.pending,
+        now: current.now,
+        samples: current.samples,
+      );
+      if (_dashboardData != null) {
+        _dashboardData!['pingThresholdMs'] = settings.thresholdMs;
+      }
+      notifyListeners();
+      return;
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -12102,6 +12263,12 @@ done | sort -nr | head -n ''' +
   }) async {
     const defaults = DnsMonitorSettings(hostname: 'openwrt.org');
     if (_reviewerModeEnabled) return defaults;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      final saved = await secureRead('firewalla_dns_monitor_hostname');
+      return DnsMonitorSettings(
+        hostname: saved?.trim().isNotEmpty == true ? saved!.trim() : defaults.hostname,
+      );
+    }
 
     try {
       final values = await _fetchOpenwallaUciValues(context: context);
@@ -12125,6 +12292,13 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      await secureWrite(
+        'firewalla_dns_monitor_hostname',
+        settings.hostname.trim(),
+      );
+      return;
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -12282,13 +12456,18 @@ done | sort -nr | head -n ''' +
             if (value is num) return value.toDouble();
             return double.tryParse(value?.toString() ?? '');
           }
+          final serverRaw = entry['server'];
+          final serverLabel = serverRaw is Map
+              ? (serverRaw['sponsor'] ?? serverRaw['host'] ?? '')
+                    .toString()
+              : serverRaw?.toString() ?? '';
           list.add(
             SpeedtestMonitorSample(
               timestamp: timestamp,
               status: entry['success'] == true ? 'OK' : 'FAIL',
               downloadMbps: metric('download'),
               uploadMbps: metric('upload'),
-              server: '',
+              server: serverLabel,
               message:
                   entry['err']?.toString() ??
                   (entry['success'] == true ? 'speedtest completed' : ''),
@@ -12349,6 +12528,19 @@ done | sort -nr | head -n ''' +
 
   Future<void> runSpeedtestMonitorOnce({BuildContext? context}) async {
     if (_reviewerModeEnabled) return;
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        await _firewallaApi!.post('/v1/speed', {'run': true});
+      } on FirewallaApiException catch (error) {
+        if (error.statusCode == 409) {
+          throw StateError('A speed test or LAN test is already running.');
+        }
+        rethrow;
+      } on FirewallaAuthException {
+        rethrow;
+      }
+      return;
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -13186,6 +13378,27 @@ done | sort -nr | head -n ''' +
       runMinute: 15,
     );
     if (_reviewerModeEnabled) return defaults;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      final saved = await secureRead('firewalla_speedtest_settings');
+      if (saved != null && saved.isNotEmpty) {
+        try {
+          final map = jsonDecode(saved);
+          if (map is Map) {
+            return SpeedtestMonitorSettings(
+              enabled: map['enabled'] != false,
+              runDate: null,
+              runHour:
+                  (int.tryParse('${map['runHour']}') ?? defaults.runHour)
+                      .clamp(0, 23),
+              runMinute:
+                  (int.tryParse('${map['runMinute']}') ?? defaults.runMinute)
+                      .clamp(0, 59),
+            );
+          }
+        } catch (_) {}
+      }
+      return defaults;
+    }
 
     try {
       final values = await _fetchOpenwallaUciValues(context: context);
@@ -13218,6 +13431,18 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      await secureWrite(
+        'firewalla_speedtest_settings',
+        jsonEncode({
+          'enabled': settings.enabled,
+          'runHour': settings.runHour.clamp(0, 23),
+          'runMinute': settings.runMinute.clamp(0, 59),
+        }),
+      );
+      notifyListeners();
+      return;
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -14608,6 +14833,22 @@ done | sort -nr | head -n ''' +
   }
 
   Future<bool> reboot({BuildContext? context}) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      if (!isFirewallaSelected || _firewallaApi == null) return false;
+      _cancelThroughputTimer();
+      _isRebooting = true;
+      notifyListeners();
+      try {
+        await _firewallaApi!.reboot();
+        return true;
+      } catch (e, stack) {
+        Logger.warning('Firewalla reboot failed: $e');
+        Logger.debug('Firewalla reboot stack: $stack');
+        _isRebooting = false;
+        notifyListeners();
+        return false;
+      }
+    }
     if (_authService?.sysauth == null || _authService?.ipAddress == null) {
       return false;
     }
