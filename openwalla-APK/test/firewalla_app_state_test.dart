@@ -12,6 +12,7 @@ import 'package:openwalla/services/interfaces/auth_service_interface.dart';
 import 'package:openwalla/services/router_access_guard.dart';
 import 'package:openwalla/services/router_service.dart';
 import 'package:openwalla/services/router_snapshot_cache.dart';
+import 'package:openwalla/services/vlan_discovery_service.dart';
 import 'package:openwalla/state/app_state.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -100,6 +101,11 @@ void main() {
   late Map<String, dynamic> wgServer;
   late Map<String, dynamic> wgClient;
   late String? wgServerPublicKey;
+  late Map<String, dynamic> vlansState;
+  late Map<String, dynamic> policyRoutesState;
+  late List<Map<String, dynamic>> policyRouteRequests;
+  late Map<String, dynamic> standbyState;
+  late Map<String, dynamic> wanWebState;
   const alertMarkHeader = 'x-firewalla';
 
   setUp(() async {
@@ -257,6 +263,37 @@ void main() {
       'keepalive': 20,
     };
     wgServerPublicKey = null;
+    vlansState = {
+      'revision': 0,
+      'parent': 'lan0',
+      'items': [
+        {
+          'vid': 20,
+          'name': 'IoT',
+          'enabled': true,
+          'interface': 'fwv20',
+          'status': 'enabled',
+          'ipv4': {'gateway': '192.168.20.1/24'},
+        },
+      ],
+    };
+    policyRoutesState = {
+      'revision': 1,
+      'rules': [
+        {
+          'scope': '12:0B:E6:DE:42:35',
+          'wan': 'backup',
+        },
+      ],
+    };
+    policyRouteRequests = [];
+    standbyState = {
+      'primary': 'wan0',
+      'backup': 'wan1',
+      'candidates': <dynamic>[],
+      'health': null,
+    };
+    wanWebState = {'enabled': false, 'address': null};
 
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
@@ -663,6 +700,45 @@ void main() {
         }
         wgClient = next;
         return json(wgList('client', wgClient, routerPublicKey));
+      }
+      if (request.uri.path == '/v1/vlans' && request.method == 'GET') {
+        return json(vlansState);
+      }
+      if (request.uri.path == '/v1/policy/routes') {
+        if (request.method == 'GET') {
+          return json({
+            'state': policyRoutesState,
+            'vlans': <dynamic>[],
+            'backup': standbyState['backup'],
+            'health': null,
+          });
+        }
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        policyRouteRequests.add(data);
+        if ((data['revision'] as num?)?.round() !=
+            (policyRoutesState['revision'] as num?)?.round()) {
+          return json({'error': 'Invalid WAN preference'}, status: 409);
+        }
+        policyRoutesState = {
+          'revision': (policyRoutesState['revision'] as int) + 1,
+          'rules': data['rules'],
+        };
+        return json({
+          'state': policyRoutesState,
+          'vlans': <dynamic>[],
+          'backup': standbyState['backup'],
+          'health': null,
+        });
+      }
+      if (request.uri.path == '/v1/standby' && request.method == 'GET') {
+        return json(standbyState);
+      }
+      if (request.uri.path == '/v1/wan-web') {
+        if (request.method == 'GET') return json(wanWebState);
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        wanWebState = {'enabled': data['enabled'] == true, 'address': null};
+        return json(wanWebState);
       }
       if (request.uri.path == '/v1/storage') {
         return json({
@@ -1640,6 +1716,90 @@ void main() {
     expect(settings.endpointHost, 'vpn2.example.com');
     expect(settings.endpointPort, 51822);
     expect(settings.persistentKeepalive, 30);
+  });
+
+  test('Firewalla network overview, VLANs and routing data', () async {
+    await login();
+
+    final data = state.dashboardData!;
+    final interfaces = (data['interfaceDump'] as Map)['interface'] as List;
+    final lan = interfaces.whereType<Map>().firstWhere(
+      (iface) => iface['interface'] == 'lan0',
+    );
+    expect(lan['proto'], 'static');
+    expect(lan['up'], isTrue);
+    expect(lan['ipv4-address'], [
+      {'address': '192.168.1.1', 'mask': 24},
+    ]);
+    expect((lan['stats'] as Map)['rx_bytes'], 1200000000);
+    expect(
+      ((data['networkDevices'] as Map)['wan0'] as Map)['stats'],
+      {'rx_bytes': 350000000, 'tx_bytes': 950000000},
+    );
+
+    final topology = await state.fetchVlanTopology();
+    expect(topology.vlans, hasLength(1));
+    final vlan = topology.vlans.single;
+    expect(vlan.id, '20');
+    expect(vlan.device, 'IoT');
+    expect(vlan.interfaces, ['fwv20']);
+    expect(vlan.local, isTrue);
+    expect(vlan.kind, VlanKind.taggedDevice);
+
+    expect(await state.fetchStaticRoutes(), isEmpty);
+    await expectLater(
+      state.addStaticRoute(
+        interfaceName: 'wan0',
+        routeType: 'unicast',
+        target: '10.0.0.0/8',
+        gateway: '192.168.1.2',
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(await state.hasPbrSupport(), isTrue);
+    var policies = await state.fetchPbrPolicies();
+    expect(policies, hasLength(1));
+    expect(policies.single.section, '12:0B:E6:DE:42:35');
+    expect(policies.single.destination, '12:0B:E6:DE:42:35');
+    expect(policies.single.interfaceName, 'backup');
+
+    await expectLater(
+      state.addPbrPolicy(
+        name: 'Streaming',
+        destination: 'example.com',
+        interfaceName: 'wwan0',
+      ),
+      throwsA(isA<StateError>()),
+    );
+    await expectLater(
+      state.setPbrPolicyEnabled(policies.single.section, false),
+      throwsA(isA<StateError>()),
+    );
+
+    await state.deletePbrPolicy(policies.single.section);
+    expect(policyRouteRequests.last['revision'], 1);
+    expect(policyRouteRequests.last['rules'], isEmpty);
+    expect(await state.fetchPbrPolicies(), isEmpty);
+  });
+
+  test('Firewalla standby maps to Multi-WAN screen', () async {
+    await login();
+    expect(
+      (await state.getOpenwrtFeatureStatus(OpenwrtFeature.mwan3)).installed,
+      isTrue,
+    );
+
+    final snapshot = await state.fetchMwan3Snapshot();
+    expect(snapshot.running, isTrue);
+    expect(snapshot.interfaces.map((item) => item.name), ['wan0', 'wan1']);
+    expect(snapshot.policies, hasLength(1));
+    expect(snapshot.policies.single.members, ['wan0', 'wan1']);
+    expect(snapshot.liveStatus, contains('Primary: wan0'));
+    expect(snapshot.liveStatus, contains('Backup: wan1'));
+
+    await state.restartMwan3();
+    expect(snapshot.interfaces.first.options['family'], 'ipv4');
   });
 
   test('Firewalla logout clears session and dashboard', () async {

@@ -10,5 +10,6 @@ Phase-by-phase notes for the Firewalla-only Openwalla APK update.
 - [Phase 6 — Rules, groups/parental schedules and Smart Queue](phase-6-rules-groups-qos.md)
 - [Phase 7 — DNS, Ad Block, SafeSearch/Family and report data](phase-7-dns-adblock-family.md)
 - [Phase 8 — WireGuard server and client VPN screen mapping](phase-8-vpn.md)
+- [Phase 9 — Network overview, VLANs, routing and WAN failover mapping](phase-9-network-configuration.md)
 
 The roadmap lives at [`../roadmap.md`](../roadmap.md).

@@ -111,6 +111,21 @@ class FirewallaApi {
     await client.postJson('/v1/lan-test', {'run': true, 'peer': peer});
   }
 
+  Future<Map<String, dynamic>> vlans() => _asMap(client.getJson('/v1/vlans'));
+
+  Future<Map<String, dynamic>> policyRoutes() =>
+      _asMap(client.getJson('/v1/policy/routes'));
+
+  Future<Map<String, dynamic>> standby() =>
+      _asMap(client.getJson('/v1/standby'));
+
+  Future<Map<String, dynamic>> wanWeb() =>
+      _asMap(client.getJson('/v1/wan-web'));
+
+  Future<void> setWanWebEnabled(bool enabled) async {
+    await client.postJson('/v1/wan-web', {'enabled': enabled});
+  }
+
   Future<List<dynamic>> hosts() async {
     final result = await client.getJson('/v1/host/all');
     if (result is Map && result['hosts'] is List) {

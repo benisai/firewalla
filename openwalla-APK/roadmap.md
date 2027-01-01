@@ -286,12 +286,26 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 
 ### Phase 9 — Network configuration screens
 
-- [ ] Reuse Interfaces/Network screen with snapshot + `/v1/system/status`.
-- [ ] Reuse VLANs (`/v1/vlans`), NAT (`/v1/nat`), IPv6 (`/v1/ipv6`),
-      Addressing (`/v1/addressing`), WAN failover (`/v1/standby`), routing
-      (`/v1/policy/routes`), WAN web access (`/v1/wan-web`).
+- [x] Reuse Interfaces/Network screen with Firewalla snapshot:
+  - [x] `interfaceDump` rows now include `proto`, up state from links,
+        `ipv4-address`/prefix and per-interface RX/TX `stats`.
+  - [x] `networkDevices` stats map feeds interface cards and throughput.
+- [x] Reuse VLANs screen with `/v1/vlans` (read-only topology view: VID,
+      name/parent, interface, enabled/local, conflict warnings).
+- [x] Reuse Multi-WAN screen with `/v1/standby` (primary/backup interfaces and
+      standby policy summary; restart is a no-op notification on Firewalla).
+- [x] Reuse Routing screen partially with `/v1/policy/routes`:
+  - [x] PBR tab lists Firewalla WAN preference rules and supports delete.
+  - [ ] Add/toggle PBR policies are rejected with clear messages because
+        Firewalla routes by device/group/VLAN rather than domain/interface;
+        static routes are not exposed by the local API.
+  - [x] Static tab safely shows empty; adding static routes reports unsupported.
+- [x] Added `/v1/wan-web`, `/v1/vlans`, `/v1/standby` and
+      `/v1/policy/routes` API wrappers.
+- [ ] NAT (`/v1/nat`), IPv6 (`/v1/ipv6`) and Addressing (`/v1/addressing`)
+      have no existing screens in this APK; API wrappers remain for future UI.
 - [ ] Remove OpenWrt-only network screens/controls only where no Firewalla
-      equivalent exists.
+      equivalent exists (deferred to Phase 10 final cleanup).
 
 ### Phase 10 — Remove OpenWrt-only code and finish offline/UX
 

@@ -4004,6 +4004,7 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
         OpenwrtFeature.adblock,
         OpenwrtFeature.sqm,
         OpenwrtFeature.wireguard,
+        OpenwrtFeature.mwan3,
       }.contains(feature);
       return OpenwrtFeatureStatus(
         feature: feature,
@@ -4431,6 +4432,56 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
   }
 
   Future<Mwan3Snapshot> fetchMwan3Snapshot({BuildContext? context}) async {
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final raw = await _firewallaApi!.standby();
+        final primary = raw['primary']?.toString() ?? 'wan';
+        final backup = raw['backup']?.toString();
+        final interfaces = <Mwan3Section>[
+          Mwan3Section(
+            name: primary,
+            type: 'interface',
+            options: const {'enabled': '1', 'family': 'ipv4'},
+          ),
+          if (backup != null && backup.isNotEmpty)
+            Mwan3Section(
+              name: backup,
+              type: 'interface',
+              options: const {'enabled': '1', 'family': 'ipv4', 'role': 'backup'},
+            ),
+        ];
+        final policies = backup == null || backup.isEmpty
+            ? <Mwan3Section>[]
+            : [
+                Mwan3Section(
+                  name: 'Firewalla standby',
+                  type: 'policy',
+                  options: const {'last_resort': 'unreachable'},
+                  members: [primary, backup],
+                ),
+              ];
+        return Mwan3Snapshot(
+          running: backup != null && backup.isNotEmpty,
+          interfaces: interfaces,
+          members: const [],
+          policies: policies,
+          rules: const [],
+          liveStatus:
+              'Primary: $primary${backup != null && backup.isNotEmpty ? ' | Backup: $backup' : ''}',
+        );
+      } catch (error, stack) {
+        Logger.warning('Firewalla standby fetch failed: $error');
+        Logger.debug('Firewalla standby stack: $stack');
+        return const Mwan3Snapshot(
+          running: false,
+          interfaces: [],
+          members: [],
+          policies: [],
+          rules: [],
+          liveStatus: 'WAN health unavailable',
+        );
+      }
+    }
     if (_reviewerModeEnabled) {
       return const Mwan3Snapshot(
         running: true,
@@ -4595,6 +4646,10 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
 
   Future<void> restartMwan3({BuildContext? context}) async {
     if (_reviewerModeEnabled) return;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      notifyListeners();
+      return;
+    }
     await runRouterSetupCommand(
       '/etc/init.d/mwan3 enable; /etc/init.d/mwan3 restart',
       context: context,
@@ -5701,6 +5756,33 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       _firewallaAlerts = alerts;
       final clients = snapshot.toClients();
       _clients = clients;
+      final linksByName = {for (final link in snapshot.links) link.name: link};
+      final networkDevices = <String, dynamic>{};
+      final interfaceRows = snapshot.interfaces.map((iface) {
+        final link = linksByName[iface.name];
+        final stats = <String, dynamic>{
+          'rx_bytes': link?.rxBytes ?? 0,
+          'tx_bytes': link?.txBytes ?? 0,
+        };
+        networkDevices[iface.name] = <String, dynamic>{'stats': stats};
+        final rawPrefix = iface.subnet?.split('/').last;
+        final prefix = int.tryParse(rawPrefix ?? '');
+        final type = (iface.type ?? '').toLowerCase();
+        return <String, dynamic>{
+          'interface': iface.name,
+          'device': iface.name,
+          'l3_device': iface.name,
+          'proto': type == 'lan' ? 'static' : (type.isEmpty ? 'static' : type),
+          'up': link == null
+              ? true
+              : link.state?.toUpperCase() == 'UP',
+          if (iface.ipAddress != null && iface.ipAddress!.isNotEmpty)
+            'ipv4-address': [
+              {'address': iface.ipAddress, 'mask': prefix ?? 24},
+            ],
+          'stats': stats,
+        };
+      }).toList();
       if (snapshot.links.isNotEmpty) {
         final wanNames = snapshot.interfaces
             .where((iface) => (iface.type ?? '').toLowerCase() == 'wan')
@@ -5774,21 +5856,9 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
                   : router.id),
         },
         'sysInfo': sysInfo,
-        'networkDevices': <String, dynamic>{},
+        'networkDevices': networkDevices,
         'ethernetPorts': <dynamic>[],
-        'interfaceDump': <String, dynamic>{
-          'interface': snapshot.interfaces
-              .map(
-                (iface) => <String, dynamic>{
-                  'interface': iface.name,
-                  'device': iface.name,
-                  'l3_device': iface.name,
-                  'proto': iface.type,
-                  'up': true,
-                },
-              )
-              .toList(),
-        },
+        'interfaceDump': <String, dynamic>{'interface': interfaceRows},
         'wireless': <String, dynamic>{},
         'associatedWirelessMacs': <String, Set<String>>{},
         'dhcpLeases': <String, dynamic>{'dhcp_leases': <dynamic>[]},
@@ -8985,6 +9055,9 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return _mockStaticRoutes();
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return const [];
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -9034,6 +9107,11 @@ done | sort -nr | head -n ''' +
     if (_reviewerModeEnabled) {
       notifyListeners();
       return;
+    }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Static routes are not exposed by the Firewalla local API.',
+      );
     }
 
     final router = _routerService?.selectedRouter;
@@ -9088,6 +9166,9 @@ done | sort -nr | head -n ''' +
 
   Future<bool> hasPbrSupport({BuildContext? context}) async {
     if (_reviewerModeEnabled) return true;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return true;
+    }
     return _routerCommandSucceeds(
       '[ -x /etc/init.d/pbr ] && uci -q get pbr.config >/dev/null 2>&1 && echo OK',
       context: context,
@@ -9125,6 +9206,33 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return _mockPbrPolicies();
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final raw = await _firewallaApi!.policyRoutes();
+        final state = raw['state'];
+        final rules = state is Map && state['rules'] is List
+            ? state['rules'] as List
+            : const [];
+        return rules
+            .whereType<Map>()
+            .map((rule) {
+              final scope = rule['scope']?.toString() ?? '';
+              final wan = rule['wan']?.toString() ?? 'primary';
+              return OpenwrtPbrPolicy(
+                section: scope,
+                name: 'Firewalla WAN preference ($wan)',
+                destination: scope,
+                interfaceName: wan,
+                enabled: true,
+              );
+            })
+            .toList();
+      } catch (error, stack) {
+        Logger.warning('Firewalla policy routes fetch failed: $error');
+        Logger.debug('Firewalla policy routes stack: $stack');
+        return const [];
+      }
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
@@ -9157,6 +9265,11 @@ done | sort -nr | head -n ''' +
     if (_reviewerModeEnabled) {
       notifyListeners();
       return;
+    }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Firewalla policy routing targets devices, groups or VLANs; domain policies are not supported by the local API.',
+      );
     }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -9204,6 +9317,11 @@ done | sort -nr | head -n ''' +
       notifyListeners();
       return;
     }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Firewalla routing rules are edited through WAN preference rules, not enabled/disabled flags.',
+      );
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
@@ -9222,6 +9340,30 @@ done | sort -nr | head -n ''' +
 
   Future<void> deletePbrPolicy(String section) async {
     if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      final raw = await api.policyRoutes();
+      final state = raw['state'];
+      final revision = state is Map && state['revision'] is num
+          ? (state['revision'] as num).round()
+          : 0;
+      final rules = state is Map && state['rules'] is List
+          ? (state['rules'] as List)
+                .whereType<Map>()
+                .map((rule) => Map<String, dynamic>.from(rule))
+                .where((rule) => rule['scope']?.toString() != section)
+                .toList()
+          : <Map<String, dynamic>>[];
+      final result = await api.post('/v1/policy/routes', {
+        'revision': revision,
+        'rules': rules,
+      });
+      if (result is Map && result['error'] != null) {
+        throw StateError(result['error'].toString());
+      }
       notifyListeners();
       return;
     }
@@ -11463,6 +11605,40 @@ done | sort -nr | head -n ''' +
   }
 
   Future<VlanTopology> fetchVlanTopology() async {
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final raw = await _firewallaApi!.vlans();
+      final parent = raw['parent']?.toString() ?? '';
+      final items = raw['items'] is List ? raw['items'] as List : const [];
+      final entries = <VlanEntry>[];
+      final warnings = <String>[];
+      for (final rawItem in items) {
+        if (rawItem is! Map) continue;
+        final item = Map<String, dynamic>.from(rawItem);
+        final vid = item['vid']?.toString() ?? '?';
+        final status = item['status']?.toString() ?? '';
+        if (status == 'conflict') {
+          warnings.add('VLAN $vid has a link conflict.');
+        }
+        final iface = item['interface']?.toString() ?? 'fwv$vid';
+        entries.add(
+          VlanEntry(
+            section: 'firewalla:vlan:$vid',
+            kind: VlanKind.taggedDevice,
+            device: item['name']?.toString() ?? (parent.isEmpty ? iface : parent),
+            id: vid,
+            ports: const [],
+            interfaces: [iface],
+            local: item['enabled'] == true,
+          ),
+        );
+      }
+      return VlanTopology(
+        vlans: entries,
+        bridges: const [],
+        ports: const [],
+        warnings: warnings,
+      );
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     final api = _apiService;
