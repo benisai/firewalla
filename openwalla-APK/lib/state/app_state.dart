@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
+
+import 'package:pinenacl/tweetnacl.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -4000,6 +4003,7 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       final supported = const {
         OpenwrtFeature.adblock,
         OpenwrtFeature.sqm,
+        OpenwrtFeature.wireguard,
       }.contains(feature);
       return OpenwrtFeatureStatus(
         feature: feature,
@@ -14483,6 +14487,36 @@ done | sort -nr | head -n ''' +
       );
     }
 
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final raw = await _firewallaApi!.get('/v1/wgServer');
+        final response = raw is Map
+            ? Map<String, dynamic>.from(raw)
+            : <String, dynamic>{};
+        final settingsRaw = response['settings'];
+        final settings = settingsRaw is Map
+            ? Map<String, dynamic>.from(settingsRaw)
+            : <String, dynamic>{};
+        final publicKey = response['publicKey']?.toString() ?? '';
+        final configured = _isValidWireGuardKey(publicKey);
+        return WireGuardServerSettings(
+          installed: true,
+          configured: configured,
+          enabled: settings['enabled'] == true,
+          interfaceName: 'fwgs0',
+          listenPort:
+              int.tryParse(settings['listenPort']?.toString() ?? '') ?? 51820,
+          vpnAddress: settings['address']?.toString() ?? '10.189.0.1/24',
+          internalIpAddress: '',
+          publicKey: publicKey,
+        );
+      } catch (error, stack) {
+        Logger.warning('Firewalla WireGuard server fetch failed: $error');
+        Logger.debug('Firewalla WireGuard server stack: $stack');
+        return WireGuardServerSettings.defaults;
+      }
+    }
+
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
@@ -14565,6 +14599,69 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return;
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      Future<Map<String, dynamic>> readState() async {
+        final raw = await api.get('/v1/wgServer');
+        return raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+      }
+
+      Future<void> postServer(Map<String, dynamic> body) async {
+        final result = await api.post('/v1/wgServer', body);
+        if (result is Map && result['error'] != null) {
+          throw StateError(result['error'].toString());
+        }
+      }
+
+      final currentResponse = await readState();
+      final currentSettingsRaw = currentResponse['settings'];
+      final currentSettings = currentSettingsRaw is Map
+          ? Map<String, dynamic>.from(currentSettingsRaw)
+          : <String, dynamic>{};
+      final revision = currentSettings['revision'] is num
+          ? (currentSettings['revision'] as num).round()
+          : 0;
+      final address = settings.vpnAddress.trim();
+      final port = settings.listenPort.clamp(1024, 65535);
+      await postServer({
+        'revision': revision,
+        'action': 'save',
+        'value': {
+          'address': address,
+          'listenPort': port,
+          'endpoint': currentSettings['endpoint']?.toString() ?? '',
+        },
+      });
+      final afterSave = await readState();
+      final savedSettingsRaw = afterSave['settings'];
+      final savedSettings = savedSettingsRaw is Map
+          ? Map<String, dynamic>.from(savedSettingsRaw)
+          : <String, dynamic>{};
+      final savedRevision = savedSettings['revision'] is num
+          ? (savedSettings['revision'] as num).round()
+          : revision + 1;
+      final peers = savedSettings['peers'] is List
+          ? savedSettings['peers'] as List
+          : const [];
+      final shouldEnable = settings.enabled && peers.isNotEmpty;
+      if (settings.enabled && peers.isEmpty) {
+        if (savedSettings['enabled'] == true) {
+          await postServer({
+            'revision': savedRevision,
+            'action': 'enable',
+            'value': false,
+          });
+        }
+      } else if (savedSettings['enabled'] != shouldEnable) {
+        await postServer({
+          'revision': savedRevision,
+          'action': 'enable',
+          'value': shouldEnable,
+        });
+      }
+      notifyListeners();
+      return;
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -14723,6 +14820,67 @@ done | sort -nr | head -n ''' +
     String interfaceName = 'wg0',
   }) async {
     if (_reviewerModeEnabled) return const [];
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final raw = await _firewallaApi!.get('/v1/wgServer');
+        final response = raw is Map
+            ? Map<String, dynamic>.from(raw)
+            : <String, dynamic>{};
+        final settingsRaw = response['settings'];
+        final settings = settingsRaw is Map
+            ? Map<String, dynamic>.from(settingsRaw)
+            : <String, dynamic>{};
+        final serverPublicKey = response['publicKey']?.toString() ?? '';
+        final listenPort =
+            int.tryParse(settings['listenPort']?.toString() ?? '') ?? 51820;
+        final peers = settings['peers'] is List
+            ? settings['peers'] as List
+            : const [];
+        final profiles = <WireGuardServerProfile>[];
+        for (var index = 0; index < peers.length; index++) {
+          final peerRaw = peers[index];
+          if (peerRaw is! Map) continue;
+          final peer = Map<String, dynamic>.from(peerRaw);
+          final publicKey = peer['publicKey']?.toString() ?? '';
+          final stored = await secureRead(
+            'firewalla_wg_profile:${serverPublicKey}_$publicKey',
+          );
+          Map<String, dynamic> local = const {};
+          if (stored != null && stored.isNotEmpty) {
+            try {
+              final decoded = jsonDecode(stored);
+              if (decoded is Map) local = Map<String, dynamic>.from(decoded);
+            } catch (_) {}
+          }
+          final ip = peer['ip']?.toString() ?? '';
+          profiles.add(
+            WireGuardServerProfile(
+              section: 'firewalla:$index',
+              name: peer['name']?.toString() ?? 'peer-${index + 1}',
+              address: local['address']?.toString().isNotEmpty == true
+                  ? local['address'].toString()
+                  : (ip.isEmpty ? '' : '$ip/32'),
+              endpoint: local['endpoint']?.toString() ?? '',
+              dns: local['dns']?.toString() ?? '1.1.1.1',
+              allowedIps: local['allowedIps']?.toString() ??
+                  (peer['internet'] == true
+                      ? '0.0.0.0/0, ::/0'
+                      : '10.0.0.0/8, 192.168.0.0/16'),
+              privateKey: local['privateKey']?.toString() ?? '',
+              publicKey: publicKey,
+              presharedKey: '',
+              serverPublicKey: serverPublicKey,
+              listenPort: listenPort,
+            ),
+          );
+        }
+        return profiles;
+      } catch (error, stack) {
+        Logger.warning('Firewalla WireGuard profiles fetch failed: $error');
+        Logger.debug('Firewalla WireGuard profiles stack: $stack');
+        return const [];
+      }
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
@@ -14791,6 +14949,67 @@ done | sort -nr | head -n ''' +
     required String allowedIps,
     BuildContext? context,
   }) async {
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      final raw = await api.get('/v1/wgServer');
+      final response = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+      final settingsRaw = response['settings'];
+      final settings = settingsRaw is Map
+          ? Map<String, dynamic>.from(settingsRaw)
+          : <String, dynamic>{};
+      final serverPublicKey = response['publicKey']?.toString() ?? '';
+      if (!_isValidWireGuardKey(serverPublicKey)) {
+        throw StateError('Save the WireGuard server before creating a profile.');
+      }
+      final revision = settings['revision'] is num
+          ? (settings['revision'] as num).round()
+          : 0;
+      final random = math.Random.secure();
+      final privateBytes = Uint8List.fromList(
+        List<int>.generate(32, (_) => random.nextInt(256)),
+      );
+      final publicBytes = TweetNaCl.crypto_scalarmult_base(
+        Uint8List(32),
+        privateBytes,
+      );
+      final privateKey = base64Encode(privateBytes);
+      final publicKey = base64Encode(publicBytes);
+      final peerIp = address.trim().split('/').first;
+      if (peerIp.isEmpty) {
+        throw StateError('Enter a peer VPN address.');
+      }
+      final result = await api.post('/v1/wgServer', {
+        'revision': revision,
+        'action': 'add',
+        'value': {
+          'name': name.trim(),
+          'publicKey': publicKey,
+          'ip': peerIp,
+          'internet': allowedIps.contains('0.0.0.0/0'),
+        },
+      });
+      if (result is Map && result['error'] != null) {
+        throw StateError(result['error'].toString());
+      }
+      await secureWrite(
+        'firewalla_wg_profile:${serverPublicKey}_$publicKey',
+        jsonEncode({
+          'privateKey': privateKey,
+          'endpoint': endpoint.trim(),
+          'dns': dns.trim().isEmpty ? '1.1.1.1' : dns.trim(),
+          'allowedIps': allowedIps.trim().isEmpty
+              ? '0.0.0.0/0, ::/0'
+              : allowedIps.trim(),
+          'address': address.trim().contains('/')
+              ? address.trim()
+              : '$peerIp/32',
+        }),
+      );
+      notifyListeners();
+      return;
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
@@ -14843,6 +15062,38 @@ done | sort -nr | head -n ''' +
     String section, {
     BuildContext? context,
   }) async {
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final trimmed = section.trim();
+      if (!trimmed.startsWith('firewalla:')) {
+        throw StateError('The selected WireGuard profile no longer exists.');
+      }
+      final index = int.tryParse(trimmed.substring('firewalla:'.length));
+      if (index == null) {
+        throw StateError('The selected WireGuard profile no longer exists.');
+      }
+      final api = _firewallaApi!;
+      final raw = await api.get('/v1/wgServer');
+      final response = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+      final settingsRaw = response['settings'];
+      final settings = settingsRaw is Map
+          ? Map<String, dynamic>.from(settingsRaw)
+          : <String, dynamic>{};
+      final revision = settings['revision'] is num
+          ? (settings['revision'] as num).round()
+          : 0;
+      final result = await api.post('/v1/wgServer', {
+        'revision': revision,
+        'action': 'remove',
+        'value': index,
+      });
+      if (result is Map && result['error'] != null) {
+        throw StateError(result['error'].toString());
+      }
+      notifyListeners();
+      return;
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
@@ -14889,6 +15140,55 @@ done | sort -nr | head -n ''' +
         persistentKeepalive: 25,
         routeAllowedIps: true,
       );
+    }
+
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final raw = await _firewallaApi!.get('/v1/wgClient');
+        final response = raw is Map
+            ? Map<String, dynamic>.from(raw)
+            : <String, dynamic>{};
+        final settingsRaw = response['settings'];
+        final settings = settingsRaw is Map
+            ? Map<String, dynamic>.from(settingsRaw)
+            : <String, dynamic>{};
+        final address = settings['address']?.toString() ?? '';
+        final endpoint = settings['endpoint']?.toString() ?? '';
+        final peerPublicKey = settings['publicKey']?.toString() ?? '';
+        final configured =
+            address.isNotEmpty &&
+            endpoint.isNotEmpty &&
+            _isValidWireGuardKey(peerPublicKey);
+        final allowedRaw = settings['allowedIPs'];
+        final allowedIps = allowedRaw is List
+            ? allowedRaw.map((value) => value.toString()).join(', ')
+            : '0.0.0.0/0, ::/0';
+        final localRaw = await secureRead('firewalla_wg_client_private_key');
+        return WireGuardClientSettings(
+          installed: true,
+          configured: configured,
+          enabled: settings['enabled'] == true,
+          interfaceName: 'fwgc0',
+          address: address.isEmpty
+              ? ''
+              : (address.contains('/') ? address : '$address/32'),
+          dns: response['dns']?.toString() ?? '',
+          privateKey: localRaw ?? '',
+          peerPublicKey: peerPublicKey,
+          presharedKey: '',
+          endpointHost: endpoint,
+          endpointPort:
+              int.tryParse(settings['port']?.toString() ?? '') ?? 51820,
+          allowedIps: allowedIps,
+          persistentKeepalive:
+              int.tryParse(settings['keepalive']?.toString() ?? '') ?? 20,
+          routeAllowedIps: true,
+        );
+      } catch (error, stack) {
+        Logger.warning('Firewalla WireGuard client fetch failed: $error');
+        Logger.debug('Firewalla WireGuard client stack: $stack');
+        return WireGuardClientSettings.defaults;
+      }
     }
 
     final router = _routerService?.selectedRouter;
@@ -14970,6 +15270,88 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return;
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      Future<Map<String, dynamic>> readState() async {
+        final raw = await api.get('/v1/wgClient');
+        return raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+      }
+
+      Future<void> postClient(Map<String, dynamic> body) async {
+        final result = await api.post('/v1/wgClient', body);
+        if (result is Map && result['error'] != null) {
+          throw StateError(result['error'].toString());
+        }
+      }
+
+      var response = await readState();
+      var settingsMapRaw = response['settings'];
+      var settingsMap = settingsMapRaw is Map
+          ? Map<String, dynamic>.from(settingsMapRaw)
+          : <String, dynamic>{};
+      var revision = settingsMap['revision'] is num
+          ? (settingsMap['revision'] as num).round()
+          : 0;
+      if (settingsMap['enabled'] == true) {
+        await postClient({
+          'revision': revision,
+          'action': 'enable',
+          'value': false,
+        });
+        response = await readState();
+        settingsMapRaw = response['settings'];
+        settingsMap = settingsMapRaw is Map
+            ? Map<String, dynamic>.from(settingsMapRaw)
+            : <String, dynamic>{};
+        revision = settingsMap['revision'] is num
+            ? (settingsMap['revision'] as num).round()
+            : revision + 1;
+      }
+      final address = settings.address
+          .split(',')
+          .first
+          .trim()
+          .split('/')
+          .first;
+      final allowedIps = settings.allowedIps
+          .split(',')
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty)
+          .toList();
+      await postClient({
+        'revision': revision,
+        'action': 'save',
+        'value': {
+          'address': address,
+          'endpoint': settings.endpointHost.trim(),
+          'port': settings.endpointPort.clamp(1, 65535),
+          'publicKey': settings.peerPublicKey.trim(),
+          'allowedIPs': allowedIps,
+          'keepalive': settings.persistentKeepalive.clamp(0, 65535),
+        },
+      });
+      final afterSave = await readState();
+      final savedSettingsRaw = afterSave['settings'];
+      final savedSettings = savedSettingsRaw is Map
+          ? Map<String, dynamic>.from(savedSettingsRaw)
+          : <String, dynamic>{};
+      final savedRevision = savedSettings['revision'] is num
+          ? (savedSettings['revision'] as num).round()
+          : revision + 1;
+      if (settings.enabled) {
+        await postClient({
+          'revision': savedRevision,
+          'action': 'enable',
+          'value': true,
+        });
+      }
+      await secureWrite(
+        'firewalla_wg_client_private_key',
+        settings.privateKey.trim(),
+      );
+      notifyListeners();
+      return;
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;

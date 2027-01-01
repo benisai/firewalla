@@ -265,12 +265,24 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 
 ### Phase 8 — VPN screens
 
-- [ ] Reuse VPN screen for WireGuard server/client/site-to-site and OpenVPN:
-  - `/v1/wgServer`, `/v1/wgClient`, `/v1/wgSite`, `/v1/openvpn`
-- [ ] Reuse VPN routing/kill switch UI with `/v1/policy/vpn-routes`.
-- [ ] Add/adapt Device Details VPN chooser:
-  - Off / configured WireGuard / configured OpenVPN / Others...
-  - Selecting one disconnects the other; Off disconnects both.
+- [x] Reuse existing VPN screen for WireGuard server/client with
+      `/v1/wgServer` and `/v1/wgClient`:
+  - [x] Server settings read/save, enable/disable (Firewalla requires a peer
+        before enabling), public key display.
+  - [x] Server client profiles list/create/delete mapped to Firewalla peers;
+        app generates X25519 keypairs locally and stores client private keys /
+        profile metadata in secure storage.
+  - [x] Client settings read/save mapped to Firewalla public fields; private
+        key field is kept locally for display, and saving while enabled
+        disconnects, edits and reconnects through the API.
+  - [ ] OpenVPN, site-to-site and `/v1/wgSite`/`/v1/openvpn` have no existing
+        UI screen in this APK yet; API wrappers remain ready.
+  - [ ] Importing a provider WireGuard client config cannot install its
+        private key through the Firewalla API; provider configs need the
+        Firewalla router public key instead.
+- [ ] VPN routing/kill switch UI with `/v1/policy/vpn-routes` (no existing
+      screen in this APK yet).
+- [ ] Device Details VPN chooser (no existing UI in current Device Details).
 
 ### Phase 9 — Network configuration screens
 

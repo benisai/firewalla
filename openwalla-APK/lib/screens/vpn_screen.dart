@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:openwalla/main.dart';
+import 'package:openwalla/models/router.dart' as model;
 import 'package:openwalla/state/app_state.dart';
 import 'package:openwalla/widgets/luci_app_bar.dart';
 import 'package:openwalla/widgets/luci_toast.dart';
@@ -283,7 +284,10 @@ class _VpnScreenState extends ConsumerState<VpnScreen> {
       _showSnack('Enter client addresses as CIDR values, like 10.64.0.2/32.');
       return;
     }
-    if (_clientPrivateKeyController.text.trim().isEmpty) {
+    final isFirewalla =
+        ref.read(appStateProvider).selectedRouter?.backendType ==
+        model.RouterBackendType.firewalla;
+    if (!isFirewalla && _clientPrivateKeyController.text.trim().isEmpty) {
       _showSnack('WireGuard client private key is required.');
       return;
     }

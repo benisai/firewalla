@@ -97,6 +97,9 @@ void main() {
   late List<Map<String, dynamic>> adblockRequests;
   late Map<String, dynamic> localDns;
   late List<Map<String, dynamic>> dnsRequests;
+  late Map<String, dynamic> wgServer;
+  late Map<String, dynamic> wgClient;
+  late String? wgServerPublicKey;
   const alertMarkHeader = 'x-firewalla';
 
   setUp(() async {
@@ -235,6 +238,25 @@ void main() {
       'servers': <dynamic>[],
     };
     dnsRequests = [];
+    wgServer = {
+      'revision': 0,
+      'enabled': false,
+      'address': '10.189.0.1/24',
+      'listenPort': 51820,
+      'endpoint': '',
+      'peers': <dynamic>[],
+    };
+    wgClient = {
+      'revision': 0,
+      'enabled': false,
+      'address': '',
+      'endpoint': '',
+      'port': 51820,
+      'publicKey': '',
+      'allowedIPs': ['0.0.0.0/0'],
+      'keepalive': 20,
+    };
+    wgServerPublicKey = null;
 
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
@@ -554,6 +576,93 @@ void main() {
           'servers': localDns['servers'],
         };
         return json(localDns);
+      }
+      Map<String, dynamic> wgList(
+        String role,
+        Map<String, dynamic> settings,
+        String? publicKey,
+      ) {
+        return {
+          'settings': settings,
+          'publicKey': publicKey,
+          'running': settings['enabled'] == true,
+          'stats': <String, dynamic>{},
+          'lan': '192.168.1.0/24',
+          'dns': '192.168.1.1',
+        };
+      }
+
+      if (request.uri.path == '/v1/wgServer') {
+        if (request.method == 'GET') {
+          return json(wgList('server', wgServer, wgServerPublicKey));
+        }
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        if ((data['revision'] as num?)?.round() !=
+            (wgServer['revision'] as num?)?.round()) {
+          return json({'error': 'Refresh WireGuard'}, status: 409);
+        }
+        final action = data['action']?.toString();
+        final next = Map<String, dynamic>.from(wgServer);
+        next['revision'] = (wgServer['revision'] as int) + 1;
+        if (action == 'save') {
+          final value = Map<String, dynamic>.from(data['value'] as Map);
+          next['address'] = value['address'];
+          next['listenPort'] = value['listenPort'];
+          next['endpoint'] = value['endpoint'];
+          wgServerPublicKey ??= base64Encode(List<int>.filled(32, 7));
+        } else if (action == 'enable') {
+          final enabled = data['value'] == true;
+          if (enabled && (next['peers'] as List).isEmpty) {
+            return json({'error': 'Add a peer before enabling'}, status: 409);
+          }
+          next['enabled'] = enabled;
+        } else if (action == 'add') {
+          final value = Map<String, dynamic>.from(data['value'] as Map);
+          next['peers'] = [...(next['peers'] as List), value];
+          if (next['enabled'] == true) next['enabled'] = false;
+        } else if (action == 'remove') {
+          final index = data['value'] as int;
+          final peers = [...(next['peers'] as List)];
+          if (index >= 0 && index < peers.length) peers.removeAt(index);
+          next['peers'] = peers;
+          if (peers.isEmpty) next['enabled'] = false;
+        } else {
+          return json({'error': 'Invalid server change'}, status: 409);
+        }
+        wgServer = next;
+        return json(wgList('server', wgServer, wgServerPublicKey));
+      }
+      if (request.uri.path == '/v1/wgClient') {
+        const routerPublicKey =
+            'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
+        if (request.method == 'GET') {
+          return json(wgList('client', wgClient, routerPublicKey));
+        }
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        if ((data['revision'] as num?)?.round() !=
+            (wgClient['revision'] as num?)?.round()) {
+          return json({'error': 'Refresh WireGuard'}, status: 409);
+        }
+        final action = data['action']?.toString();
+        final next = Map<String, dynamic>.from(wgClient);
+        next['revision'] = (wgClient['revision'] as int) + 1;
+        if (action == 'save') {
+          if (wgClient['enabled'] == true) {
+            return json({
+              'error': 'Disconnect before editing and provide only public settings',
+            }, status: 409);
+          }
+          final value = Map<String, dynamic>.from(data['value'] as Map);
+          next.addAll(value);
+        } else if (action == 'enable') {
+          next['enabled'] = data['value'] == true;
+        } else {
+          return json({'error': 'Invalid client change'}, status: 409);
+        }
+        wgClient = next;
+        return json(wgList('client', wgClient, routerPublicKey));
       }
       if (request.uri.path == '/v1/storage') {
         return json({
@@ -1371,6 +1480,166 @@ void main() {
       ),
       throwsA(isA<ArgumentError>()),
     );
+  });
+
+  test('Firewalla WireGuard server settings and peer profiles', () async {
+    await login();
+
+    expect(
+      (await state.getOpenwrtFeatureStatus(OpenwrtFeature.wireguard)).installed,
+      isTrue,
+    );
+
+    var settings = await state.fetchWireGuardServerSettings();
+    expect(settings.installed, isTrue);
+    expect(settings.configured, isFalse);
+    expect(settings.enabled, isFalse);
+    expect(settings.interfaceName, 'fwgs0');
+    expect(settings.listenPort, 51820);
+    expect(settings.vpnAddress, '10.189.0.1/24');
+    expect(settings.publicKey, isEmpty);
+
+    await state.saveWireGuardServerSettings(
+      const WireGuardServerSettings(
+        installed: true,
+        configured: false,
+        enabled: true,
+        interfaceName: 'fwgs0',
+        listenPort: 51821,
+        vpnAddress: '10.200.0.1/24',
+        internalIpAddress: '',
+        publicKey: '',
+      ),
+    );
+    settings = await state.fetchWireGuardServerSettings();
+    expect(settings.configured, isTrue);
+    expect(settings.enabled, isFalse, reason: 'needs a peer before enabling');
+    expect(settings.listenPort, 51821);
+    expect(settings.vpnAddress, '10.200.0.1/24');
+    expect(settings.publicKey, isNotEmpty);
+    final serverPublicKey = settings.publicKey;
+
+    await state.createWireGuardServerProfile(
+      interfaceName: 'fwgs0',
+      name: 'Phone',
+      address: '10.200.0.2/32',
+      endpoint: 'vpn.example.com',
+      dns: '10.200.0.1',
+      allowedIps: '0.0.0.0/0, ::/0',
+    );
+    expect(wgServer['peers'], hasLength(1));
+    final peer = (wgServer['peers'] as List).single as Map;
+    expect(peer['name'], 'Phone');
+    expect(peer['ip'], '10.200.0.2');
+    expect(peer['internet'], isTrue);
+    expect(peer['publicKey'], isNot(serverPublicKey));
+
+    final profiles = await state.fetchWireGuardServerProfiles();
+    expect(profiles, hasLength(1));
+    final profile = profiles.single;
+    expect(profile.section, 'firewalla:0');
+    expect(profile.name, 'Phone');
+    expect(profile.address, '10.200.0.2/32');
+    expect(profile.endpoint, 'vpn.example.com');
+    expect(profile.dns, '10.200.0.1');
+    expect(profile.privateKey, isNotEmpty);
+    expect(profile.publicKey, peer['publicKey']);
+    expect(profile.serverPublicKey, serverPublicKey);
+    expect(profile.config, contains('PrivateKey = ${profile.privateKey}'));
+    expect(profile.config, contains('PublicKey = $serverPublicKey'));
+
+    await state.saveWireGuardServerSettings(
+      WireGuardServerSettings(
+        installed: settings.installed,
+        configured: settings.configured,
+        enabled: true,
+        interfaceName: settings.interfaceName,
+        listenPort: settings.listenPort,
+        vpnAddress: settings.vpnAddress,
+        internalIpAddress: settings.internalIpAddress,
+        publicKey: settings.publicKey,
+      ),
+    );
+    settings = await state.fetchWireGuardServerSettings();
+    expect(settings.enabled, isTrue);
+
+    await state.deleteWireGuardServerProfile('firewalla:0');
+    expect(wgServer['peers'], isEmpty);
+    expect(wgServer['enabled'], isFalse);
+    expect(await state.fetchWireGuardServerProfiles(), isEmpty);
+  });
+
+  test('Firewalla WireGuard client settings map to public API fields', () async {
+    await login();
+    const peerKey = 'CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=';
+
+    var settings = await state.fetchWireGuardClientSettings();
+    expect(settings.installed, isTrue);
+    expect(settings.configured, isFalse);
+    expect(settings.enabled, isFalse);
+    expect(settings.interfaceName, 'fwgc0');
+
+    await state.saveWireGuardClientSettings(
+      const WireGuardClientSettings(
+        installed: true,
+        configured: true,
+        enabled: true,
+        interfaceName: 'fwgc0',
+        address: '10.64.0.2/32',
+        dns: '10.64.0.1',
+        privateKey: 'local-display-key',
+        peerPublicKey: peerKey,
+        presharedKey: '',
+        endpointHost: 'vpn.example.com',
+        endpointPort: 51821,
+        allowedIps: '0.0.0.0/0, ::/0',
+        persistentKeepalive: 25,
+        routeAllowedIps: true,
+      ),
+    );
+    expect(wgClient['address'], '10.64.0.2');
+    expect(wgClient['endpoint'], 'vpn.example.com');
+    expect(wgClient['port'], 51821);
+    expect(wgClient['publicKey'], peerKey);
+    expect(wgClient['allowedIPs'], ['0.0.0.0/0', '::/0']);
+    expect(wgClient['keepalive'], 25);
+    expect(wgClient['enabled'], isTrue);
+
+    settings = await state.fetchWireGuardClientSettings();
+    expect(settings.configured, isTrue);
+    expect(settings.enabled, isTrue);
+    expect(settings.address, '10.64.0.2/32');
+    expect(settings.peerPublicKey, peerKey);
+    expect(settings.endpointHost, 'vpn.example.com');
+    expect(settings.endpointPort, 51821);
+    expect(settings.allowedIps, '0.0.0.0/0, ::/0');
+    expect(settings.persistentKeepalive, 25);
+    expect(settings.privateKey, 'local-display-key');
+
+    // Saving while enabled disconnects, edits, then reconnects.
+    await state.saveWireGuardClientSettings(
+      WireGuardClientSettings(
+        installed: settings.installed,
+        configured: settings.configured,
+        enabled: true,
+        interfaceName: settings.interfaceName,
+        address: settings.address,
+        dns: settings.dns,
+        privateKey: settings.privateKey,
+        peerPublicKey: settings.peerPublicKey,
+        presharedKey: '',
+        endpointHost: 'vpn2.example.com',
+        endpointPort: 51822,
+        allowedIps: settings.allowedIps,
+        persistentKeepalive: 30,
+        routeAllowedIps: true,
+      ),
+    );
+    settings = await state.fetchWireGuardClientSettings();
+    expect(settings.enabled, isTrue);
+    expect(settings.endpointHost, 'vpn2.example.com');
+    expect(settings.endpointPort, 51822);
+    expect(settings.persistentKeepalive, 30);
   });
 
   test('Firewalla logout clears session and dashboard', () async {
