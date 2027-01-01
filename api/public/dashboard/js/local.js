@@ -1769,7 +1769,15 @@ function geoNames() {
 function geoLabel(code) {
   return geoNames()[code]+(geoType.value==='country'?' ('+code+')':'');
 }
+function geoRelease() {
+  const db=data?.policies?.geoData;
+  return db?.release?'DB-IP Country Lite · '+db.release:'DB-IP · Waiting for policy refresh';
+}
+function unmapped(code) {
+  return data?.policies?.geoData?.missing?.includes(code)?' · No IPv4 ranges':'';
+}
 function renderGeo() {
+  el('geoRelease').textContent=geoRelease();
   const {revision,items}=ruleState(), scopes=new Map([['firewall',firewallLabel],...ruleScopes()]);
   const scope=geoDraft?.scope||geoScope.value, type=geoType.value;
   const available=!!(data.blocks && data.catalog && scopes.size);
@@ -1814,7 +1822,7 @@ function renderGeo() {
   el('geoChips').replaceChildren();
   for (const code of d.targets) {
     const chip=document.createElement('button');
-    chip.textContent=geoLabel(code);
+    chip.textContent=geoLabel(code)+unmapped(code);
     if (!d.dirty && rows.some(r=>r.target===code&&r.disabled)) chip.append(' · Paused');
     chip.disabled=!d.enabled||ruleSaving||stale;
     if (!chip.disabled) {
@@ -1856,7 +1864,7 @@ el('geoChoose').onclick=()=>{
       if (input.checked) geoSelection.add(code); else geoSelection.delete(code);
       geoCount();
     };
-    label.append(tag,name,input);
+    label.append(tag,name+unmapped(code),input);
     label.dataset.search=(name+' '+code).toLowerCase();
     list.append(label);
   }
@@ -2133,7 +2141,7 @@ function describeCatalog() {
   if (type==='country'||type==='region') {
     const members=type==='region'?Object.keys(data.catalog.countries).filter(k=>data.catalog.membership[k]===id)
       .map(k=>data.catalog.countries[k]).sort().join(', ')+'. ':'';
-    el('catalogHelp').textContent=members+'Blocks destination IPv4 ranges using the bundled 2020 GeoIP snapshot. Locations may be outdated. VPNs and shared hosting can affect results.';
+    el('catalogHelp').textContent=members+geoRelease()+unmapped(id)+'. Matches outbound IPv4 only. VPNs and shared hosting can affect results.';
     return;
   }
   const names=data.catalog.apps.filter(a=>el('ruleType').value==='category'?a.category===id:a.id===id);

@@ -1104,8 +1104,9 @@
     <h2>Router status</h2>
     <p id="geoStatus"></p>
     <div id="geoHits"></div>
+    <p><span id="geoRelease"></span> · <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a></p>
     <details><summary>GeoIP data and rule priority</summary>
-      <p>Local January 2020 GeoIP data may be outdated. VPNs, shared hosting and unmapped addresses can affect results. Device rules take priority over groups, then firewall rules. At equal priority, allow wins. Country and region lists work independently.</p>
+      <p>The firewall checks daily for monthly releases. Lookups stay local. VPNs, shared hosting and unmapped addresses can affect results. Device rules take priority over groups, then firewall rules. At equal priority, allow wins. Country and region lists work independently.</p>
       <a href="#/rules">Inspect individual rules and check a connection →</a>
     </details>
   </section>
@@ -1124,6 +1125,7 @@
   <section data-pages="rules" data-section="Live rules" data-icon="rules" class="panel" id="liveRules">
     <div class="bar"><h2>Live outbound rules</h2><button class="primary" id="newRule">New rule</button></div>
     <p>Device rules take priority over group rules. At the same level, allow wins. Pauses, quarantine, DNS protections and administrator rules still apply.</p>
+    <p><a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a></p>
     <details id="connectionCheck">
       <summary>Check a connection</summary>
       <p>Simulate a new outbound connection against the applied policy snapshot. This sends no traffic. DNS filtering, routing and other firewall chains can still affect access.</p>

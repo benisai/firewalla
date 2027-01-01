@@ -188,8 +188,10 @@ outside this filter. Global rules leave IPv6 unchanged, so destinations may
 remain reachable over IPv6. The existing device and group restrictions can
 also deny IPv6 forwarding to prevent bypass.
 
-The January 2020 GeoIP snapshot can misclassify addresses. Router status
-shows enabled rules and a packet badge for each geographic rule.
+Router status shows the active [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite)
+release, enabled rules and live packet badges. The firewall checks daily for monthly updates.
+It keeps the last verified data if the download fails. A country marked **No IPv4 ranges**
+cannot match traffic in this release. See [update checks](../CHG-NOTES/phase-10p-geoip.md).
 
 ## Rule statistics
 
@@ -714,7 +716,7 @@ In **Rules → New rule**, choose a device or group. Under **Match**, select
 **Country or territory** or **Region**. Selecting a region shows its members.
 Save to block outbound IPv4 traffic across all ports. Use **Disable** to pause it.
 
-The editor uses the bundled 2020 GeoIP data. IP reassignment, proxies, VPNs and
+The editor uses the applied local GeoIP database. IP reassignment, proxies, VPNs and
 shared hosting can make the mapped location differ from the service location.
 
 ### Quotas

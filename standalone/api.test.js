@@ -1124,7 +1124,7 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#ruleRows button:text-is("Edit")');
   await page.selectOption('#ruleType','country');
   await page.selectOption('#catalogTarget','CA');
-  assert.match(await page.textContent('#catalogHelp'),/2020/);
+  assert.match(await page.textContent('#catalogHelp'),/DB-IP/);
   await page.click('#ruleForm button.primary');
   await page.waitForSelector('#ruleRows td:text("Canada")');
   await page.click('#ruleRows button:text-is("Edit")');

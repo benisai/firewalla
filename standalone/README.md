@@ -76,6 +76,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 10M. [Adjust interface size from 85% to 115%](../CHG-NOTES/phase-10m-slider.md) with saved presets and keyboard control.
 - [x] 10N. [Manage firewall, device and group geographic blocks](../CHG-NOTES/phase-10n-geo.md) with searchable selection, confirmation and pause controls.
 - [x] 10O. [Show persistent packet and byte counters on Rules and Geo-Blocking](../CHG-NOTES/phase-10o-rule-stats.md) with individual and bulk resets.
+- [x] 10P. [Check daily for DB-IP releases and activate verified IPv4 country sets](../CHG-NOTES/phase-10p-geoip.md). Display the applied version and unmapped territories.
+- [ ] Verify the timer, live country set replacement and reboot persistence on Ubuntu with a newer monthly release.
 - [ ] Verify rule statistics against live Ubuntu traffic, policy replacements and reboot.
 - [ ] Verify device totals, VPN routing and monitoring on the installed Ubuntu router.
 - [x] [Dashboard installer verification](../CHG-NOTES/phase-10-verification.md) compares served assets and checks eight anonymous requests against local FireApi.
@@ -686,7 +688,7 @@ See [backup and recovery instructions](../CHG-NOTES/phase-6t-backup.md).
 
 ### Phase 6U — Regional and country blocking
 
-- [x] Bundle the original IPv4 country data and labels. Show the 2020 snapshot date in Rules.
+- [x] Use Firewalla country labels and show the applied IPv4 release in Rules and Geo-Blocking.
 - [x] Select a country, territory or region for an individual LAN device or group.
 - [x] Share address sets, follow policy precedence and preserve installed sets on failed changes.
 - [x] Include ipset and an isolated kernel test in fresh installs and `--regions` upgrades.

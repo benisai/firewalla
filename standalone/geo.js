@@ -2,11 +2,12 @@
 
 const fs=require('node:fs');
 const {execFileSync}=require('node:child_process');
-const {createHash,randomBytes}=require('node:crypto');
+const {randomBytes}=require('node:crypto');
+const updates=require('./geo-update');
 const {eachNetwork4,countryCode4}=require('../vendor_lib/geoip-lite/countryRecord');
 const {getCategory}=require('../control/CountryCore');
 const countries=require('../extension/countryCodes/en.json');
-const digest='b8ec868dc486faee0d5b3e0adc3a02df6a55425ef46e6b90859408bc6f6966c8';
+const legacy='b8ec868dc486faee0d5b3e0adc3a02df6a55425ef46e6b90859408bc6f6966c8';
 const regions={
   africa:'AO BF BI BJ BW CD CF CG CI CM CV DJ DZ EG EH ER ET GA GH GM GN GQ GW KE KM LR LS LY MA MG ML MR MU MW MZ NA NE NG RE RW SC SD SH SL SN SO SS ST SZ TD TG TN TZ UG YT ZA ZM ZW',
   asia:'AE AF AM AZ BD BH BN BT CN CY GE HK ID IL IN IO IQ IR JO JP KG KH KP KR KW KZ LA LB LK MM MN MO MV MY NP OM PH PK PS QA SA SG SY TH TJ TL TM TR TW UZ VN YE',
@@ -26,21 +27,33 @@ for (const [key,text] of Object.entries(regions)) for (const code of text.split(
 if (membership.size!==Object.keys(countries).length) throw Error('Incomplete regional mapping');
 const catalog={countries,regions:names,membership:Object.fromEntries(membership)};
 const managed=v=>v.type==='country'||v.type==='region';
-function setName(v) {
+// One immutable database per policy transaction. FireApi reports the applied
+// version from the runtime snapshot rather than assuming a download is live.
+let cached;
+function database() {
+  if (!cached) {
+    cached=updates.load();
+    const codes=new Set();
+    for (let i=0;i<cached.table.length;i+=10) codes.add(countryCode4(cached.table,i));
+    cached.missing=[...membership.keys()].filter(code=>!codes.has(code));
+  }
+  return cached;
+}
+function info() {
+  const {release,digest,missing}=database();
+  return {release,digest,missing};
+}
+const prefixFor=digest=>'fw_geo_'+digest.slice(0,8)+'_';
+function setName(v,digest=database().digest) {
   const country=v.type==='country';
   if (!managed(v) || typeof v.target!=='string' || !Object.hasOwn(country?countries:names,v.target))
     throw Error('Unknown country or region');
   const key=country?getCategory(v.target):'r:'+v.target;
-  return prefix+key.replace(':','_');
-}
-function countryTable() {
-  const buffer=fs.readFileSync(__dirname+'/../extension/country/data/geoip-country.dat');
-  if (createHash('sha256').update(buffer).digest('hex')!==digest) throw Error('Damaged IPv4 country data');
-  return buffer;
+  return prefixFor(digest)+key.replace(':','_');
 }
 // Same inclusive IPv4 records as geoip-lite lookup4 and the installed ipsets.
-function country(ip) {
-  const buffer=countryTable();
+function country(ip,digest) {
+  const buffer=digest && digest!==database().digest ? updates.load(undefined,digest).table : database().table;
   const n=ip.split('.').reduce((v,octet)=>v*256+Number(octet),0);
   let lo=0,hi=buffer.length/10-1;
   while (lo<=hi) {
@@ -52,7 +65,7 @@ function country(ip) {
   return null;
 }
 function networks(wanted) {
-  const buffer=countryTable();
+  const buffer=database().table;
   const records=new Map([...wanted].map(name=>[name,[]]));
   const byCode=new Map([...membership].map(([code,region])=>[code,[
     records.get(setName({type:'country',target:code})),records.get(setName({type:'region',target:region}))
@@ -64,12 +77,12 @@ function networks(wanted) {
     const cidr=[ip>>>24,ip>>>16&255,ip>>>8&255,ip&255].join('.')+'/'+prefix;
     for (const list of lists) list.push(cidr);
   });
-  for (const list of records.values()) if (!list.length) throw Error('Empty geographic set');
+  // A territory may have no IPv4 allocations. Never borrow another country's ranges.
   return records;
 }
 
 const ipset=(args,input)=>execFileSync('/usr/sbin/ipset',args,{input,encoding:'utf8',timeout:15000});
-const prefix='fw_geo_'+digest.slice(0,8)+'_';
+
 function manager(runtime='/run/firewalla-network/',run=ipset) {
   const marker=name=>runtime+'owned-'+name;
   const valid=name=>/^fw_geo_[a-f0-9]{8}_[a-zA-Z_]{2,15}$/.test(name);
@@ -80,7 +93,7 @@ function manager(runtime='/run/firewalla-network/',run=ipset) {
     const existing=new Set(run(['list','-name']).trim().split('\n'));
     const missing=[];
     for (const name of wanted) {
-      if (!valid(name) || !name.startsWith(prefix)) throw Error('Invalid geographic set');
+      if (!valid(name) || !name.startsWith(prefixFor(database().digest))) throw Error('Invalid geographic set');
       if (!existing.has(name)) missing.push(name);
       else if (!fs.existsSync(marker(name))) throw Error('Geographic set name already in use');
     }
@@ -90,7 +103,7 @@ function manager(runtime='/run/firewalla-network/',run=ipset) {
       const size=Math.max(1024,2**Math.ceil(Math.log2(list.length)));
       run(['create',temp,'hash:net','family','inet','hashsize',String(size),'maxelem',String(size)]);
       try {
-        run(['restore'],list.map(cidr=>'add '+temp+' '+cidr+'\n').join(''));
+        if (list.length) run(['restore'],list.map(cidr=>'add '+temp+' '+cidr+'\n').join(''));
         run(['rename',temp,name]);
       } catch (error) {
         run(['destroy',temp]);
@@ -113,11 +126,11 @@ function manager(runtime='/run/firewalla-network/',run=ipset) {
   }
   return {prepare,prune};
 }
-function required(custom,groups) {
+function required(custom,groups,digest) {
   return new Set(custom.items.filter(r=>managed(r) && !r.disabled &&
-    (!r.scope.startsWith('tag:') || groups.items.some(g=>'tag:'+g.uid===r.scope && g.members.length))).map(setName));
+    (!r.scope.startsWith('tag:') || groups.items.some(g=>'tag:'+g.uid===r.scope && g.members.length))).map(r=>setName(r,digest)));
 }
-module.exports={country,catalog,managed,setName,networks,required,manager};
+module.exports={legacy,info,country,catalog,managed,setName,networks,required,manager};
 
 if (require.main===module && process.argv[2]==='selftest') {
   if (fs.readlinkSync('/proc/self/ns/net')===fs.readlinkSync('/proc/1/ns/net'))

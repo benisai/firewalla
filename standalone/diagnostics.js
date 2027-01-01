@@ -49,7 +49,7 @@ function trace(q,state,manual,now=Date.now()) {
     const group=r.tag && groups.items.find(g=>'tag:'+g.uid===r.tag[0]);
     const source='Rule #'+r.uid+' · '+(group?group.name:r.members.includes(null)?'Firewall':'Device');
     if (rules.geo.managed(r)) {
-      if (country===undefined) country=rules.geo.country(ip);
+      if (country===undefined) country=rules.geo.country(ip,state.geoVersion);
       if ((r.type==='country'?country:rules.geo.catalog.membership[country])!==r.target) continue;
     } else {
       const targets=rules.destinations(r,cache);

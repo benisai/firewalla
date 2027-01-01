@@ -2,6 +2,7 @@
 Description=Reconcile Firewalla device internet schedules
 After=firewalla-network.service
 Requisite=firewalla-network.service
+ConditionPathExists=|/var/lib/firewalla-geoip
 ConditionPathExists=|/etc/firewalla/intrusion.json
 ConditionPathExists=|/etc/firewalla/protect.json
 ConditionPathExists=|/etc/firewalla/quotas.json

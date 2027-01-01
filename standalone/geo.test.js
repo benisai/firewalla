@@ -18,7 +18,7 @@ test('all country ranges have exactly one region and preserve gaps and unsigned 
   const rows=geo.networks([...sets,...regions]);
   assert.equal(rows.size,257);
   const total=names=>names.reduce((count,key)=>count+rows.get(key).length,0);
-  assert.equal(total(sets),324766);
+  assert.equal(total(sets),612577);
   assert.equal(total(regions),total(sets));
   assert.ok(rows.get(geo.setName(region)).includes(rows.get(geo.setName(rule))[0]));
   const b=Buffer.alloc(10);
@@ -66,6 +66,23 @@ test('install once, preserve old sets on failed replacement, remove after last r
   edit(0,rule);
   update('init',null,options);
   assert.equal(uploads,1);
+  // Simulate upgrading a live 2020 set without editing the rule itself.
+  const legacy=geo.setName(rule,geo.legacy);
+  const state=JSON.parse(fs.readFileSync(root+'policies.json'));
+  delete state.geoVersion;
+  delete state.geoData;
+  fs.writeFileSync(root+'policies.json',JSON.stringify(state));
+  active.delete(geo.setName(rule));
+  active.add(legacy);
+  fs.renameSync(root+'owned-'+geo.setName(rule),root+'owned-'+legacy);
+  fail=true;
+  assert.throws(()=>update('tick',null,options),/upload failed/);
+  assert.deepEqual([...active],['unrelated',legacy]);
+  fail=false;
+  const applied=update('tick',null,options);
+  assert.equal(applied.geoData.release,'2027-01');
+  assert.deepEqual(applied.custom,state.custom);
+  assert.deepEqual([...active],['unrelated',geo.setName(rule)]);
   const prior=fs.readFileSync(root+'policies.json','utf8');
   const next={...rule,target:'MC'};
   fail=true;

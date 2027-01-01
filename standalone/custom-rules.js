@@ -176,7 +176,7 @@ function destinations(r,cache) {
   return !record || (record.stale&&!r.isBlockAction())?[]:record.ips;
 }
 
-function expand(state,groups,cache,validMac,tag=false) {
+function expand(state,groups,cache,validMac,tag=false,geoVersion) {
   const lines=[];
   const ids=tag && new Map(state.items.map(r=>[r.uid,require('./rule-stats').identity(r)]));
   for (const r of orderedRules(state,groups,validMac)) {
@@ -186,7 +186,7 @@ function expand(state,groups,cache,validMac,tag=false) {
       const rule=new Rule().chn('FIREWALLA_POLICY');
       if (mac!==null) rule.mdl('mac','--mac-source '+mac);
       if (r.type==='domain' && !isIPv4(target)) throw Error('Invalid mapping');
-      if (geo.managed(r)) rule.set(geo.setName(r),'dst');
+      if (geo.managed(r)) rule.set(geo.setName(r,geoVersion),'dst');
       else if (target) rule.dst(target);
       if (proto) rule.pro(proto);
       if (r.port) rule.dport(r.port.replace('-',':'));

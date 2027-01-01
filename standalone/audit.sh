@@ -35,7 +35,7 @@ live() {
   export NODE_PATH="$app/firerouter/node_modules"
   cd "$app"
   for svc in firewalla-{network,hardening,zeek,lan-web,dns-policy,dns-plain,dns-native,adblock-ui}.service \
-    firewalla-{device,adblock-ui}.socket firewalla-{schedule,adblock,family}.timer \
+    firewalla-{device,adblock-ui}.socket firewalla-{schedule,adblock,family,geoip}.timer \
     firewalla@{api,router,main,monitor,speed}.service redis-server.service; do
     systemctl is-active --quiet "$svc" || fail "$svc is not active"
     case "$svc" in

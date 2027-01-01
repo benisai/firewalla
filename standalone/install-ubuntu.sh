@@ -44,7 +44,7 @@ sources() {
     [[ -s "$dest/$f" ]] || die "Missing clean installation asset $f"
   done
   [[ -x $dest/standalone/adblock.sh ]] || die 'Ad Block helper must be executable'
-  for f in sensor/RuleStat.js standalone/rule-stats.js sensor/retentionCore.js "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json standalone/{backup,runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
+  for f in sensor/RuleStat.js standalone/rule-stats.js sensor/retentionCore.js "${adModules[@]}" "${flowModules[@]}" "${hostModules[@]}" "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js standalone/geoip-country.dat standalone/geo-update.js standalone/GEOIP-LICENSE.md standalone/firewalla-geoip.service standalone/firewalla-geoip.timer extension/countryCodes/en.json standalone/{backup,runtime,system,check-runtime}.js net2/{Firewalla,InterfaceView,SysManager}.js \
     platform/{PlatformLoader,UbuntuPlatform}.js firerouter/platform/PlatformLoader.js \
     standalone/lan-web.js standalone/firewalla-lan-web.service standalone/firewalla-wan-web.service standalone/quarantine.js standalone/quarantine.conf standalone/{updates.py,firewalla-update@.service,firewalla-update.timer,firewalla-update-recover.service} standalone/wizard.py standalone/full-install.py standalone/release.py standalone/safeguard.sh standalone/firewalla-recover.service alarm/AlarmCore.js standalone/alerts.js standalone/system-log.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js standalone/firewalla-schedule.timer standalone/firewalla-schedule.service standalone/device.conf standalone/firewalla-device.socket standalone/firewalla-device@.service standalone/hardening.js standalone/firewalla-hardening.service standalone/preflight.py standalone/lan.js standalone/monitor.js sensor/pingStats.js sensor/linkRates.js; do
     [[ -s "$dest/$f" ]] || die "Missing Ubuntu test file $f"
@@ -243,6 +243,7 @@ case ${1:-} in
   --protect) [[ $# == 1 ]] || die "Usage: --protect"; protect=1; set -- --device-controls ;;
   --identify) [[ $# == 1 ]] || die "Usage: --identify"; identify=1; set -- --device-controls ;;
   --quotas) [[ $# == 1 ]] || die "Usage: --quotas"; quotas=1; set -- --device-controls ;;
+  --geoip) [[ $# == 1 ]] || die "Usage: --geoip"; geoip=1; set -- --device-controls ;;
   --rule-stats) [[ $# == 1 ]] || die "Usage: --rule-stats"; rule_stats=1; set -- --device-controls ;;
   --regions) [[ $# == 1 ]] || die "Usage: --regions"; regions=1; set -- --device-controls ;;
   --alerts) [[ $# == 1 ]] || die "Usage: --alerts"; set -- --device-controls ;;
@@ -257,7 +258,7 @@ case ${1:-} in
   --reset-owner) [[ $# == 1 ]] || die 'Usage: --reset-owner' ;;
   --observe) [[ $# == 1 ]] || die 'Usage: --observe'; shift ;;
   '') ;;
-  *) die 'Usage: install-ubuntu.sh [--interactive|--observe|--reboot-baseline|--reboot-check|--rollback-check|--admins|--reset-owner|--updates|--make-update SEQUENCE FILE [SIGNING_KEY]|--queue-update FILE SHA256|--apply-update|--rollback|--audit|--release-check|--upstream-review PROJECT REPO BASE TIP|--security|--watchdog|--operations|--performance|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--recovery-check FILE|--restore FILE|--preflight|--hardware|--soak MINUTES|--check|--check-dashboard|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--rule-stats|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
+  *) die 'Usage: install-ubuntu.sh [--interactive|--observe|--reboot-baseline|--reboot-check|--rollback-check|--admins|--reset-owner|--updates|--make-update SEQUENCE FILE [SIGNING_KEY]|--queue-update FILE SHA256|--apply-update|--rollback|--audit|--release-check|--upstream-review PROJECT REPO BASE TIP|--security|--watchdog|--operations|--performance|--diagnostics|--mobile|--topology|--device-details|--security-timeline|--app-usage|--traffic-history|--dashboard|--site-to-site|--vpn-kill-switch|--vpn-routing|--openvpn|--wg-server|--wg-client|--local-dns|--ipv6|--nat|--addressing|--policy-routing|--multi-wan|--segments|--lans|--vlans|--storage|--backup [FILE]|--verify-backup FILE|--recovery-check FILE|--restore FILE|--preflight|--hardware|--soak MINUTES|--check|--check-dashboard|--bundle|--foundation|--firerouter|--devices|--flows|--adblock|--dns-policy|--adblock-ui|--family|--doh|--native-dns|--stock-dns|--web-ui|--lan-web|--policies|--intrusion|--protect|--identify|--quotas|--geoip|--rule-stats|--regions|--alerts|--qos|--apps|--rules|--groups|--schedules|--device-controls|--zeek auto|INTERFACE|--harden "$SSH_CONNECTION"|--confirm-hardening "$SSH_CONNECTION"]' ;;
 esac
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Ubuntu amd64 required'
@@ -723,6 +724,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       net2/{InterfaceView,SysManager,Firewalla}.js standalone/{runtime,system,bundle-integrity,check-runtime,sensors,main,monitor,speed}.js
       "${routerModules[@]}" standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js alarm/AlarmCore.js standalone/alerts.js standalone/system-log.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
   fi
+  changes+=(standalone/geo.js standalone/geoip-country.dat standalone/geo-update.js standalone/GEOIP-LICENSE.md)
   # Diagnostics shares the watchdog unit list. Older installs may lack the module.
   [[ -f $app/standalone/watchdog.js ]] || changes+=(standalone/watchdog.js)
   for f in "${changes[@]}"; do
@@ -872,12 +874,12 @@ if [[ ${1:-} == --device-controls ]]; then
   done
   drop=firewalla@api.service.d/device.conf
   qdrop=firewalla-network.service.d/quarantine.conf
-  for unit in firewalla-schedule.timer firewalla-schedule.service; do
+  for unit in firewalla-schedule.timer firewalla-schedule.service firewalla-geoip.timer firewalla-geoip.service; do
     if [[ -e $units/$unit || -L $units/$unit ]]; then
       [[ ! -L $units/$unit && -f $units/$unit ]] || die "Unexpected unit $unit"
       if ! cmp -s "$units/$unit" "$work/app/standalone/$unit"; then
         # Upgrade only known 6N–6X schedulers and retain it for rollback.
-        [[ $unit == firewalla-schedule.service && $(digest "$units/$unit") =~ ^(591b559b39eb947d139c563901e28296c853f9d5739866bd70cffaf6f0419766|6375a7701c1633219b40d166c24e30175dc0658c4bed978c095a3c1ddded86a7|37b0989d7c5f00db9306c46617227a94d294e4c982f002939e7ecd015d6e64d0|311aa926f7f19c8d8019cc73cfee70502fd9a231a1f5705b03b6125b30259d6d|1357868c2ac97cf9fb9b85e01b335ace10276361a4f5bd7cf53b199f136c6ad4|5971a5e6cefd62503ca360f40508faa14cefe6c00d03fd1f2e72a1793c0f0b11)$ ]] || die "Unexpected unit $unit"
+        [[ $unit == firewalla-schedule.service && $(digest "$units/$unit") =~ ^(4a1deb9cceb045353c2fd201294bdde94480faa9cabe572b1a97236a77ee55e3|591b559b39eb947d139c563901e28296c853f9d5739866bd70cffaf6f0419766|6375a7701c1633219b40d166c24e30175dc0658c4bed978c095a3c1ddded86a7|37b0989d7c5f00db9306c46617227a94d294e4c982f002939e7ecd015d6e64d0|311aa926f7f19c8d8019cc73cfee70502fd9a231a1f5705b03b6125b30259d6d|1357868c2ac97cf9fb9b85e01b335ace10276361a4f5bd7cf53b199f136c6ad4|5971a5e6cefd62503ca360f40508faa14cefe6c00d03fd1f2e72a1793c0f0b11)$ ]] || die "Unexpected unit $unit"
         install -m 0644 "$units/$unit" "$work/old-$unit"
       fi
       touch "$work/existing-$unit"
@@ -901,7 +903,7 @@ if [[ ${1:-} == --device-controls ]]; then
       fi
     done
   fi
-  changes=(sensor/RuleStat.js standalone/rule-stats.js "${lanModules[@]}" standalone/vlans.js firerouter/plugins/interface/vlan.js sensor/retentionCore.js standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js standalone/firewalla-schedule.service standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js extension/country/data/geoip-country.dat extension/countryCodes/en.json alarm/AlarmCore.js standalone/alerts.js standalone/system-log.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
+  changes=(sensor/RuleStat.js standalone/rule-stats.js "${lanModules[@]}" standalone/vlans.js firerouter/plugins/interface/vlan.js sensor/retentionCore.js standalone/identity.js sensor/detectionCore.js util/WlanVendorInfo.js standalone/firewalla-schedule.service standalone/diagnostics.js alarm/PolicyMatch.js standalone/intrusion.js standalone/protect.js standalone/public-address.js alarm/ActiveProtectCore.js standalone/quotas.js sensor/dataPlanCore.js standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js standalone/geoip-country.dat standalone/geo-update.js standalone/GEOIP-LICENSE.md standalone/firewalla-geoip.service standalone/firewalla-geoip.timer extension/countryCodes/en.json alarm/AlarmCore.js standalone/alerts.js standalone/system-log.js net2/QoSCore.js standalone/qos.js alarm/CategoryDomain.js standalone/apps.js standalone/app-domains.json net2/DomainLookup.js standalone/custom-rules.js net2/TagCore.js standalone/groups.js alarm/ScheduleCore.js net2/HostRecords.js net2/hostIdentity.js standalone/hosts.js standalone/runtime.js standalone/quarantine.js standalone/policies.js api/local-server.js api/public/dashboard/js/local.js
            api/public/dashboard/local.html api/public/dashboard/css/local.css)
   [[ -f $app/standalone/watchdog.js ]] || changes+=(standalone/watchdog.js)
   if (( ads )); then changes+=(standalone/subscriptions.js standalone/adblock-ui.js); fi
@@ -922,7 +924,7 @@ if [[ ${1:-} == --device-controls ]]; then
     if [[ $f == *.js ]]; then "$app/bin/node" --check "$work/app/$f"; fi
     if [[ ! -e $app/$f ]]; then
       case "$f" in
-        standalone/rule-stats.js|sensor/RuleStat.js|standalone/vpn-routing.js|standalone/openvpn.js|standalone/firewalla-openvpn@.service|extension/vpnclient/OvpnConfig.js|vpn/Default.txt|vpn/server_config.txt|extension/vpnclient/wgProfile.js|standalone/wireguard.js|extension/wireguard/render.js|firerouter/plugins/interface/wg_mtu.js|net2/hostsFile.js|standalone/local-dns.js|firerouter/plugins/interface/sub_prefix.js|firerouter/core/ipv6.js|standalone/ipv6.js|standalone/firewalla-ipv6.service|extension/portforward/rules.js|standalone/nat.js|extension/dnsmasq/reservation.js|standalone/addressing.js|firerouter/util/route_args.js|standalone/policy-routing.js|firerouter/util/policy_rule.js|standalone/standby.js|standalone/firewalla-standby.service|firerouter/core/failback.js|firerouter/core/standby.js|standalone/segments.js|standalone/routed-lan.js|standalone/firewalla-vlan@.service|firerouter/core/forwarding.js|firerouter/core/vlan_lan.js|standalone/vlans.js|firerouter/plugins/interface/vlan.js|sensor/retentionCore.js|standalone/identity.js|sensor/detectionCore.js|util/WlanVendorInfo.js|standalone/zeek/fingerprints.js|standalone/firewalla-schedule.service|standalone/diagnostics.js|alarm/PolicyMatch.js|standalone/intrusion.js|standalone/protect.js|standalone/public-address.js|alarm/ActiveProtectCore.js|standalone/quotas.js|sensor/dataPlanCore.js|standalone/geo.js|control/CountryCore.js|vendor_lib/geoip-lite/countryRecord.js|extension/country/data/geoip-country.dat|extension/countryCodes/en.json|alarm/AlarmCore.js|standalone/alerts.js|standalone/system-log.js|standalone/watchdog.js|net2/QoSCore.js|standalone/qos.js|alarm/CategoryDomain.js|standalone/apps.js|standalone/app-domains.json|net2/DomainLookup.js|standalone/custom-rules.js|net2/TagCore.js|standalone/groups.js|alarm/ScheduleCore.js|standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
+        standalone/rule-stats.js|sensor/RuleStat.js|standalone/vpn-routing.js|standalone/openvpn.js|standalone/firewalla-openvpn@.service|extension/vpnclient/OvpnConfig.js|vpn/Default.txt|vpn/server_config.txt|extension/vpnclient/wgProfile.js|standalone/wireguard.js|extension/wireguard/render.js|firerouter/plugins/interface/wg_mtu.js|net2/hostsFile.js|standalone/local-dns.js|firerouter/plugins/interface/sub_prefix.js|firerouter/core/ipv6.js|standalone/ipv6.js|standalone/firewalla-ipv6.service|extension/portforward/rules.js|standalone/nat.js|extension/dnsmasq/reservation.js|standalone/addressing.js|firerouter/util/route_args.js|standalone/policy-routing.js|firerouter/util/policy_rule.js|standalone/standby.js|standalone/firewalla-standby.service|firerouter/core/failback.js|firerouter/core/standby.js|standalone/segments.js|standalone/routed-lan.js|standalone/firewalla-vlan@.service|firerouter/core/forwarding.js|firerouter/core/vlan_lan.js|standalone/vlans.js|firerouter/plugins/interface/vlan.js|sensor/retentionCore.js|standalone/identity.js|sensor/detectionCore.js|util/WlanVendorInfo.js|standalone/zeek/fingerprints.js|standalone/firewalla-schedule.service|standalone/diagnostics.js|alarm/PolicyMatch.js|standalone/intrusion.js|standalone/protect.js|standalone/public-address.js|alarm/ActiveProtectCore.js|standalone/quotas.js|sensor/dataPlanCore.js|standalone/geo.js|control/CountryCore.js|vendor_lib/geoip-lite/countryRecord.js|standalone/geoip-country.dat|standalone/geo-update.js|standalone/GEOIP-LICENSE.md|standalone/firewalla-geoip.service|standalone/firewalla-geoip.timer|extension/countryCodes/en.json|alarm/AlarmCore.js|standalone/alerts.js|standalone/system-log.js|standalone/watchdog.js|net2/QoSCore.js|standalone/qos.js|alarm/CategoryDomain.js|standalone/apps.js|standalone/app-domains.json|net2/DomainLookup.js|standalone/custom-rules.js|net2/TagCore.js|standalone/groups.js|alarm/ScheduleCore.js|standalone/quarantine.js|standalone/runtime.js|standalone/hosts.js|net2/HostRecords.js|net2/hostIdentity.js|net2/flowStats.js|net2/zeekRecords.js) continue ;;
       esac
     fi
     [[ -f $app/$f && ! -L $app/$f ]] || die "Missing managed $f"
@@ -963,8 +965,9 @@ if [[ ${1:-} == --device-controls ]]; then
     trap - EXIT
     set +e
     rollback_vlan_unit
+    if [[ ! -f $work/existing-firewalla-geoip.timer ]]; then systemctl disable --now firewalla-geoip.timer; fi
     if [[ ! -f $work/existing-firewalla-schedule.timer ]]; then systemctl disable --now firewalla-schedule.timer; fi
-    for unit in firewalla-schedule.timer firewalla-schedule.service; do
+    for unit in firewalla-schedule.timer firewalla-schedule.service firewalla-geoip.timer firewalla-geoip.service; do
       if [[ -f $work/old-$unit ]]; then install -m 0644 "$work/old-$unit" "$units/$unit"
       elif [[ ! -f $work/existing-$unit ]]; then rm -f "$units/$unit"; fi
     done
@@ -997,7 +1000,7 @@ if [[ ${1:-} == --device-controls ]]; then
   install_vlan_unit
   install -D -m 0644 "$work/app/standalone/quarantine.conf" "$units/$qdrop"
   install -m 0644 "$work/app/standalone/"firewalla-device{.socket,@.service} "$units/"
-  install -m 0644 "$work/app/standalone/"firewalla-schedule.{service,timer} "$units/"
+  install -m 0644 "$work/app/standalone/"firewalla-{schedule,geoip}.{service,timer} "$units/"
   install -D -m 0644 "$work/app/standalone/device.conf" "$units/$drop"
   for f in "${changes[@]}"; do
     install -D -m 0644 "$work/app/$f" "$app/$f.new"
@@ -1007,7 +1010,7 @@ if [[ ${1:-} == --device-controls ]]; then
     for f in "${adUnits[@]}"; do install -m 0644 "$work/app/standalone/$f" "$units/"; done
   fi
   systemctl daemon-reload
-  systemctl enable --now firewalla-device.socket firewalla-schedule.timer
+  systemctl enable --now firewalla-device.socket firewalla-schedule.timer firewalla-geoip.timer
   # Node resolves package metadata from cwd. The probe user cannot enter a private home.
   cd "$app"
   "$app/bin/node" --no-addons -e 'require("./standalone/zeek/history"); require("./net2/HostRecords")'
@@ -1045,6 +1048,8 @@ if [[ ${1:-} == --device-controls ]]; then
       echo 'Device identification ready. Sign back in and open Devices > Identity.'
     elif [[ ${quotas:-0} == 1 ]]; then
       echo 'Data quotas ready. Sign back in and open Quotas. Use Zeek on the LAN for accounting.'
+    elif [[ ${geoip:-0} == 1 ]]; then
+      echo "Daily GeoIP checks enabled. Open Geo-Blocking after the next policy check."
     elif [[ ${rule_stats:-0} == 1 ]]; then
       echo 'Rule statistics installed. Open Rules or Geo-Blocking after the next one-minute policy check.'
     elif [[ ${regions:-0} == 1 ]]; then

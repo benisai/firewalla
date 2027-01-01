@@ -1,0 +1,22 @@
+[Unit]
+Description=Verify and refresh the local DB-IP Country Lite database
+After=network-online.target firewalla-network.service
+ConditionPathExists=/run/firewalla-network/policies.json
+
+[Service]
+Type=oneshot
+StateDirectory=firewalla-geoip
+StateDirectoryMode=0755
+ExecStart=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/geo-update.js
+TimeoutStartSec=300
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=-/etc/firewalla
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
