@@ -69,6 +69,13 @@ void main() {
   late List<Map<String, dynamic>> alertMarks;
   late List<String> requestLog;
   late int sessionRequests;
+  late Set<String> blocked;
+  late Set<String> quarantined;
+  late Map<String, String> names;
+  late bool autoEnabled;
+  late List<String> autoApproved;
+  late Map<String, dynamic>? newDevicesRequest;
+  late int statsRequests;
   const alertMarkHeader = 'x-firewalla';
 
   setUp(() async {
@@ -89,6 +96,16 @@ void main() {
     alertMarks = [];
     requestLog = [];
     sessionRequests = 0;
+    final mockStats = FirewallaMockData.stats();
+    blocked = (mockStats['blocks'] as List).cast<String>().toSet();
+    quarantined = (mockStats['quarantined'] as List).cast<String>().toSet();
+    names = {};
+    autoEnabled = false;
+    autoApproved = ((mockStats['auto'] as Map)['approved'] as List)
+        .cast<String>()
+        .toList();
+    newDevicesRequest = null;
+    statsRequests = 0;
 
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
@@ -126,7 +143,65 @@ void main() {
         return;
       }
       if (request.uri.path == '/dashboard/json/stats.json') {
-        return json(FirewallaMockData.stats());
+        statsRequests++;
+        final data = FirewallaMockData.stats();
+        for (final device in (data['devices'] as List).whereType<Map>()) {
+          final mac = device['mac'].toString().toUpperCase();
+          if (names.containsKey(mac)) device['name'] = names[mac];
+        }
+        data['blocks'] = blocked.toList();
+        data['quarantined'] = quarantined.toList();
+        data['auto'] = {
+          'enabled': autoEnabled,
+          'approved': autoApproved,
+          'pending': <String>[],
+        };
+        return json(data);
+      }
+      final hostMatch = RegExp(
+        r'^/v1/host/([^/]+)/(name|internet|quarantine)$',
+      ).firstMatch(request.uri.path);
+      if (hostMatch != null && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        final mac = Uri.decodeComponent(hostMatch.group(1)!).toUpperCase();
+        final action = hostMatch.group(2)!;
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        if (action == 'name') {
+          names[mac] = data['name'].toString();
+        } else if (action == 'internet') {
+          if (data['blocked'] == true) {
+            blocked.add(mac);
+          } else {
+            blocked.remove(mac);
+          }
+        } else if (action == 'quarantine') {
+          if (data['quarantined'] == true) {
+            quarantined.add(mac);
+          } else {
+            quarantined.remove(mac);
+          }
+        }
+        request.response.statusCode = 204;
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/v1/policy/new-devices' &&
+          request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        newDevicesRequest = jsonDecode(body) as Map<String, dynamic>;
+        autoEnabled = newDevicesRequest!['enabled'] == true;
+        if (autoEnabled) {
+          autoApproved = (newDevicesRequest!['known'] as List)
+              .cast<String>()
+              .toList();
+        }
+        return json({
+          'auto': {
+            'enabled': autoEnabled,
+            'approved': autoApproved,
+            'pending': <String>[],
+          },
+        });
       }
       if (request.uri.path == '/v1/system/resources') {
         return json(FirewallaMockData.resources());
@@ -303,6 +378,116 @@ void main() {
     expect(state.isFirewallaSelected, isFalse);
     expect(state.sysauth, isNull);
     expect(state.errorMessage, 'Incorrect administrator key.');
+  });
+
+  test('Firewalla device identity, block, pause and quarantine actions', () async {
+    await login();
+
+    var firewall = await state.fetchDeviceFirewallStateForSelectedRouter();
+    expect(firewall.available, isTrue);
+    expect(firewall.blockedMacs, contains('12:0B:E6:DE:42:35'));
+    expect(firewall.quarantinedMacs, contains('20:6D:31:31:56:D4'));
+
+    var clients = await state.fetchClientsForSelectedRouter();
+    final pixel = clients.firstWhere(
+      (c) => c.macAddress == '12:0B:E6:DE:42:35',
+    );
+    final tv = clients.firstWhere(
+      (c) => c.macAddress == '20:6D:31:31:56:D4',
+    );
+
+    // Unblock a quarantined device: both block and quarantine must clear.
+    await state.setClientInternetBlocked(tv, false);
+    firewall = await state.fetchDeviceFirewallStateForSelectedRouter();
+    expect(firewall.blockedMacs, isNot(contains('20:6D:31:31:56:D4')));
+    expect(firewall.quarantinedMacs, isNot(contains('20:6D:31:31:56:D4')));
+
+    // Block and unblock a normal client.
+    await state.setClientInternetBlocked(pixel, false);
+    expect(
+      (await state.fetchDeviceFirewallStateForSelectedRouter()).blockedMacs,
+      isNot(contains('12:0B:E6:DE:42:35')),
+    );
+    await state.setClientInternetBlocked(pixel, true);
+    expect(
+      (await state.fetchDeviceFirewallStateForSelectedRouter()).blockedMacs,
+      contains('12:0B:E6:DE:42:35'),
+    );
+
+    // Pause maps to Firewalla internet blocking and resumes cleanly.
+    expect(await state.pauseClientInternet(pixel.macAddress, pause: true), isTrue);
+    expect(state.isInternetPaused(pixel.macAddress), isTrue);
+    expect(
+      (await state.fetchDeviceFirewallStateForSelectedRouter()).blockedMacs,
+      contains('12:0B:E6:DE:42:35'),
+    );
+    expect(await state.pauseClientInternet(pixel.macAddress, pause: false), isTrue);
+    expect(state.isInternetPaused(pixel.macAddress), isFalse);
+
+    // Rename updates the Firewalla host record.
+    await state.saveClientDeviceIdentity(
+      pixel,
+      hostname: 'Renamed Pixel',
+      deviceIcon: 'phone',
+    );
+    clients = await state.fetchClientsForSelectedRouter();
+    expect(
+      clients.firstWhere((c) => c.macAddress == '12:0B:E6:DE:42:35').hostname,
+      'Renamed Pixel',
+    );
+
+    await expectLater(
+      state.saveClientStaticIpReservation(
+        pixel,
+        staticIpEnabled: true,
+        staticIpAddress: '192.168.1.50',
+      ),
+      throwsA(isA<StateError>()),
+    );
+    await expectLater(
+      state.hideOpenwallaDeviceRecord(pixel),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('Firewalla quarantine settings and release map to new-device policy', () async {
+    await login();
+
+    var quarantine = await state.fetchQuarantineSnapshot();
+    expect(quarantine.enabled, isFalse);
+    expect(quarantine.devices.map((c) => c.macAddress), [
+      '20:6D:31:31:56:D4',
+    ]);
+
+    final saved = await state.saveQuarantineSettings(
+      enabled: true,
+      intervalSeconds: 30,
+    );
+    expect(saved.enabled, isTrue);
+    expect(saved.running, isTrue);
+    expect(newDevicesRequest?['enabled'], isTrue);
+    expect(newDevicesRequest?['known'], contains('A8:8F:D9:54:3A:2E'));
+    expect(newDevicesRequest?['known'], contains('12:0B:E6:DE:42:35'));
+
+    quarantine = await state.fetchQuarantineSnapshot();
+    expect(quarantine.enabled, isTrue);
+
+    await state.releaseQuarantinedDevice(
+      quarantine.devices.first,
+    );
+    quarantine = await state.fetchQuarantineSnapshot();
+    expect(quarantine.devices, isEmpty);
+    expect(quarantined, isEmpty);
+
+    final disabled = await state.saveQuarantineSettings(
+      enabled: false,
+      intervalSeconds: 30,
+    );
+    expect(disabled.enabled, isFalse);
+    expect(newDevicesRequest?['enabled'], isFalse);
+    expect(newDevicesRequest?['known'], isEmpty);
+    await state.runQuarantineDiscovery();
+    expect(statsRequests, greaterThan(1));
   });
 
   test('Firewalla logout clears session and dashboard', () async {

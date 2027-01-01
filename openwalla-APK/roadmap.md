@@ -178,18 +178,27 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 
 ### Phase 4 — Devices and Device Details
 
-- [ ] Reuse existing Devices screen with Firewalla snapshot devices:
-  - Online / Blocked / Offline counts and clickable filters.
-  - Search, sort, device cards, status styling.
-- [ ] Reuse/adapt Device Details screen:
-  - Download/upload, Flows card/count, IP/MAC, interface, vendor, type,
-    groups, schedule, identity evidence.
-  - Rename, approve/revoke, block/unblock internet, quarantine/release,
-    schedule, Ad Block, VPN chooser, flows.
-- [ ] Map actions to:
+- [x] Reuse existing Devices screen with Firewalla snapshot devices:
+  - [x] Online / Blocked / Offline counts and clickable filters.
+  - [x] Search, sort, device cards, status styling.
+- [x] Reuse/adapt Device Details screen:
+  - [x] Download/upload, IP/MAC, vendor, type from snapshot/identity.
+  - [x] Rename (`/v1/host/:mac/name`), block/unblock internet
+        (`/v1/host/:mac/internet`), quarantine/release
+        (`/v1/host/:mac/quarantine`), pause mapped to internet block.
+  - [x] New-device quarantine enable/disable and device release via
+        `/v1/policy/new-devices` + `/v1/host/:mac/quarantine`.
+  - [x] Firewall state reads (`blockedMacs`, `quarantinedMacs`) for device
+        cards, details and quarantine banner.
+  - [ ] Flows card/count, groups, schedule, identity evidence, Ad Block and
+        VPN chooser on Device Details.
+- [x] API wrappers mapped to:
   - `/v1/host/all`, `/v1/host/:mac/{name,schedule,internet,quarantine,approve,revoke}`
   - `/v1/policy/new-devices`, `/v1/flows/:target/:page`, `/v1/adblock`
-- [ ] Reuse existing Flows screen and pagination with `/v1/flows`.
+- [ ] Reuse existing Flows screen and pagination with `/v1/flows` (mapping
+      Netify-style flow rows from the Firewalla history page).
+- [ ] Static IP reservation / remove device record currently report a clear
+      unsupported message on Firewalla; hide or replace those actions later.
 
 ### Phase 5 — Network Performance and monitoring screens
 

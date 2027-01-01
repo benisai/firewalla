@@ -4190,6 +4190,21 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
 
   Future<({bool enabled, bool running, int intervalSeconds})>
   _readQuarantineServiceState({BuildContext? context}) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      var enabled = false;
+      try {
+        final snapshot = _firewallaSnapshot ?? await _firewallaApi?.snapshot();
+        if (snapshot != null) {
+          _firewallaSnapshot = snapshot;
+          final autoRaw = snapshot.raw['auto'];
+          final auto = autoRaw is Map ? autoRaw : const {};
+          enabled = auto['enabled'] == true;
+        }
+      } catch (error) {
+        Logger.warning('Firewalla quarantine state read failed: $error');
+      }
+      return (enabled: enabled, running: enabled, intervalSeconds: 15);
+    }
     final values = await _fetchOpenwallaUciValues(context: context);
     final rawSection = values?['quarantine'];
     final section = rawSection is Map ? rawSection : const <String, dynamic>{};
@@ -4245,6 +4260,44 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
         running: enabled,
         intervalSeconds: intervalSeconds.clamp(10, 3600),
       );
+    }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final snapshot = await _firewallaApi!.snapshot();
+      final autoRaw = snapshot.raw['auto'];
+      final auto = autoRaw is Map ? autoRaw : const {};
+      final pending = (auto['pending'] is List ? auto['pending'] as List : const [])
+          .map((value) => value.toString().toUpperCase())
+          .toSet();
+      final lanUuids = snapshot.interfaces
+          .where((iface) => (iface.type ?? '').toLowerCase() == 'lan')
+          .map((iface) => iface.uuid)
+          .whereType<String>()
+          .toSet();
+      final known = enabled
+          ? snapshot.devices
+                .where(
+                  (device) =>
+                      device.intf == null ||
+                      lanUuids.isEmpty ||
+                      lanUuids.contains(device.intf),
+                )
+                .map((device) => device.mac.toUpperCase())
+                .where(
+                  (mac) =>
+                      RegExp(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$').hasMatch(mac) &&
+                      !pending.contains(mac),
+                )
+                .toSet()
+                .toList()
+          : <String>[];
+      await _firewallaApi!.post('/v1/policy/new-devices', {
+        'enabled': enabled,
+        'known': known,
+      });
+      _firewallaSnapshot = null;
+      await fetchDashboardData();
+      notifyListeners();
+      return (enabled: enabled, running: enabled, intervalSeconds: 15);
     }
     final expectedEnabled = enabled ? '1' : '0';
     final router = _routerService?.selectedRouter;
@@ -4306,6 +4359,11 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
 
   Future<void> runQuarantineDiscovery({BuildContext? context}) async {
     if (_reviewerModeEnabled) return;
+    if (isFirewallaSelected) {
+      await fetchDashboardData();
+      notifyListeners();
+      return;
+    }
     await runRouterSetupCommand(
       '/usr/bin/openwalla-devices-collector --once',
       context: context,
@@ -5596,6 +5654,34 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       _firewallaAlerts = alerts;
       final clients = snapshot.toClients();
       _clients = clients;
+      if (snapshot.links.isNotEmpty) {
+        final wanNames = snapshot.interfaces
+            .where((iface) => (iface.type ?? '').toLowerCase() == 'wan')
+            .map((iface) => iface.name)
+            .toSet();
+        final networkData = <String, dynamic>{
+          for (final link in snapshot.links)
+            link.name: <String, dynamic>{
+              'stats': <String, dynamic>{
+                'rx_bytes': link.rxBytes,
+                'tx_bytes': link.txBytes,
+              },
+            },
+        };
+        final prefs = _dashboardPreferences;
+        String? specificInterface;
+        if (!prefs.showAllThroughput &&
+            prefs.primaryThroughputInterface != null) {
+          final interfaceId = prefs.primaryThroughputInterface!;
+          final match = RegExp(r'\(([^)]+)\)').firstMatch(interfaceId);
+          specificInterface = match?.group(1) ?? interfaceId;
+        }
+        _throughputService?.updateThroughput(
+          networkData,
+          wanNames,
+          specificInterface: specificInterface,
+        );
+      }
       final sysInfo = <String, dynamic>{
         'cpuUsagePercent': resources?['cpuUsagePercent'],
         'cpuCoreCount': resources?['cpuCoreCount'],
@@ -7708,6 +7794,9 @@ done | sort -nr | head -n ''' +
     int? hoursBack,
     BuildContext? context,
   }) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return 0;
+    }
     if (_reviewerModeEnabled) {
       final flows = await fetchNetifyFlows(
         limit: 1000,
@@ -7762,6 +7851,9 @@ done | sort -nr | head -n ''' +
   Future<OpenwallaFlowProvider> detectFlowProvider({
     BuildContext? context,
   }) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return OpenwallaFlowProvider.none;
+    }
     if (_reviewerModeEnabled) return OpenwallaFlowProvider.netify;
 
     final external = await _externalNetifySettings();
@@ -15956,6 +16048,24 @@ done | sort -nr | head -n ''' +
     }
   }
 
+  Future<DeviceFirewallState> _fetchFirewallaDeviceFirewallState() async {
+    final api = _firewallaApi;
+    if (api == null) return const DeviceFirewallState(available: false);
+    try {
+      final snapshot = await api.snapshot();
+      _firewallaSnapshot = snapshot;
+      _clients = snapshot.toClients();
+      return DeviceFirewallState(
+        blockedMacs: snapshot.blocked,
+        quarantinedMacs: snapshot.quarantined,
+      );
+    } catch (e, stack) {
+      Logger.warning('Firewalla device access state read failed: $e');
+      Logger.debug('Firewalla device access state stack: $stack');
+      return const DeviceFirewallState(available: false);
+    }
+  }
+
   Future<DeviceFirewallState>
   fetchDeviceFirewallStateForSelectedRouter() async {
     if (_reviewerModeEnabled) {
@@ -15963,6 +16073,9 @@ done | sort -nr | head -n ''' +
         blockedMacs: {_mockQuarantineMac},
         quarantinedMacs: {_mockQuarantineMac},
       );
+    }
+    if (isFirewallaSelected) {
+      return _fetchFirewallaDeviceFirewallState();
     }
     if (_routerService?.selectedRouter == null ||
         _authService?.sysauth == null ||
@@ -15998,6 +16111,9 @@ done | sort -nr | head -n ''' +
         blockedMacs: {_mockQuarantineMac},
         quarantinedMacs: {_mockQuarantineMac},
       );
+    }
+    if (isFirewallaSelected) {
+      return _fetchFirewallaDeviceFirewallState();
     }
 
     final routers = _routerService?.routers ?? const <model.Router>[];
@@ -16140,6 +16256,12 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return;
+    if (isFirewallaSelected && _firewallaApi != null) {
+      await _firewallaApi!.setHostBlocked(mac, paused);
+      invalidateDevicesPageData();
+      notifyListeners();
+      return;
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
@@ -16648,6 +16770,22 @@ uci commit dhcp
       notifyListeners();
       return;
     }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      final mac = _normalizeMacAddress(client.macAddress);
+      if (blocked) {
+        await api.setHostBlocked(mac, true);
+      } else {
+        await api.setHostBlocked(mac, false);
+        if (reason == DeviceBlockReason.quarantine ||
+            client.isQuarantined) {
+          await api.setHostQuarantined(mac, false);
+        }
+      }
+      invalidateDevicesPageData();
+      notifyListeners();
+      return;
+    }
     final router = _routerService?.selectedRouter;
     final token = _authService?.sysauth;
     if (router == null || token == null || _apiService == null) {
@@ -16819,6 +16957,11 @@ uci commit dhcp
       notifyListeners();
       return;
     }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Static IP reservations are not supported by the Firewalla local API.',
+      );
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -16981,6 +17124,22 @@ uci commit dhcp
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final normalizedMac = _normalizeMacAddress(client.macAddress);
+      if (!RegExp(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$').hasMatch(normalizedMac)) {
+        throw ArgumentError('A valid device MAC address is required');
+      }
+      final cleanName = hostname.trim().isEmpty
+          ? client.hostname.trim()
+          : hostname.trim();
+      if (cleanName.isEmpty) {
+        throw ArgumentError('Device name is required');
+      }
+      await _firewallaApi!.renameHost(normalizedMac, cleanName);
+      invalidateDevicesPageData();
       notifyListeners();
       return;
     }
@@ -17261,6 +17420,11 @@ uci commit dhcp
     if (_reviewerModeEnabled) {
       notifyListeners();
       return;
+    }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Removing device records is not supported by the Firewalla local API.',
+      );
     }
 
     final router = _routerService?.selectedRouter;
