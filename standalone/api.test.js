@@ -1136,6 +1136,10 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await visit('Dashboard');
   await page.click('#cards a:first-child');
   await page.waitForSelector('#devices .deviceCard');
+  const dimensions = await page.evaluate(() => ['#search','.deviceStat','.deviceCardIconWrap'].map(
+    selector => document.querySelector(selector).offsetHeight));
+  assert.deepEqual(dimensions,[44,100,44]);
+  assert.ok(await page.locator('#devices .deviceCard').first().evaluate(card => card.offsetHeight <= 80));
   snapshot.devices.push(...Array.from({length:12},(_,i)=>({...snapshot.devices[0],
     mac:'02:AA:00:00:00:'+String(i).padStart(2,'0'),bname:'Tablet '+i})));
   await page.evaluate(()=>document.getElementById('refresh').click());

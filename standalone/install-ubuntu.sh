@@ -757,6 +757,11 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
         curl -q --noproxy '*' -fs --max-time 3 http://127.0.0.1:8838/dashboard/ 2>/dev/null | grep -F "id=\"$panel\"" >/dev/null &&
         [[ $(curl -q --noproxy '*' --max-time 3 -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8838/$endpoint") == 401 ]]; then
         for svc in "${workers[@]}"; do systemctl is-active --quiet "$svc"; done
+        if [[ $report_upgrade == --dashboard ]]; then
+          curl -q --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8838/dashboard/css/local.css |
+            cmp -s - "$work/app/api/public/dashboard/css/local.css" ||
+            die 'The running dashboard did not serve the bundled stylesheet.'
+        fi
         if [[ $report_upgrade == --updates ]]; then install_updates; fi
         trap cleanup EXIT
         if [[ $report_upgrade == --mobile ]]; then
