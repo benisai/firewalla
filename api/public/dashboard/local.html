@@ -14,6 +14,7 @@
   <button id="menuToggle" hidden aria-expanded="false" aria-controls="navigation" aria-label="Navigation menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
   <svg width="30" height="34" viewBox="0 0 30 34" aria-hidden="true"><path fill="#5ce1bc" d="M15 1 29 6v10q0 10-14 17Q1 26 1 16V6Z"/><path fill="none" stroke="#102c39" stroke-width="3" d="M7 13h16M7 19h16M15 7v6m-5 0v6m10-6v6m-5 0v6"/></svg>
   <strong>Openwalla</strong>
+  <button type="button" id="dashboardRefresh" class="titleIcon titleRefresh" aria-label="Refresh dashboard" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg></button>
   </div>
   <div id="navShade" hidden></div>
   <nav id="navigation" aria-label="Main" hidden>
@@ -24,7 +25,7 @@
     <span id="navEmpty" role="status" hidden>No matching pages</span>
     <div class="navLabel">Overview</div>
     <a href="#/dashboard" aria-label="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Dashboard</a>
-    <a href="#/alerts" aria-label="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20q2 3 4 0"/></svg>Alerts<span id="alertCount" hidden></span></a>
+    <a href="#/alerts" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20q2 3 4 0"/></svg>Notifications<span id="alertCount" hidden></span></a>
     <a href="#/security-timeline" aria-label="Security Timeline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6v12M10 4h11M10 12h8M10 20h11"/><circle cx="5" cy="4" r="2"/><circle cx="5" cy="20" r="2"/></svg>Security Timeline</a>
     <div class="navLabel">Devices and protection</div>
     <a href="#/devices" aria-label="Devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16H3V4h14v4M8 16v4m-4 0h8 M15 10h6v11h-6z"/></svg>Devices<span id="pendingCount" hidden></span></a>
@@ -54,7 +55,7 @@
     <a href="#/dns" aria-label="DNS Logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 11h9M3 17h6M19 17l4 4"/><circle cx="16" cy="14" r="4"/></svg>DNS Logs</a>
     <a href="#/rules" aria-label="Rules"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M8 12l3 3 5-6"/></svg>Rules</a>
     <div class="navLabel">Monitoring</div>
-    <a href="#/quality" aria-label="Internet quality"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Internet quality</a>
+    <a href="#/quality" aria-label="Network Performance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Network Performance</a>
     <a href="#/speed" aria-label="Speed tests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18a10 10 0 1 1 18 0Z M12 15l5-6M6 12h1m5-6v1"/></svg>Speed tests</a>
     <a href="#/diagnostics" aria-label="Diagnostics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Diagnostics</a>
     <a href="#/storage" aria-label="Storage"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 4 18 4 18 0V5M3 12c0 4 18 4 18 0"/></svg>Storage</a>
@@ -71,7 +72,41 @@
   <button class="primary">Sign in</button><p id="loginError" role="alert"></p>
 </form>
 <section id="dashboard" hidden>
-  <div class="bar titlebar"><h1 id="pageTitle" tabindex="-1">Dashboard</h1><button id="refresh">Refresh</button></div>
+  <div class="titlebar">
+    <a id="pageBack" class="titleIcon" href="#/dashboard" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/><path d="M9 12h11"/></svg></a>
+    <h1 id="pageTitle" tabindex="-1">Dashboard</h1>
+    <button type="button" id="refresh" class="titleIcon titleRefresh" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg></button>
+    <div class="deviceTitleActions">
+      <label class="titleIcon deviceSortControl" title="Sort devices">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg>
+        <select id="deviceSort" aria-label="Sort devices">
+          <option value="hostname">Sort by Hostname</option>
+          <option value="ip">Sort by IP</option>
+          <option value="status">Sort by Status</option>
+          <option value="usage">Sort by Usage</option>
+        </select>
+      </label>
+      <button type="button" id="deviceRefresh" class="titleIcon" aria-label="Refresh devices" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg></button>
+    </div>
+    <div class="qualityTitleActions">
+      <button type="button" id="qualitySettingsToggle" class="titleIcon qualitySettingsButton" aria-label="Monitoring settings" aria-haspopup="dialog" aria-controls="qualitySettingsDialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.98 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.62 15 1.7 1.7 0 0 0 3.06 14H3v-4h.06A1.7 1.7 0 0 0 4.62 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.62 1.7 1.7 0 0 0 10 3.06V3h4v.06A1.7 1.7 0 0 0 15 4.62a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.36 9 1.7 1.7 0 0 0 20.94 10H21v4h-.06A1.7 1.7 0 0 0 19.4 15Z"/></svg></button>
+    </div>
+    <div class="alertTitleActions">
+      <button type="button" id="alertFilterToggle" class="titleIcon alertMenuButton alertFilterButton" aria-label="Filter notifications" aria-haspopup="true" aria-expanded="false" aria-controls="alertFilterMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span id="alertFilterBadge" hidden></span></button>
+      <button type="button" id="alertMenuToggle" class="titleIcon alertMenuButton" aria-label="Notification options" aria-haspopup="menu" aria-expanded="false" aria-controls="alertMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+    </div>
+    <div id="alertMenu" class="alertMenu" role="menu" hidden>
+      <button type="button" id="markAll" role="menuitem">Mark all as read</button>
+      <button type="button" id="alertShowArchived" role="menuitemcheckbox" aria-checked="false">Show archived notifications</button>
+    </div>
+    <div id="alertFilterMenu" class="alertFilterMenu" role="group" aria-label="Filter notifications" hidden>
+      <label class="alertFilterOption"><input type="checkbox" value="new_device"> New device</label>
+      <label class="alertFilterOption"><input type="checkbox" value="latency"> Latency</label>
+      <label class="alertFilterOption"><input type="checkbox" value="internet"> Internet connection</label>
+      <button type="button" id="alertFilterClear" class="alertFilterClear">Clear filters</button>
+    </div>
+    <a id="pageHome" class="titleIcon" href="#/dashboard" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></svg></a>
+  </div>
   <p id="status" role="status"></p>
   <p id="errors" role="alert"></p>
   <div id="alertBanner" role="status" hidden><a href="#/alerts" id="alertMessage"></a><button id="dismissAlert">Dismiss</button></div>
@@ -103,12 +138,26 @@
     <div class="bar"><button id="eventNewer" disabled>Newer</button><button id="eventOlder" disabled>Older</button></div>
     <small>Up to 10,000 observed events over 30 days. A detection alone doesn’t confirm a block. Viewing events leaves your inbox unchanged.</small>
   </section>
-  <section class="panel" data-pages="alerts" hidden>
-    <div class="bar"><h2>Local alerts</h2><label><input type="checkbox" id="unreadOnly"> Unread only</label>
-      <button id="markAll" disabled>Mark all read</button></div>
-    <p>Latest 500 events on this firewall. <a href="#/security-timeline">Security Timeline ›</a></p>
+  <section class="alertsPage" data-pages="alerts" hidden id="alertsPage">
+    <label class="alertSearch">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input type="search" id="alertSearch" placeholder="Search events" aria-label="Search notifications">
+    </label>
+    <div class="alertsHeader">
+      <h2 id="alertListHeading">Recent Events</h2>
+      <span id="alertListCount">0</span>
+    </div>
     <p id="alertStatus" role="status"></p>
-    <div id="alertRows"></div>
+    <a class="timelineLink" href="#/security-timeline">Security Timeline →</a>
+    <div id="alertRows" class="alertList"></div>
+    <div id="alertArchivedSection" class="alertsArchived" hidden>
+      <div class="alertsHeader">
+        <h2>Archived</h2>
+        <span id="alertArchivedCount">0</span>
+      </div>
+      <div id="alertArchivedRows" class="alertList"></div>
+    </div>
+    <p class="alertsFootnote">Latest 500 events on this firewall. Notifications appear here while you’re signed in.</p>
   </section>
   <section class="panel" data-pages="ipv6" hidden>
     <div class="bar"><h2>IPv6 routing</h2><button id="v6Refresh">Refresh</button></div>
@@ -420,7 +469,10 @@
     <section class="panel" data-pages="dashboard" id="dashboardPerformance">
       <div class="bar"><h2>Network Performance</h2><a href="#/quality">Test Options ›</a></div>
       <div class="perfValue"><strong id="dashboardLatency">—</strong><span class="perfUnit">ms</span><span class="perfLabel">Latency</span></div>
-      <div class="timelineBar" id="dashboardPerfBar" aria-label="Latency timeline"></div>
+      <div class="timelineWrap">
+        <div class="timelineBar" id="dashboardPerfBar" aria-label="Latency timeline"></div>
+        <div class="timelineTooltip" id="dashboardPerfTip" role="tooltip" hidden></div>
+      </div>
       <div class="timelineLabels" id="dashboardPerfLabels"></div>
       <p id="dashboardPerfStatus" role="status">Waiting for quality monitor…</p>
     </section>
@@ -519,18 +571,35 @@
       </div>
       <p class="speedNote" id="lanLast"></p>
     </section>
-    <section class="panel" data-pages="quality" id="qualityPanel">
-      <div class="bar"><h2>Internet quality</h2><select id="uplink" aria-label="Quality test source"><option value="">Default route</option></select><strong class="recent" id="qualityState"></strong></div>
-      <p id="qualityInfo" role="status">Loading monitor…</p>
-      <form id="qualitySettings" class="bar">
-        <label>Ping and DNS target <select id="pingTarget"><option>1.1.1.1</option><option>8.8.8.8</option></select></label>
-        <label>Check every <select id="pingInterval"><option value="1">1 minute</option><option value="5" selected>5 minutes</option><option value="15">15 minutes</option></select></label>
-        <button type="button" id="qualityNow" disabled>Test now</button>
-        <button class="primary" id="qualitySave" disabled>Enable monitoring</button>
-        <button type="button" id="qualityStop" hidden>Pause</button>
-      </form>
-      <div id="qualityHistory" hidden>
-        <div id="qualityStats"></div>
+    <section class="qualityPage" data-pages="quality" id="qualityPanel">
+      <div class="qCard qualityTimelineCard">
+        <div class="qualityCardTitle"><h2>Network Timeline</h2><strong id="qualityState"></strong></div>
+        <div class="qualityBigValue"><strong id="qualityTimelineLatency">—</strong><span>ms</span><small>Latency</small></div>
+        <div class="timelineWrap">
+          <div class="timelineBar" id="qualityTimelineBar" aria-label="Hourly latency timeline"></div>
+          <div class="timelineTooltip" id="qualityTimelineTip" role="tooltip" hidden></div>
+        </div>
+        <div class="timelineLabels" id="qualityTimelineLabels"></div>
+        <p id="qualityInfo" role="status">Loading monitor…</p>
+      </div>
+      <div class="qCard qualityEventsCard">
+        <div class="qualityCardTitle"><h2>Recent Events</h2><a href="#/alerts" aria-label="View notifications">›</a></div>
+        <div id="qualityLatestEvent" class="qualityLatestEvent"></div>
+        <details id="qualityEventsDetails" class="qualityEventsDetails" hidden><summary id="eventSummary">Quality events</summary><ol id="qualityEvents"></ol></details>
+      </div>
+      <div class="qCard qualityPingCard">
+        <div class="qualityCardTitle"><h2>Ping Test</h2></div>
+        <div id="qualityHistory" hidden>
+          <div class="qualityBigValue"><strong id="qualityPingAvg">—</strong><span>ms</span><small>Last 5 avg</small></div>
+          <div class="qualityStatsGrid">
+            <div><span>Min</span><strong id="qualityPingMin">—</strong></div>
+            <div><span>Avg</span><strong id="qualityPingAvgBox">—</strong></div>
+            <div><span>Max</span><strong id="qualityPingMax">—</strong></div>
+          </div>
+          <div class="qualityPingBars" id="qualityPingBars" aria-label="Recent ping samples"></div>
+          <div class="qualityPingLabels"><span id="qualityPingStart"></span><span>Now</span></div>
+          <p id="qualityStats"></p>
+          <h3>Last 24 hours</h3>
         <div class="bar"><strong>Median latency</strong><span id="latencyScale"></span></div>
         <canvas id="latencyChart" aria-label="Median latency over the last 24 hours"></canvas>
         <div class="bar"><strong>DNS response time</strong><span id="dnsScale"></span></div>
@@ -538,9 +607,28 @@
         <div class="bar"><strong>Packet loss</strong><span>0–100%</span></div>
         <canvas id="lossChart" aria-label="Packet loss over the last 24 hours"></canvas>
         <div class="bar"><span>24 hours ago</span><span>Now</span></div>
-        <details><summary id="eventSummary">Quality events</summary><ol id="qualityEvents"></ol></details>
+
+        </div>
       </div>
     </section>
+    <dialog id="qualitySettingsDialog" class="qualitySettingsDialog" aria-labelledby="qualitySettingsTitle">
+      <div class="modalTitlebar">
+        <button type="button" class="modalBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+        <h2 id="qualitySettingsTitle">Monitoring Settings</h2>
+      </div>
+      <label>Quality test source<select id="uplink" aria-label="Quality test source"><option value="">Default route</option></select></label>
+      <form id="qualitySettings">
+        <label>Ping and DNS target<select id="pingTarget"><option>1.1.1.1</option><option>8.8.8.8</option></select></label>
+        <label>Check every<select id="pingInterval"><option value="1">1 minute</option><option value="5" selected>5 minutes</option><option value="15">15 minutes</option></select></label>
+        <div class="bar qualitySettingsActions">
+          <button type="button" id="qualityNow" disabled>Test now</button>
+          <button class="primary" id="qualitySave" type="submit" disabled>Enable monitoring</button>
+          <button type="button" id="qualityStop" hidden>Pause</button>
+        </div>
+      </form>
+      <p id="qualitySettingsError" role="alert"></p>
+      <p class="qualitySettingsNote">Ubuntu sends 10 pings and 5 DNS queries for github.com per check. Test now runs once.</p>
+    </dialog>
     <section class="panel" data-pages="topology" id="topologyPanel" hidden>
       <div class="bar">
         <h2>Network topology</h2>
@@ -580,41 +668,75 @@
         </div>
       </div>
     </section>
-    <section class="panel" data-pages="devices">
-      <div class="bar"><h2>Device access</h2><input type="search" id="search" placeholder="Name, IP, MAC, type or vendor" aria-label="Search devices"></div>
+    <section class="devicesPage" data-pages="devices" hidden id="devicesPage">
+      <div class="devicesToolbar">
+        <label class="deviceSearch">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input type="search" id="search" placeholder="Search by name, IP, or MAC" aria-label="Search devices">
+        </label>
+      </div>
+      <div class="deviceStats" aria-label="Device summary">
+        <button type="button" class="deviceStat online" id="deviceStatOnline" aria-pressed="true">
+          <div class="deviceStatTop">
+            <span class="deviceStatIcon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11.5a11 11 0 0 1 15 0"/><path d="M7.8 14.8a6.5 6.5 0 0 1 8.4 0"/><path d="M10.8 18a1.8 1.8 0 0 1 2.4 0"/></svg></span>
+            <span class="deviceStatDot" id="deviceOnlineDot" aria-hidden="true"></span>
+          </div>
+          <strong id="deviceOnlineCount">0</strong>
+          <span class="deviceStatLabel">Online</span>
+        </button>
+        <button type="button" class="deviceStat blocked" id="deviceStatBlocked" aria-pressed="false">
+          <div class="deviceStatTop">
+            <span class="deviceStatIcon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m6.4 6.4 11.2 11.2"/></svg></span>
+          </div>
+          <strong id="deviceBlockedCount">0</strong>
+          <span class="deviceStatLabel">Blocked</span>
+        </button>
+        <button type="button" class="deviceStat offline" id="deviceStatOffline" aria-pressed="false">
+          <div class="deviceStatTop">
+            <span class="deviceStatIcon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 10h-.9A7 7 0 0 0 5.2 7.8"/><path d="M4.5 12.4A5.2 5.2 0 0 0 7 21h10a5 5 0 0 0 .5-9.97"/><path d="m3 3 18 18"/></svg></span>
+          </div>
+          <strong id="deviceOfflineCount">0</strong>
+          <span class="deviceStatLabel">Offline</span>
+        </button>
+      </div>
       <div id="accessTools" hidden>
-        <div class="bar autoAccess">
-          <div><strong>Automatically quarantine new devices</strong>
-            <p id="autoInfo">New devices need approval before they can use the router.</p></div>
-          <button type="button" id="autoAccess" role="switch" aria-checked="false" aria-label="Automatically quarantine new devices" aria-describedby="autoInfo">Off</button>
-        </div>
-        <div class="accessFilters" role="group" aria-label="Filter device access">
-          <button id="allAccess" aria-pressed="true">All</button>
-          <button id="approvedAccess" aria-pressed="false">Approved</button>
+        <div class="accessFilters">
           <button id="pendingAccess" aria-pressed="false">Pending approval</button>
-          <button id="blockedAccess" aria-pressed="false">Internet blocked</button>
+          <button id="approvedAccess" aria-pressed="false">Approved</button>
           <button id="isolatedAccess" aria-pressed="false">Quarantined</button>
         </div>
-        <p id="approvalHelp" hidden></p>
-        <p id="approvalResult" role="status"></p>
-        <p>Quarantine blocks router access in both directions, including DHCP and DNS. Devices on the same Wi-Fi or switch may still reach each other.</p>
+        <details><summary>Automatic quarantine</summary>
+          <div class="bar autoAccess"><p id="autoInfo"></p><button type="button" id="autoAccess" role="switch" aria-label="Automatically quarantine new devices"></button></div>
+        </details>
+        <small id="approvalHelp" hidden></small>
       </div>
+      <div id="devices" class="deviceList" role="list" aria-label="Devices"></div>
+      <div class="devicePager" id="devicePages" hidden>
+        <span id="deviceRange" role="status"></span>
+        <button id="prevDevices">Previous</button><button id="nextDevices">Next</button>
+      </div>
+      <dialog id="deviceDialog" class="deviceDetailDialog" aria-labelledby="deviceDialogName">
+        <div id="deviceDialogContent"></div>
+      </dialog>
+      <dialog id="vpnDialog" class="vpnDialog" aria-labelledby="vpnDialogTitle">
+        <div class="modalTitlebar">
+          <button type="button" class="modalBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+          <h2 id="vpnDialogTitle">Device VPN</h2>
+        </div>
+        <p id="vpnDialogStatus" role="status"></p>
+        <div id="vpnDialogChoices" class="vpnChoices"></div>
+        <p id="vpnDialogError" role="alert"></p>
+      </dialog>
       <dialog id="identityDialog" aria-labelledby="identityName">
-        <span class="eyebrow">Device identity</span>
-        <h2 id="identityName"></h2>
+        <div class="modalTitlebar">
+          <button type="button" class="modalBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+          <div class="modalTitleText"><span class="eyebrow">Device identity</span><h2 id="identityName"></h2></div>
+        </div>
         <p id="identityNote"></p>
         <dl id="identityFields"></dl>
         <p>Passive hints can be spoofed or shared. They never approve a device or change its rules.</p>
         <form method="dialog"><button class="primary">Close</button></form>
       </dialog>
-      <div class="bar" id="devicePages" hidden>
-        <span id="deviceRange" role="status"></span>
-        <button id="prevDevices">Previous</button><button id="nextDevices">Next</button>
-      </div>
-      <div class="table-responsive"><table id="mytable" class="table table-striped table-condensed table-hover">
-        <thead><tr><th>Name</th><th>IP address</th><th>MAC address</th><th>Activity</th><th>Last seen</th><th>Actions</th></tr></thead>
-        <tbody id="devices"></tbody>
-      </table></div>
     </section>
     <section class="panel" data-pages="intrusion">
       <div class="bar"><h2>Outbound scan detection</h2><a href="#/alerts">View alerts</a></div>
@@ -668,7 +790,10 @@
       <p id="quotaResult" role="status"></p>
       <dialog id="quotaDialog">
         <form id="quotaForm">
-          <h2 id="quotaTitle">Add quota</h2>
+          <div class="modalTitlebar">
+            <button type="button" class="modalBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+            <h2 id="quotaTitle">Add quota</h2>
+          </div>
           <label>Device or group<select id="quotaScope" required></select></label>
           <label>Reset period<select id="quotaPeriod"><option value="daily">Daily</option><option value="weekly">Weekly · Monday</option><option value="monthly">Monthly · first day</option></select></label>
           <div class="quotaAmount">
@@ -715,7 +840,10 @@
     </section>
     <dialog id="scheduleEditor" aria-labelledby="scheduleTitle">
       <form id="scheduleForm">
-        <h2 id="scheduleTitle">Internet schedule</h2>
+        <div class="modalTitlebar">
+          <button type="button" class="modalBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+          <h2 id="scheduleTitle">Internet schedule</h2>
+        </div>
         <p id="scheduleName"></p>
         <div id="groupFields" hidden>
           <label>Group name <input id="groupName" maxlength="48" placeholder="Kids"></label>
@@ -977,7 +1105,10 @@
   </div>
   <dialog id="ruleDialog" aria-labelledby="ruleHeading">
     <form id="ruleForm">
-      <h2 id="ruleHeading">New rule</h2>
+      <div class="modalTitlebar">
+        <button type="button" class="modalBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+        <h2 id="ruleHeading">New rule</h2>
+      </div>
       <label>Applies to<select id="ruleScope" required></select></label>
       <label>Action<select id="ruleAction"><option value="block">Block</option><option value="allow">Allow</option></select></label>
       <label>Match<select id="ruleType"><option value="app">Application</option><option value="category">Category</option><option value="country">Country or territory</option><option value="region">Region</option><option value="domain">Exact hostname</option><option value="ip">IPv4 address or subnet</option><option value="port">Port on any destination</option></select></label>
@@ -1000,7 +1131,7 @@
     <pre id="output" aria-live="polite"></pre>
   </details>
   <section class="panel" data-pages="settings" hidden id="settingsPanel">
-    <div class="bar"><h2>Settings</h2><a href="#/diagnostics">Diagnostics and logs →</a></div>
+    <div class="bar"><h2>System</h2><a href="#/diagnostics">Diagnostics and logs →</a></div>
     <details id="administrators">
       <summary>Administrators</summary>
       <div class="bar"><strong id="adminIdentity"></strong><button id="adminLogout">Sign out my other sessions</button></div>
@@ -1093,7 +1224,10 @@ sudo bash install-firewalla-ubuntu.sh --verify-backup home.fwb</pre>
     </div>
   </section>
   <dialog id="rebootDialog" aria-labelledby="rebootTitle">
-    <h2 id="rebootTitle">Reboot router?</h2>
+    <div class="modalTitlebar">
+      <button type="button" class="modalBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+      <h2 id="rebootTitle">Reboot router?</h2>
+    </div>
     <p>The router will restart and network access may be interrupted briefly.</p>
     <div class="bar">
       <button type="button" id="rebootCancel">Cancel</button>
@@ -1109,7 +1243,7 @@ sudo bash install-firewalla-ubuntu.sh --verify-backup home.fwb</pre>
   </a>
   <a class="phoneTab" href="#/devices" aria-label="Devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16H3V4h14v4M8 16v4m-4 0h8 M15 10h6v11h-6z"/></svg><span>Devices</span></a>
   <a class="phoneTab" href="#/flows" aria-label="Flows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m4 4-4 4 M21 17H4l4 4m-4-4 4-4"/></svg><span>Flows</span></a>
-  <a class="phoneTab" href="#/alerts" aria-label="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20q2 3 4 0"/></svg><span>Alerts</span></a>
+  <a class="phoneTab" href="#/alerts" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20q2 3 4 0"/></svg><span>Notifications</span></a>
   <a href="#/settings" aria-label="Settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.98 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.62 15 1.7 1.7 0 0 0 3.06 14H3v-4h.06A1.7 1.7 0 0 0 4.62 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.62 1.7 1.7 0 0 0 10 3.06V3h4v.06A1.7 1.7 0 0 0 15 4.62a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.36 9 1.7 1.7 0 0 0 20.94 10H21v4h-.06A1.7 1.7 0 0 0 19.4 15Z"/></svg>
     <span>Settings</span>

@@ -69,6 +69,8 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [x] 10F. [Network Map](../CHG-NOTES/phase-10f-network-map.md) with WAN, LAN and VLAN branches, device search and detail links.
 - [x] 10G. [Mobile interface](../CHG-NOTES/phase-10g-mobile.md) with five quick links, page search, touch controls and responsive tables.
 - [x] 10H. [System diagnostics and logs](../CHG-NOTES/phase-10h-diagnostics.md) with service history, health metrics and local JSON export.
+- [x] 10I. [Update Openwalla device cards, performance and notifications](../CHG-NOTES/phase-10i-dashboard.md), including current administrator controls.
+- [ ] Verify device totals, VPN routing and monitoring on the installed Ubuntu router.
 - [x] [Dashboard installer verification](../CHG-NOTES/phase-10-verification.md) compares served assets and checks eight anonymous requests against local FireApi.
 - [ ] On Ubuntu, compare Diagnostics with systemctl for FireMain, FireRouter and Zeek. Verify restart counts, link state, log export and history after reboot.
 - [ ] On a Pixel and an iPhone, verify login, keyboard and safe-area spacing, rotation, device details, flow cards and rule selection against the live router.

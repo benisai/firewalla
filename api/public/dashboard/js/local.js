@@ -11,7 +11,7 @@ const navLinks = [...el('navigation').querySelectorAll('a')];
 const bottomLinks = [...document.querySelectorAll('#bottomNav a')];
 const panels = [...document.querySelectorAll('[data-pages]')];
 let detailMac, detailSeq=0;
-let page = '', deviceScroll = 0;
+let page = '', deviceScroll = 0, navIndex = -1;
 history.scrollRestoration = 'manual';
 
 function searchMenu() {
@@ -68,6 +68,18 @@ el('bottomNav').onclick = event=>{
   menu();
   if (tab.hash===location.hash) window.scrollTo(0,0);
 };
+function goBack() {
+  if (navIndex > 0) history.back();
+  else location.hash = '#/dashboard';
+}
+el('pageBack').onclick = event => {
+  if (event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  goBack();
+};
+for (const button of document.querySelectorAll('dialog .modalBack')) {
+  button.onclick = () => button.closest('dialog').close();
+}
 
 let wanBusy = false;
 async function wanWeb(change) {
@@ -138,6 +150,12 @@ function refreshPage() {
 }
 function route() {
   if (el('dashboard').hidden) return;
+  const state = history.state;
+  if (state && Number.isInteger(state.navIndex)) navIndex = state.navIndex;
+  else {
+    navIndex = navIndex < 0 ? 0 : navIndex + 1;
+    history.replaceState({...state, navIndex}, '');
+  }
   clearDetail();
   detailMac=/^#\/devices\/((?:[0-9a-f]{2}:){5}[0-9a-f]{2})$/i.exec(location.hash)?.[1].toUpperCase();
   const link = navLinks.find(a=>a.hash === (detailMac?'#/devices':location.hash)) || navLinks[0];
@@ -172,8 +190,13 @@ function route() {
   if (page === 'rules') el('editor').open = true;
   if (page !== 'settings') clearAdmins();
   if (page === 'settings') { el('alertBanner').hidden = true; loadUpdates(); }
-  el('refresh').hidden = page === 'settings';
-  el('status').hidden = page === 'settings';
+  document.body.dataset.page = page;
+  closeAlertMenu();
+  closeAlertFilterMenu();
+  if (previous === 'devices' && page !== 'devices') closeDeviceDetails();
+  if (page === 'settings' || page === 'devices') el('alertBanner').hidden = true;
+  el('refresh').hidden = page === 'settings' || page === 'devices';
+  el('status').hidden = page === 'settings' || page === 'devices';
   const title = detailMac?'Device details':link.getAttribute('aria-label');
   el('pageTitle').textContent = title;
   document.title = title+' · Openwalla';
@@ -192,6 +215,9 @@ function session(active) {
   if (!active) {
     menu();
     page = '';
+    document.body.dataset.page = '';
+    navIndex = 0;
+    try { history.replaceState({...history.state, navIndex: 0}, ''); } catch {}
     deviceScroll = 0;
     el('mapSearch').value='';
     el('mapTree').replaceChildren();
@@ -242,9 +268,27 @@ function session(active) {
     clearDoh();
     clearDns();
     clearFamily();
+    if (el('vpnDialog').open) el('vpnDialog').close();
+    if (el('deviceDialog').open) el('deviceDialog').close();
+    openDeviceMac = null;
+    vpnClients = null;
+    vpnDialogBusy = false;
+    vpnDialogError = '';
+    vpnDialogRequest++;
+    el('deviceDialogContent').replaceChildren();
+    el('vpnDialogChoices').replaceChildren();
+    el('vpnDialogStatus').textContent = '';
+    el('vpnDialogError').textContent = '';
+    deviceStatus = 'online';
+    el('deviceStatOnline').setAttribute('aria-pressed', 'true');
+    el('deviceStatBlocked').setAttribute('aria-pressed', 'false');
+    el('deviceStatOffline').setAttribute('aria-pressed', 'false');
+    deviceSort = 'hostname';
+    el('deviceSort').value = 'hostname';
     el('identityDialog').close();
     for (const id of ['identityName','identityNote','identityFields']) el(id).replaceChildren();
     el('quotaDialog').close();
+    if (el('qualitySettingsDialog').open) el('qualitySettingsDialog').close();
     if (el('rebootDialog').open) el('rebootDialog').close();
     rebootBusy = false;
     el('rebootRouter').disabled = false;
@@ -294,6 +338,7 @@ function session(active) {
     el('dashboardPerfStatus').textContent = 'Waiting for quality monitor…';
     el('dashboardPerfBar').replaceChildren();
     el('dashboardPerfLabels').replaceChildren();
+    el('dashboardPerfTip').hidden = true;
     for (const id of ['dashboardCpu','dashboardMem','dashboardLoad']) el(id).textContent = '—';
     for (const id of ['gaugeCpu','gaugeMem','gaugeLoad']) el(id).style.setProperty('--pct','0');
     usageSeq++;
@@ -319,9 +364,6 @@ function session(active) {
     delete el('flowTable').dataset.view;
     el('flowTable').hidden = true;
     devicePage = 0;
-    accessFilter = 'allAccess';
-    el('approvalResult').textContent = '';
-    el('accessTools').hidden = true;
     el('draft').value = '[]';
     el('search').value = el('key').value = '';
     el('editor').open = false;
@@ -339,18 +381,27 @@ function bytes(value) {
   const unit = Math.min(4, Math.floor(Math.log2(Math.max(value,1))/10));
   return (value/1024**unit).toFixed(unit ? 1 : 0) + ' ' + ['B','KiB','MiB','GiB','TiB'][unit];
 }
-let changing = false, accessFilter = 'allAccess', devicePage = 0;
+let changing = false, devicePage = 0;
+let deviceStatus = 'online', deviceSort = 'hostname', openDeviceMac = null;
 const deviceLimit = 12;
 el('prevDevices').onclick = () => { devicePage--; devices(); };
 el('nextDevices').onclick = () => { devicePage++; devices(); };
-for (const button of document.querySelectorAll('#accessTools .accessFilters button')) {
-  button.onclick = () => {
-    el('approvalResult').textContent = '';
-    devicePage = 0;
-    accessFilter = button.id;
-    devices();
-  };
+el('deviceSort').onchange = () => { deviceSort = el('deviceSort').value; devicePage = 0; if (data) devices(); };
+el('deviceRefresh').onclick = () => { refresh(); };
+for (const id of ['approvedAccess','pendingAccess','isolatedAccess'])
+  el(id).onclick=()=>selectDeviceStatus(deviceStatus===id?'online':id);
+function selectDeviceStatus(status) {
+  deviceStatus = status;
+  devicePage = 0;
+  el('deviceStatOnline').setAttribute('aria-pressed', String(status === 'online'));
+  el('deviceStatBlocked').setAttribute('aria-pressed', String(status === 'blocked'));
+  el('deviceStatOffline').setAttribute('aria-pressed', String(status === 'offline'));
+  if (data) devices();
 }
+el('deviceStatOnline').onclick = () => selectDeviceStatus('online');
+el('deviceStatBlocked').onclick = () => selectDeviceStatus('blocked');
+el('deviceStatOffline').onclick = () => selectDeviceStatus('offline');
+el('deviceDialog').addEventListener('close',()=>{ openDeviceMac = null; });
 const editor=el('scheduleEditor');
 const windowsList=el('scheduleWindows');
 const zoneSelect=el('scheduleZone');
@@ -556,7 +607,7 @@ function approveDevice(device) {
 async function controlDevice(device,action,body) {
   if (changing) return;
   changing = true;
-  el('approvalResult').textContent = '';
+
   if (page==='device') renderDetail(false);
   else devices();
   try {
@@ -568,8 +619,6 @@ async function controlDevice(device,action,body) {
       return;
     }
     if (!res.ok) throw Error();
-    if (data && action === 'revoke')
-      el('approvalResult').textContent = device.mac+' quarantined. To restore approval, open Pending approval.';
     await refresh();
   } catch { alert('Unable to verify the change. Refresh and check the device policy service.'); }
   finally {
@@ -642,15 +691,574 @@ function deviceActions(d,actions,status,reviewing) {
     actions.append(b);
   }
 }
+const DEVICE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>';
+const WIFI_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11.5a11 11 0 0 1 15 0"/><path d="M7.8 14.8a6.5 6.5 0 0 1 8.4 0"/><path d="M10.8 18a1.8 1.8 0 0 1 2.4 0"/></svg>';
+const CHEVRON_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+const DEVICE_ACTION_ICONS = {
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z"/><path d="m13.5 5.5 3 3"/></svg>',
+  lan: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="9" y="14" width="6" height="6" rx="1"/><path d="M7 10v2h10v-2M12 12v2"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z"/><path d="M12 14v6"/></svg>',
+  chip: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1"/><path d="M9 3v2M12 3v2M15 3v2M9 19v2M12 19v2M15 19v2M3 9h2M3 12h2M3 15h2M19 9h2M19 12h2M19 15h2"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>',
+  ban: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m6.4 6.4 11.2 11.2"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg>',
+  revoke: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>',
+  flows: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M4 12h16M4 17h7"/><path d="m15 5 3 2-3 2M15 15l3 2-3 2"/></svg>',
+  adblock: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/></svg>',
+  vpn: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 2.5 15 0 18M12 3c-2.5 2.5-2.5 15 0 18"/></svg>',
+  draft: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h5"/></svg>',
+  schedule: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  profile: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>'
+};
+function deviceUsage(d) {
+  const number = (...values) => {
+    for (const value of values) {
+      const parsed = Number(value);
+      if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+    }
+    return 0;
+  };
+  return {
+    download: number(d.totalDownload, d.total_download, d.totalDownloadBytes, d.download, d.rxBytes),
+    upload: number(d.totalUpload, d.total_upload, d.totalUploadBytes, d.upload, d.txBytes),
+  };
+}
+function formatUsage(value) {
+  if (!Number.isFinite(value) || value <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let size = value, unit = 0;
+  while (size >= 1000 && unit < units.length - 1) { size /= 1000; unit++; }
+  return (unit === 0 ? Math.round(size) : size.toFixed(2)) + ' ' + units[unit];
+}
+function deviceIsActive(d) {
+  return ['recent', 'online', 'active'].includes(String(d.status || '').toLowerCase());
+}
+function deviceFlowCount(result) {
+  if (!result) return null;
+  const daily = result.summary?.daily;
+  if (Array.isArray(daily) && daily.length)
+    return daily.reduce((total, day) => total + (Number(day.connections) || 0), 0);
+  if (Array.isArray(result.flows)) return result.flows.length;
+  return null;
+}
+let deviceFlowRequest = 0;
+function compareDeviceIp(a, b) {
+  const parse = value => String(value || '').split('.').map(part => Number(part) || 0);
+  const left = parse(a), right = parse(b);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const diff = (left[i] || 0) - (right[i] || 0);
+    if (diff) return diff;
+  }
+  return String(a || '').localeCompare(String(b || ''));
+}
+function closeDeviceDetails() {
+  if (el('vpnDialog').open) el('vpnDialog').close();
+  if (el('deviceDialog').open) el('deviceDialog').close();
+  openDeviceMac = null;
+}
+function deviceDetailItem(label, value, className = '') {
+  const item = document.createElement('div');
+  item.className = 'deviceDetailItem' + (className ? ' ' + className : '');
+  const key = document.createElement('span'); key.className = 'label'; key.textContent = label;
+  const val = document.createElement('span'); val.className = 'value'; val.textContent = value || '—';
+  item.append(key, val);
+  return item;
+}
+function renderDeviceDetails(d) {
+  const host = el('deviceDialogContent');
+  host.replaceChildren();
+  const blockedSet = new Set(data.blocks || []);
+  const isolatedSet = new Set(data.quarantined || []);
+  const pendingSet = new Set(data.auto?.pending || []);
+  const approvedSet = new Set(data.auto?.approved || []);
+  const pending = pendingSet.has(d.mac), blocked = blockedSet.has(d.mac), isolated = isolatedSet.has(d.mac);
+  const approved = approvedSet.has(d.mac);
+  const paused = data.policies?.scheduled?.[d.mac];
+  const scheduled = data.policies?.schedules?.[d.mac];
+  const membership = groupState().items.filter(g => g.members.includes(d.mac)).map(g => g.name);
+  const iface = (data.interfaces || []).find(i => i.uuid === d.intf);
+  const det = d.detect || {};
+  const fp = d.fingerprint || {sources: []};
+  const usage = deviceUsage(d);
+
+  function icon(name) {
+    const span = document.createElement('span');
+    span.className = 'deviceActionIcon';
+    span.setAttribute('aria-hidden', 'true');
+    span.innerHTML = DEVICE_ACTION_ICONS[name] || '';
+    return span;
+  }
+
+  const titlebar = document.createElement('div');
+  titlebar.className = 'deviceDetailTitlebar';
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.className = 'deviceDetailBack deviceDetailClose';
+  back.setAttribute('aria-label', 'Close device details');
+  back.innerHTML = DEVICE_ACTION_ICONS.back;
+  back.onclick = closeDeviceDetails;
+  const title = document.createElement('h2');
+  title.id = 'deviceDialogName';
+  title.className = 'deviceDetailTitle';
+  title.textContent = 'Device Details';
+  titlebar.append(back, title);
+  host.append(titlebar);
+
+  const metaParts = [];
+  if (iface) {
+    const ifaceType = String(iface.type || '').toLowerCase();
+    metaParts.push(ifaceType === 'lan' ? 'LAN' : (ifaceType ? ifaceType.toUpperCase() : 'Network'));
+    if (iface.name) metaParts.push(iface.name);
+  } else if (d.intf) {
+    metaParts.push('LAN', d.intf);
+  }
+  if (det.os) metaParts.push(det.os);
+  else if (det.brand) metaParts.push(det.brand);
+  if (!metaParts.length) metaParts.push(deviceIsActive(d) ? 'Online' : 'Offline');
+
+  const identity = document.createElement('div');
+  identity.className = 'deviceDetailIdentity';
+  const iconWrap = document.createElement('div');
+  iconWrap.className = 'deviceDetailIconWrap';
+  const deviceIcon = document.createElement('div');
+  deviceIcon.className = 'deviceDetailIcon';
+  deviceIcon.innerHTML = DEVICE_ICON;
+  iconWrap.append(deviceIcon);
+  if (!d.saved) {
+    const badge = document.createElement('span');
+    badge.className = 'deviceDetailIconEdit';
+    badge.setAttribute('aria-hidden', 'true');
+    badge.innerHTML = DEVICE_ACTION_ICONS.pencil;
+    iconWrap.append(badge);
+  }
+  const identityText = document.createElement('div');
+  identityText.className = 'deviceDetailIdentityText';
+  const name = document.createElement('h3');
+  name.className = 'deviceDetailName';
+  name.textContent = d.name || d.mac;
+  const meta = document.createElement('p');
+  meta.className = 'deviceDetailMeta';
+  const metaIcon = document.createElement('span');
+  metaIcon.className = 'deviceDetailMetaIcon';
+  metaIcon.innerHTML = WIFI_ICON;
+  const metaText = document.createElement('span');
+  metaText.textContent = metaParts.join(' · ');
+  meta.append(metaIcon, metaText);
+  identityText.append(name, meta);
+  identity.append(iconWrap, identityText);
+  if (!d.saved) {
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'deviceDetailEdit';
+    edit.title = 'Rename device';
+    edit.setAttribute('aria-label', 'Rename device');
+    edit.innerHTML = DEVICE_ACTION_ICONS.pencil;
+    edit.onclick = () => rename(d);
+    identity.append(edit);
+  }
+  host.append(identity);
+
+  const badgeValues = [];
+  if (pending) badgeValues.push(['Pending approval', 'warn']);
+  if (isolated) badgeValues.push(['Quarantined', 'bad']);
+  if (blocked) badgeValues.push(['Internet blocked', 'bad']);
+  if (paused) badgeValues.push([String(paused), 'warn']);
+  if (badgeValues.length) {
+    const badges = document.createElement('div');
+    badges.className = 'deviceDetailBadges';
+    for (const [text, cls] of badgeValues) {
+      const badge = document.createElement('span');
+      badge.textContent = text;
+      badge.className = cls;
+      badges.append(badge);
+    }
+    host.append(badges);
+  }
+
+  const usageCard = document.createElement('div');
+  usageCard.className = 'deviceUsageCard';
+  const usageHalf = (kind, label, value) => {
+    const half = document.createElement('div');
+    half.className = 'deviceUsageHalf ' + kind;
+    const lab = document.createElement('span');
+    lab.className = 'deviceUsageLabel';
+    lab.textContent = label;
+    const val = document.createElement('span');
+    val.className = 'deviceUsageValue';
+    const arrow = document.createElement('span');
+    arrow.className = 'deviceUsageArrow';
+    arrow.textContent = kind === 'download' ? '↓' : '↑';
+    const amount = document.createElement('span');
+    amount.textContent = value;
+    val.append(arrow, amount);
+    half.append(lab, val);
+    return half;
+  };
+  usageCard.append(usageHalf('download', 'Download · 24h', formatUsage(usage.download)),
+    usageHalf('upload', 'Upload · 24h', formatUsage(usage.upload)));
+  host.append(usageCard);
+
+  const flowsCard = document.createElement('button');
+  flowsCard.type = 'button';
+  flowsCard.className = 'deviceFlowsCard';
+  flowsCard.title = 'View flows for this device';
+  const flowsIcon = document.createElement('span');
+  flowsIcon.className = 'deviceFlowsIcon';
+  flowsIcon.setAttribute('aria-hidden', 'true');
+  flowsIcon.innerHTML = DEVICE_ACTION_ICONS.flows;
+  const flowsText = document.createElement('span');
+  flowsText.className = 'deviceFlowsText';
+  const flowsTitle = document.createElement('strong');
+  flowsTitle.textContent = 'Flows';
+  const flowsSub = document.createElement('small');
+  flowsSub.textContent = 'Connections for this device';
+  flowsText.append(flowsTitle, flowsSub);
+  const flowsCount = document.createElement('span');
+  flowsCount.className = 'deviceFlowsCount';
+  const flowsNumber = document.createElement('strong');
+  flowsNumber.id = 'deviceFlowCount';
+  flowsNumber.textContent = '…';
+  const flowsUnit = document.createElement('small');
+  flowsUnit.textContent = 'connections';
+  flowsCount.append(flowsNumber, flowsUnit);
+  const flowsChevron = document.createElement('span');
+  flowsChevron.className = 'deviceFlowsChevron';
+  flowsChevron.setAttribute('aria-hidden', 'true');
+  flowsChevron.innerHTML = CHEVRON_ICON;
+  flowsCard.append(flowsIcon, flowsText, flowsCount, flowsChevron);
+  flowsCard.onclick = () => { closeDeviceDetails(); showFlows(d); };
+  host.append(flowsCard);
+  const flowSeq = ++deviceFlowRequest;
+  api('/v1/flows/' + encodeURIComponent(d.mac) + '/0').then(async res => {
+    if (res.status === 401) { session(false); return; }
+    const result = await res.json().catch(() => null);
+    if (flowSeq !== deviceFlowRequest || openDeviceMac !== d.mac) return;
+    const count = res.ok ? deviceFlowCount(result) : null;
+    flowsNumber.textContent = count === null ? '—' : String(count);
+  }).catch(() => {
+    if (flowSeq === deviceFlowRequest && openDeviceMac === d.mac) flowsNumber.textContent = '—';
+  });
+
+  const ipCard = document.createElement('div');
+  ipCard.className = 'deviceIpCard';
+  const ipIcon = document.createElement('span');
+  ipIcon.className = 'deviceIpIcon';
+  ipIcon.innerHTML = DEVICE_ACTION_ICONS.lan;
+  const ipText = document.createElement('div');
+  ipText.className = 'deviceIpText';
+  const ipLabel = document.createElement('span');
+  ipLabel.className = 'deviceIpLabel';
+  ipLabel.textContent = 'IP Address';
+  const ipValue = document.createElement('strong');
+  ipValue.className = 'deviceIpValue';
+  ipValue.textContent = d.ip || 'No IP address';
+  ipText.append(ipLabel, ipValue);
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'deviceCopyButton';
+  copy.setAttribute('aria-label', 'Copy IP address');
+  copy.title = 'Copy IP address';
+  copy.innerHTML = DEVICE_ACTION_ICONS.pin;
+  copy.disabled = !d.ip;
+  copy.onclick = async () => {
+    if (!d.ip) return;
+    try {
+      await navigator.clipboard.writeText(d.ip);
+      copy.classList.add('copied');
+      copy.title = 'IP address copied';
+      setTimeout(() => { copy.classList.remove('copied'); copy.title = 'Copy IP address'; }, 1200);
+    } catch { copy.title = d.ip; }
+  };
+  ipCard.append(ipIcon, ipText, copy);
+  host.append(ipCard);
+
+  const macSection = document.createElement('div');
+  macSection.className = 'deviceMacSection';
+  const macLabel = document.createElement('span');
+  macLabel.className = 'deviceMacLabel';
+  macLabel.textContent = 'MAC Address';
+  const macRow = document.createElement('div');
+  macRow.className = 'deviceMacRow';
+  const macIcon = document.createElement('span');
+  macIcon.className = 'deviceMacIcon';
+  macIcon.innerHTML = DEVICE_ACTION_ICONS.chip;
+  const macValue = document.createElement('span');
+  macValue.className = 'deviceMacValue';
+  macValue.textContent = d.mac;
+  macRow.append(macIcon, macValue);
+  macSection.append(macLabel, macRow);
+  host.append(macSection);
+
+  const shortcuts = [];
+  const addShortcut = (id, label, title, iconName, colorClass, fn, closeBefore = true) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = id;
+    button.className = 'deviceShortcut ' + colorClass;
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    const iconBox = document.createElement('span');
+    iconBox.className = 'deviceShortcutIcon';
+    iconBox.setAttribute('aria-hidden', 'true');
+    iconBox.innerHTML = DEVICE_ACTION_ICONS[iconName] || '';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'deviceShortcutLabel';
+    labelEl.textContent = label;
+    button.append(iconBox, labelEl);
+    button.disabled = changing;
+    button.onclick = () => {
+      if (closeBefore) closeDeviceDetails();
+      fn(d);
+    };
+    shortcuts.push(button);
+  };
+  if (!pending) addShortcut('deviceShortcutAdBlock', 'Ad Block', 'Ad Block', 'adblock', 'green', openAdDevice);
+  if (!pending && data.blocks && (approved || (data.interfaces || []).some(i => i.type === 'lan' && i.uuid === d.intf)))
+    addShortcut('deviceShortcutVpn', 'VPN', 'Connect to VPN', 'vpn', 'blue', () => openVpnDialog(), false);
+  if (data.blocks && (scheduled || (!pending && !d.saved)))
+    addShortcut('deviceShortcutSchedule', 'Schedules', 'Schedules', 'schedule', 'yellow', openSchedule);
+  if (shortcuts.length) {
+    const grid = document.createElement('div');
+    grid.className = 'deviceShortcuts';
+    grid.append(...shortcuts);
+    host.append(grid);
+  }
+
+  const moreInfo = document.createElement('details');
+  moreInfo.className = 'deviceMoreInfo';
+  const moreSummary = document.createElement('summary');
+  moreSummary.textContent = 'More information';
+  const grid = document.createElement('div');
+  grid.className = 'deviceDetailGrid';
+  grid.append(
+    deviceDetailItem('Status', deviceIsActive(d) ? 'Active' : 'Idle'),
+    deviceDetailItem('Interface', iface ? (iface.name + ' · ' + iface.type) : '—'),
+    deviceDetailItem('Vendor', fp.privateMac ? 'Locally assigned · vendor lookup skipped' : (d.macVendor || 'Unknown')),
+    deviceDetailItem('Device type', [det.type, det.brand, det.model, det.os].filter(Boolean).join(' · ') || 'Unknown'),
+    deviceDetailItem('Last seen', d.lastActiveTimestamp ? new Date(d.lastActiveTimestamp * 1000).toLocaleString() : '—'),
+    deviceDetailItem('Groups', membership.length ? membership.join(', ') : 'None'),
+    deviceDetailItem('Schedule', scheduled ? scheduled.windows.length + ' window(s) · ' + scheduled.zone : 'None'),
+    deviceDetailItem('Identity', fp.conflict ? 'Mixed signals' : (fp.sources?.length ? 'Estimated from local signals' : (fp.privateMac ? 'Private MAC' : 'Unknown')))
+  );
+  moreInfo.append(moreSummary, grid);
+  if (Array.isArray(fp.sources) && fp.sources.length) {
+    const section = document.createElement('div');
+    section.className = 'deviceDetailSection';
+    const heading = document.createElement('h3');
+    heading.textContent = 'Identity evidence';
+    const list = document.createElement('ul');
+    list.className = 'deviceEvidence';
+    for (const source of fp.sources) {
+      const li = document.createElement('li');
+      const strong = document.createElement('strong');
+      strong.textContent = source.label + ': ';
+      li.append(strong, document.createTextNode(source.value || 'Unknown'));
+      list.append(li);
+    }
+    section.append(heading, list);
+    moreInfo.append(section);
+  }
+  const mainButtons = [], moreButtons = [];
+  const addAction = (label, fn, style = '', closeBefore = true, opts = {}) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'deviceAction' + (style ? ' ' + style : '');
+    const iconNode = icon(opts.icon || '');
+    const labelNode = document.createElement('span');
+    labelNode.className = 'deviceActionLabel';
+    labelNode.textContent = label;
+    button.append(iconNode, labelNode);
+    if (fn === approveDevice) { button.disabled = changing; button.title = 'Trust this MAC. Separate manual blocks remain in force.'; }
+    if (fn === revokeDevice) button.disabled = changing || pendingSet.size >= 512;
+    if (fn === toggleInternet) button.title = 'Controls internet forwarding for this MAC. Local network access stays available.';
+    if (fn === toggleQuarantine) button.title = isolated && blocked ? 'Release keeps the separate internet block.' : 'Control access at the router for this MAC.';
+    button.onclick = () => {
+      if (closeBefore) closeDeviceDetails();
+      fn(d);
+    };
+    (opts.main ? mainButtons : moreButtons).push(button);
+  };
+  if (pending) addAction('Approve', approveDevice, 'approve', false, {main: true, icon: 'check'});
+  if (!pending && approved) addAction('Revoke & quarantine', revokeDevice, 'danger', false, {icon: 'revoke'});
+  if (data.blocks) {
+    if (data.quarantined && (isolated || (!pending && !d.saved)))
+      addAction(isolated ? 'Release quarantine' : 'Quarantine', toggleQuarantine, isolated ? 'release' : 'pause', false, {icon: 'shield', main: true});
+    if (blocked || (!d.saved && !isolated && !pending))
+      addAction(blocked ? 'Unblock internet' : 'Block internet', toggleInternet, blocked ? 'unblock' : 'block', false, {main: true, icon: blocked ? 'check' : 'ban'});
+  }
+
+  if (mainButtons.length) {
+    const main = document.createElement('div');
+    main.className = 'deviceMainActions' + (mainButtons.length === 1 ? ' single' : '');
+    main.append(...mainButtons);
+    host.append(main);
+  }
+  if (!mainButtons.length && !moreButtons.length) {
+    const note = document.createElement('p');
+    note.className = 'deviceNoActions';
+    note.textContent = 'No actions available for this device.';
+    host.append(note);
+  }
+  const done = document.createElement('button');
+  done.type = 'button';
+  done.className = 'deviceDetailDone';
+  done.textContent = 'Done';
+  done.onclick = closeDeviceDetails;
+  host.append(done);
+  if (moreButtons.length) {
+    const section = document.createElement('div');
+    section.className = 'deviceDetailSection deviceMoreActions';
+    const heading = document.createElement('h3');
+    heading.textContent = 'More actions';
+    const grid = document.createElement('div');
+    grid.className = 'deviceActionGrid';
+    grid.append(...moreButtons);
+    section.append(heading, grid);
+    host.append(section);
+  }
+  const reports=document.createElement('a');
+  reports.id='deviceReports';
+  reports.className='deviceAction';
+  reports.href='#/devices/'+d.mac;
+  reports.textContent='Traffic, applications and security events →';
+  reports.onclick=closeDeviceDetails;
+  host.append(reports,moreInfo);
+}
+
+let vpnClients = null, vpnDialogBusy = false, vpnDialogError = '', vpnDialogRequest = 0, vpnOthersOpen = false;
+function vpnProfiles() {
+  const state=vpnClients.state;
+  const rule=state.rules.find(r=>r.scope===openDeviceMac);
+  return [
+    {target:'inherit',title:'Inherit',subtitle:'Use group or network preference',active:!rule},
+    {target:'off',title:'Off',subtitle:'Use WAN for this device',active:rule?.state===null},
+    {target:'vpn',title:'Active VPN',subtitle:vpnClients.client || 'No tunnel connected',active:!!rule?.state,icon:true}
+  ];
+}
+function renderVpnDialog() {
+  const list = el('vpnDialogChoices');
+  list.replaceChildren();
+  el('vpnDialogStatus').textContent = vpnDialogBusy ? 'Updating VPN…' : '';
+  el('vpnDialogError').textContent = vpnDialogError || '';
+  if (!vpnClients) return;
+  const makeRow = (row, container) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'vpnChoice' + (row.active ? ' selected' : '') + (row.others ? ' vpnChoiceOthers' : '');
+    button.disabled = vpnDialogBusy;
+    if (row.target) button.dataset.vpn = row.target;
+    if (row.settingsTarget) button.dataset.vpnSettings = row.settingsTarget;
+    if (row.others) {
+      button.dataset.vpnOthers = '1';
+      button.setAttribute('aria-expanded', String(vpnOthersOpen));
+    }
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'vpnChoiceIconWrap' + (row.icon ? '' : ' empty');
+    iconWrap.setAttribute('aria-hidden', 'true');
+    if (row.icon) {
+      iconWrap.innerHTML = DEVICE_ACTION_ICONS.profile;
+      const dot = document.createElement('span');
+      dot.className = 'vpnChoiceDot';
+      iconWrap.append(dot);
+    }
+    const text = document.createElement('span');
+    text.className = 'vpnChoiceText';
+    const title = document.createElement('strong');
+    title.textContent = row.title;
+    text.append(title);
+    if (row.subtitle) {
+      const small = document.createElement('small');
+      small.textContent = row.subtitle;
+      text.append(small);
+    }
+    const check = document.createElement('span');
+    check.className = 'vpnChoiceCheck';
+    check.setAttribute('aria-hidden', 'true');
+    if (row.active) check.innerHTML = DEVICE_ACTION_ICONS.check;
+    button.append(iconWrap, text, check);
+    if (row.target) button.onclick = () => selectVpnClient(row.target);
+    else if (row.others) button.onclick = () => { vpnOthersOpen = !vpnOthersOpen; renderVpnDialog(); };
+    else if (row.settingsTarget) button.onclick = () => {
+      el('vpnDialog').close();
+      if (row.settingsTarget==='vpn-routing') vpnTarget=openDeviceMac;
+      location.hash = '#/' + row.settingsTarget;
+    };
+    container.append(button);
+  };
+  const profiles = vpnProfiles();
+  for (const row of profiles) makeRow(row, list);
+  makeRow({title:'VPN Routing',subtitle:'Review group rules and kill switch',settingsTarget:'vpn-routing'},list);
+  makeRow({title: 'Others...', subtitle: '', active: false, icon: false, others: true}, list);
+  if (vpnOthersOpen) {
+    const menu = document.createElement('div');
+    menu.className = 'vpnOthersMenu';
+    makeRow({title: 'WireGuard settings', subtitle: 'Configure a WireGuard client', settingsTarget: 'wireguard', active: false, icon: false}, menu);
+    makeRow({title: 'OpenVPN settings', subtitle: 'Configure an OpenVPN client', settingsTarget: 'openvpn', active: false, icon: false}, menu);
+    list.append(menu);
+  }
+}
+function openVpnDialog() {
+  vpnClients=null;
+  vpnOthersOpen=false;
+  el('vpnDialogChoices').replaceChildren();
+  el('vpnDialog').showModal();
+  selectVpnClient();
+}
+async function selectVpnClient(target) {
+  if (vpnDialogBusy || !openDeviceMac) return;
+  const seq=++vpnDialogRequest;
+  vpnDialogBusy=true;
+  vpnDialogError='';
+  let update;
+  if (target) {
+    const state=vpnClients.state;
+    const rules=state.rules.filter(r=>r.scope!==openDeviceMac);
+    if (target!=='inherit') rules.push({scope:openDeviceMac,state:target==='vpn'?true:null});
+    update={...state,rules};
+  }
+  renderVpnDialog();
+  try {
+    const reply=await api('/v1/policy/vpn-routes',update);
+    if (reply.status===401) return session(false);
+    if (!reply.ok) throw Error('Check device eligibility and reopen VPN to refresh the rules.');
+    const result=await reply.json();
+    if (seq===vpnDialogRequest) vpnClients=result;
+  } catch (err) { if (seq===vpnDialogRequest) vpnDialogError=err.message; }
+  finally {
+    if (seq===vpnDialogRequest) {
+      vpnDialogBusy=false;
+      renderVpnDialog();
+      el('vpnDialogStatus').textContent=vpnClients?.state.strictVPN?
+        'Kill switch on. VPN devices lose internet without a tunnel.':'VPN devices may use WAN if the tunnel stops.';
+    }
+  }
+}
+el('vpnDialog').addEventListener('close', () => {
+  vpnDialogRequest++;
+  vpnClients = null;
+  vpnDialogBusy = false;
+  vpnDialogError = '';
+});
+
+function openDeviceDetails(d) {
+  openDeviceMac = d.mac;
+  renderDeviceDetails(d);
+  if (!el('deviceDialog').open) el('deviceDialog').showModal();
+}
+
 function devices() {
   el('devices').replaceChildren();
+  if (!data) return;
   const q = el('search').value.trim().toLowerCase();
   const blockedSet = new Set(data.blocks || []);
-  const allBlocks=new Set([...blockedSet,...Object.keys(data.policies?.scheduled||{})]);
   const isolatedSet = new Set(data.quarantined || []);
   const approvedSet = new Set(data.auto?.approved || []);
-  const reviewing = accessFilter === 'approvedAccess';
   const pendingSet = new Set(data.auto?.pending || []);
+  el('deviceStatOnline').setAttribute('aria-pressed', String(deviceStatus === 'online'));
+  el('deviceStatBlocked').setAttribute('aria-pressed', String(deviceStatus === 'blocked'));
+  el('deviceStatOffline').setAttribute('aria-pressed', String(deviceStatus === 'offline'));
   const enabled = !!data.auto?.enabled;
   el('autoAccess').disabled = changing || !data.auto;
   el('autoAccess').setAttribute('aria-checked',String(enabled));
@@ -658,51 +1266,126 @@ function devices() {
   el('autoInfo').textContent = enabled ? 'Approve each new MAC to allow router access. Reconnect Wi-Fi after approval.' :
     'New devices can connect.'+(pendingSet.size ? ' Existing requests still need approval.' : '');
   el('approvedAccess').textContent = 'Approved · '+approvedSet.size;
-  el('approvalHelp').hidden = !reviewing;
+  el('approvalHelp').hidden = deviceStatus!=='approvedAccess';
   el('approvalHelp').textContent = pendingSet.size>=512 ? 'Pending approval is full. Review the queue before revoking another device.' :
     'Includes saved approvals for offline devices. Revoking moves a MAC to Pending approval, even when automatic quarantine is off.';
   el('pendingAccess').textContent = 'Pending approval · '+pendingSet.size;
   el('accessTools').hidden = !data.blocks;
-  if (!data.blocks) accessFilter = 'allAccess';
-  el('blockedAccess').textContent = 'Internet blocked · '+allBlocks.size;
-  el('isolatedAccess').textContent = 'Quarantined · '+isolatedSet.size;
-  for (const button of document.querySelectorAll('#accessTools .accessFilters button'))
-    button.setAttribute('aria-pressed',String(button.id === accessFilter));
-  const inventory=deviceInventory(reviewing);
-  const filters = {approvedAccess:approvedSet,pendingAccess:pendingSet,blockedAccess:allBlocks,isolatedAccess:isolatedSet};
-  const matches = inventory.filter(d=>
-    (!filters[accessFilter] || filters[accessFilter].has(d.mac)) &&
-    [d.name,d.ip,d.mac,d.macVendor,d.fingerprint?.hostname,d.fingerprint?.privateMac?'private MAC':'',
-      ...Object.values(d.detect||{})].join(' ').toLowerCase().includes(q));
-  const last = Math.ceil(matches.length/deviceLimit)-1;
-  devicePage = Math.max(0,Math.min(last,devicePage));
-  const first = devicePage*deviceLimit;
-  el('devicePages').hidden = last<1;
-  el('deviceRange').textContent = (first+1)+'–'+Math.min(first+deviceLimit,matches.length)+' of '+matches.length;
-  el('prevDevices').disabled = !devicePage;
-  el('nextDevices').disabled = devicePage>=last;
-  for (const d of matches.slice(first,first+deviceLimit)) {
-    const tr = row('devices',[d.name,d.ip || '—',d.mac,d.status,
-      d.lastActiveTimestamp ? new Date(d.lastActiveTimestamp*1000).toLocaleString() : '—']);
-    tr.cells[0].replaceChildren(deviceLink(d));
-    if (d.status === 'recent') tr.cells[3].className = 'recent';
-    if (d.fingerprint) {
-      const details=document.createElement('button');
-      details.className='identityLink';
-      const detect=d.detect||{};
-      const summary=d.fingerprint.conflict?'Mixed signals':
-        [detect.type,detect.model||detect.brand||d.macVendor||detect.os].filter(Boolean).join(' · ');
-      details.textContent='Identity · '+(summary||(d.fingerprint.privateMac?'Private MAC':'Unknown'));
-      details.onclick=()=>showIdentity(d);
-      tr.cells[0].append(details);
+  el('isolatedAccess').textContent='Quarantined · '+isolatedSet.size;
+  for (const button of el('accessTools').querySelectorAll('.accessFilters button'))
+    button.setAttribute('aria-pressed',String(deviceStatus===button.id));
+  const listed = [...data.devices, ...(data.offlineDevices || [])];
+  const live = new Set(listed.map(d => d.mac));
+  const saved = new Set([...blockedSet, ...isolatedSet, ...pendingSet, ...approvedSet,
+    ...Object.keys(data.policies?.schedules || {}), ...groupState().items.flatMap(g => g.members)]);
+  const offline = [...saved].filter(mac => !live.has(mac))
+    .map(mac => ({mac, name: data.savedNames?.[mac] || (pendingSet.has(mac) ? 'New device' : 'Saved device'), status: 'offline', saved: true}));
+  const allDevices = [...listed, ...offline];
+  const isBlocked = d => blockedSet.has(d.mac) || isolatedSet.has(d.mac) || pendingSet.has(d.mac) || !!data.policies?.scheduled?.[d.mac];
+  const onlineCount = allDevices.filter(d => !isBlocked(d) && deviceIsActive(d)).length;
+  const blockedCount = allDevices.filter(isBlocked).length;
+  const offlineCount = allDevices.filter(d => !isBlocked(d) && !deviceIsActive(d)).length;
+  el('deviceOnlineCount').textContent = onlineCount;
+  el('deviceBlockedCount').textContent = blockedCount;
+  el('deviceOfflineCount').textContent = offlineCount;
+  el('deviceOnlineDot').hidden = onlineCount === 0;
+  let matches = allDevices.filter(d => {
+    const haystack = [d.name, d.ip, d.mac, d.macVendor, d.fingerprint?.hostname, d.fingerprint?.privateMac ? 'private MAC' : '',
+      ...Object.values(d.detect || {})].join(' ').toLowerCase();
+    if (!haystack.includes(q)) return false;
+    const blockedState = isBlocked(d);
+    if (deviceStatus==='approvedAccess') return approvedSet.has(d.mac);
+    if (deviceStatus==='pendingAccess') return pendingSet.has(d.mac);
+    if (deviceStatus==='isolatedAccess') return isolatedSet.has(d.mac);
+    if (deviceStatus === 'online') return !blockedState && deviceIsActive(d);
+    if (deviceStatus === 'blocked') return blockedState;
+    if (deviceStatus === 'offline') return !blockedState && !deviceIsActive(d);
+    return true;
+  });
+  matches.sort((a, b) => {
+    if (deviceSort === 'usage') {
+      const au = deviceUsage(a), bu = deviceUsage(b);
+      const diff = (bu.download + bu.upload) - (au.download + au.upload);
+      if (diff) return diff;
     }
-    const membership=groupState().items.filter(g=>g.members.includes(d.mac)).map(g=>g.name);
-    if (membership.length) adLabel(tr.cells[0],membership.join(', '));
-    const actions = tr.insertCell();
-    deviceActions(d,actions,tr.cells[3],reviewing);
+    if (deviceSort === 'ip') return compareDeviceIp(a.ip, b.ip);
+    if (deviceSort === 'status') {
+      const diff = Number(deviceIsActive(b)) - Number(deviceIsActive(a));
+      if (diff) return diff;
+    }
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+  const last = Math.ceil(matches.length / deviceLimit) - 1;
+  devicePage = Math.max(0, Math.min(last, devicePage));
+  const first = devicePage * deviceLimit;
+  el('devicePages').hidden = last < 1;
+  el('deviceRange').textContent = matches.length ? (first + 1) + '–' + Math.min(first + deviceLimit, matches.length) + ' of ' + matches.length : '';
+  el('prevDevices').disabled = !devicePage;
+  el('nextDevices').disabled = devicePage >= last;
+  for (const d of matches.slice(first, first + deviceLimit)) {
+    const pending = pendingSet.has(d.mac), blocked = blockedSet.has(d.mac), isolated = isolatedSet.has(d.mac);
+    const pause = data.policies?.scheduled?.[d.mac];
+    const blockedState = isBlocked(d);
+    const statusClass = pending ? 'pending' : (blockedState ? 'blocked' : (deviceIsActive(d) ? 'active' : 'offline'));
+    const card = document.createElement('article');
+    card.className = 'deviceCard' + (blockedState ? ' is-blocked' : '') + (deviceIsActive(d) ? ' is-online' : ' is-offline');
+    card.tabIndex = 0;
+    card.setAttribute('role', 'listitem');
+    card.dataset.mac = d.mac;
+    card.setAttribute('aria-label', [d.name, d.ip, d.mac].filter(Boolean).join(' · '));
+    const iconWrap = document.createElement('div');
+    iconWrap.className = 'deviceCardIconWrap';
+    const iconBox = document.createElement('div');
+    iconBox.className = 'deviceCardIcon';
+    iconBox.innerHTML = WIFI_ICON;
+    const dot = document.createElement('span');
+    dot.className = 'deviceCardDot ' + statusClass;
+    dot.setAttribute('aria-hidden', 'true');
+    iconWrap.append(iconBox, dot);
+    const body = document.createElement('div');
+    body.className = 'deviceCardBody';
+    const name = document.createElement('h3');
+    name.textContent = d.name || d.mac;
+    const addr = document.createElement('p');
+    addr.textContent = d.ip || (deviceIsActive(d) ? '—' : 'Offline');
+    body.append(name, addr);
+    const flags = document.createElement('div');
+    flags.className = 'deviceCardFlags';
+    const addFlag = (text, cls = 'flag') => {
+      if (!text) return;
+      const flag = document.createElement('span');
+      flag.className = cls;
+      flag.textContent = text;
+      flags.append(flag);
+    };
+    addFlag(pending && 'Pending approval', 'blockedBadge');
+    addFlag(isolated && 'Quarantined', 'isolatedBadge');
+    addFlag(blocked && 'Internet blocked', 'blockedBadge');
+    addFlag(pause && String(pause), 'flag');
+    if (flags.children.length) body.append(flags);
+    const chevron = document.createElement('span');
+    chevron.className = 'deviceCardChevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    chevron.innerHTML = CHEVRON_ICON;
+    card.append(iconWrap, body, chevron);
+    card.onclick = () => openDeviceDetails(d);
+    card.onkeydown = event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDeviceDetails(d); }
+    };
+    el('devices').append(card);
   }
-  if (!el('devices').children.length)
-    row('devices',[reviewing && !q ? 'No approved devices' : q || accessFilter !== 'allAccess' ? 'No matching devices' : 'No LAN devices observed']).cells[0].colSpan = 6;
+  if (!el('devices').children.length) {
+    const empty = document.createElement('div');
+    empty.className = 'deviceEmpty';
+    const statusEmpty = {approvedAccess:'No approved devices',pendingAccess:'No pending approvals',isolatedAccess:'No quarantined devices',online: 'No online devices', blocked: 'No blocked devices', offline: 'No offline devices'}[deviceStatus];
+    empty.textContent = q ? 'No matching devices' : allDevices.length ? statusEmpty : 'No LAN devices observed';
+    el('devices').append(empty);
+  }
+  if (el('deviceDialog').open && openDeviceMac) {
+    const updated = allDevices.find(item => item.mac === openDeviceMac);
+    if (updated) renderDeviceDetails(updated);
+    else closeDeviceDetails();
+  }
 }
 function showIdentity(d) {
   const fp=d.fingerprint,det=d.detect||{};
@@ -818,7 +1501,7 @@ function render() {
   el('pendingCount').hidden = !pending;
   el('pendingCount').textContent = pending;
   const cards = [
-    {label:'Devices', value:data.devices.length, target:'devices', filter:'allAccess', id:'cardDevicesValue'},
+    {label:'Devices', value:data.devices.length, target:'devices', resetDevices:true, id:'cardDevicesValue'},
     {label:'Notifications', value:Array.isArray(alerts) ? alerts.length : '—', target:'alerts', id:'cardNotificationsValue'},
     {label:'Rules', value:data.policies?.rules ?? '—', target:'rules', id:'cardRulesValue'},
   ];
@@ -827,12 +1510,12 @@ function render() {
     Notifications: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z"/><path d="M10 20q2 2.5 4 0"/></svg>',
     Rules: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
   };
-  for (const {label,value,target,filter,id:valueId} of cards) {
+  for (const {label,value,target,resetDevices,id:valueId} of cards) {
     const card = document.createElement('a');
     card.href = '#/'+target;
-    if (filter) card.onclick = () => {
+    if (resetDevices) card.onclick = () => {
       devicePage = 0;
-      accessFilter = filter;
+      deviceStatus = 'online';
       el('search').value = '';
       deviceScroll = 0;
     };
@@ -1266,6 +1949,14 @@ el('download').onclick = () => {
 };
 el('search').oninput = () => { devicePage = 0; if (data) devices(); };
 el('refresh').onclick = refresh;
+function refreshIcon(button) {
+  button.classList.add('inlineRefresh');
+  button.setAttribute('aria-label','Refresh');
+  button.title='Refresh';
+  button.replaceChildren(el('refresh').querySelector('svg').cloneNode(true));
+}
+for (const b of document.querySelectorAll('.bar button')) if (b.textContent==='Refresh') refreshIcon(b);
+el('dashboardRefresh').onclick = refresh;
 for (const event of ['keydown','pointerdown']) document.addEventListener(event,()=>{
   if (!el('dashboard').hidden && Date.now()-lastActivity > 60000) {
     lastActivity = Date.now();
@@ -1277,15 +1968,27 @@ setInterval(()=>{ if (!el('dashboard').hidden) refresh(); },15000);
 
 let qualityDirty = false, qualitySeq = 0;
 function clearQuality() {
+  for (const id of ['lossChart','latencyChart','dnsChart']) el(id).width=1;
   qualitySeq++;
   qualityDirty = false;
   el('qualitySettings').reset();
   el('qualityNow').disabled = true;
   el('qualitySave').disabled = true;
   el('qualityHistory').hidden = el('qualityStop').hidden = true;
-  for (const id of ['qualityState','qualityInfo','qualityEvents','qualityStats','eventSummary','latencyScale','dnsScale'])
-    el(id).replaceChildren();
-  for (const id of ['lossChart','latencyChart','dnsChart']) el(id).width = 1;
+  el('qualityTimelineBar').replaceChildren();
+  el('qualityTimelineLabels').replaceChildren();
+  el('qualityTimelineTip').hidden=true;
+  el('qualityTimelineLatency').textContent = '—';
+  el('qualityPingAvg').textContent = '—';
+  el('qualityPingMin').textContent = '—';
+  el('qualityPingAvgBox').textContent = '—';
+  el('qualityPingMax').textContent = '—';
+  el('qualityPingBars').replaceChildren();
+  el('qualityPingStart').textContent = '';
+  el('qualityLatestEvent').replaceChildren();
+  el('qualityEventsDetails').hidden = true;
+  el('qualitySettingsError').textContent = '';
+  for (const id of ['qualityState','qualityInfo','qualityEvents','qualityStats','eventSummary']) el(id).replaceChildren();
 }
 function plot(id,samples,field,top,color,now) {
   const canvas = el(id);
@@ -1314,6 +2017,42 @@ el('uplink').onchange = ()=>{
   el('qualityInfo').textContent = 'Loading settings…';
   refreshQuality();
 };
+el('qualitySettingsToggle').onclick = ()=>{
+  el('qualitySettingsError').textContent = '';
+  if (!el('qualitySettingsDialog').open) el('qualitySettingsDialog').showModal();
+};
+function renderQualityLatestEvent(issue, time) {
+  const box = el('qualityLatestEvent');
+  box.replaceChildren();
+  if (!issue) {
+    const empty = document.createElement('p');
+    empty.className = 'qualityEmptyEvent';
+    empty.textContent = 'No recent events.';
+    box.append(empty);
+    return;
+  }
+  const s = issue.sample;
+  let tone = 'warn';
+  if (s.error || s.routeError || s.loss >= 20 || s.latency >= 125) tone = 'bad';
+  let title = 'Latency warning';
+  if (s.error) title = 'Ping probe failed';
+  else if (s.routeError) title = 'Route unavailable';
+  else if (s.loss >= 20) title = 'Packet loss detected';
+  else if (s.latency >= 100) title = 'High latency detected';
+  else if (s.loss > 0) title = 'Packet loss detected';
+  else if (s.dnsError || s.dnsFailures) title = 'DNS probe issue';
+  const dot = document.createElement('span');
+  dot.className = 'qualityEventDot ' + tone;
+  dot.setAttribute('aria-hidden', 'true');
+  const text = document.createElement('div');
+  text.className = 'qualityLatestEventText';
+  const strong = document.createElement('strong');
+  strong.textContent = title;
+  const small = document.createElement('small');
+  small.textContent = time(s.at) + (Number.isFinite(s.latency) ? ' · ' + s.latency + ' ms' : '') + (s.loss ? ' · ' + s.loss + '% loss' : '');
+  text.append(strong, small);
+  box.append(dot, text);
+}
 async function refreshQuality() {
   const seq = ++qualitySeq;
   const res = await api(qualityPath()).catch(()=>null);
@@ -1338,10 +2077,24 @@ async function refreshQuality() {
   el('qualityInfo').textContent = info.pending ? 'Ubuntu is testing ping and DNS…' :
     'Ubuntu sends 10 pings and 5 DNS queries for github.com per check.'+
     (config.enabled ? ' Every '+config.minutes+' min via '+config.target+'.' : ' Test now runs once.');
+  const nowMs = Number.isFinite(info.now) ? info.now : Date.now();
+  renderPerformance(samples,nowMs,'qualityTimeline');
   el('qualityHistory').hidden = !samples.length;
-  if (!samples.length) return;
+  if (!samples.length) {
+    el('qualityTimelineLatency').textContent = '—';
+    const box = el('qualityLatestEvent');
+    box.replaceChildren();
+    const empty = document.createElement('p');
+    empty.className = 'qualityEmptyEvent';
+    empty.textContent = 'No recent events.';
+    box.append(empty);
+    el('qualityEventsDetails').hidden = true;
+    return;
+  }
   const last = samples.at(-1);
-  const time = at=>new Date(at).toLocaleTimeString();
+  const time = at=>new Date(at).toLocaleString();
+  const latestValid = [...samples].reverse().find(s=>Number.isFinite(s.latency));
+  el('qualityTimelineLatency').textContent = latestValid ? Number(latestValid.latency).toFixed(1) : '—';
   el('qualityStats').textContent = config.target+' · '+time(last.at)+' · '+(last.error ?
     'Probe failed. Check the monitor service log.' :
     (last.latency === null ? 'No replies' : last.latency+' ms median · '+last.variation+' ms deviation')+
@@ -1357,8 +2110,44 @@ async function refreshQuality() {
   el('latencyScale').textContent = '0–'+top+' ms';
   plot('latencyChart',samples,'latency',top,'#2f9cff',info.now);
   plot('lossChart',samples,'loss',100,'#ff6b6b',info.now);
+  const validLatencies = samples.map(s=>Number.isFinite(s.latency) ? Number(s.latency) : null).filter(v=>v !== null);
+  const recent = validLatencies.slice(-5);
+  if (recent.length) {
+    const min = Math.min(...recent), max = Math.max(...recent);
+    const avg = recent.reduce((total, value) => total + value, 0) / recent.length;
+    el('qualityPingAvg').textContent = avg.toFixed(1);
+    el('qualityPingMin').textContent = min.toFixed(1)+' ms';
+    el('qualityPingAvgBox').textContent = avg.toFixed(1)+' ms';
+    el('qualityPingMax').textContent = max.toFixed(1)+' ms';
+  } else {
+    el('qualityPingAvg').textContent = '—';
+    el('qualityPingMin').textContent = '—';
+    el('qualityPingAvgBox').textContent = '—';
+    el('qualityPingMax').textContent = '—';
+  }
+  const bars = el('qualityPingBars');
+  bars.replaceChildren();
+  const recentSamples = samples.slice(-12);
+  const maxBar = Math.max(100, ...recentSamples.map(s=>Number.isFinite(s.latency) ? s.latency : 0));
+  for (const s of recentSamples) {
+    const latency = Number.isFinite(s.latency) ? s.latency : null;
+    const bar = document.createElement('span');
+    let kind = 'good';
+    if (latency === null || s.error) kind = 'empty';
+    else if (s.routeError || s.loss >= 20 || latency >= 125) kind = 'bad';
+    else if (s.loss > 0 || latency >= 75) kind = 'warn';
+    bar.className = 'qualityBar ' + kind;
+    bar.style.height = (latency === null ? 8 : Math.max(8, Math.min(100, 100*latency/maxBar))) + '%';
+    const label = new Date(s.at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+    bar.title = label + ' · ' + (latency === null ? 'No reply' : latency + ' ms') + (s.loss ? ' · ' + s.loss + '% loss' : '');
+    bar.setAttribute('aria-label', bar.title);
+    bars.append(bar);
+  }
+  el('qualityPingStart').textContent = recentSamples.length ?
+    new Date(recentSamples[0].at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : '';
   const events = el('qualityEvents');
   events.replaceChildren();
+  let latestIssue = null;
   for (const s of [...samples].reverse()) {
     const issues = [];
     if (s.routeError) issues.push('Route unavailable · skipped');
@@ -1371,36 +2160,49 @@ async function refreshQuality() {
     const li = document.createElement('li');
     li.textContent = time(s.at)+' · '+issues.join(' · ');
     events.append(li);
+    if (!latestIssue) latestIssue = {sample:s, issues};
   }
+  el('qualityEventsDetails').hidden = !events.children.length;
   el('eventSummary').textContent = 'Quality events ('+events.children.length+')';
+  renderQualityLatestEvent(latestIssue, time);
 }
 el('qualityNow').onclick = async ()=>{
   const seq = ++qualitySeq;
   el('qualityNow').disabled = true;
+  el('qualitySettingsError').textContent = '';
   const res = await api(qualityPath()+'/run',{target:el('pingTarget').value}).catch(()=>null);
   if (seq!==qualitySeq || el('dashboard').hidden) return;
   if (res?.status===401) return session(false);
   if (!res?.ok) {
-    el('qualityInfo').textContent = res?.status===409 ? 'Wait for the current test or save the new target first.' : 'Monitor unavailable.';
+    const message = res?.status===409 ? 'Wait for the current test or save the new target first.' : 'Monitor unavailable.';
+    el('qualitySettingsError').textContent = message;
+    el('qualityInfo').textContent = message;
     el('qualityNow').disabled = false;
     return;
   }
   refreshQuality();
 };
-el('qualitySettings').onchange = ()=>{ qualityDirty = true; };
+el('qualitySettings').onchange = ()=>{
+  qualityDirty = true;
+  el('qualitySettingsError').textContent = '';
+};
 async function setQuality(enabled) {
   const seq = ++qualitySeq;
   el('qualitySave').disabled = true;
+  el('qualitySettingsError').textContent = '';
   const res = await api(qualityPath(),{enabled,target:el('pingTarget').value,
     minutes:Number(el('pingInterval').value)}).catch(()=>null);
   if (seq !== qualitySeq || el('dashboard').hidden) return;
   if (res?.status===401) return session(false);
   if (!res?.ok) {
-    el('qualityInfo').textContent = 'Could not save monitoring settings.';
+    const message = 'Could not save monitoring settings.';
+    el('qualitySettingsError').textContent = message;
+    el('qualityInfo').textContent = message;
     el('qualitySave').disabled = false;
     return;
   }
   qualityDirty = false;
+  if (el('qualitySettingsDialog').open) el('qualitySettingsDialog').close();
   refreshQuality();
 }
 el('qualitySettings').onsubmit = e=>{ e.preventDefault(); setQuality(true); };
@@ -1534,7 +2336,17 @@ function dashboardHourLabel(ms) {
   hour = hour % 12 || 12;
   return hour + ' ' + suffix;
 }
-function renderDashboardTimeline(samples, nowMs) {
+function renderPerformance(samples,nowMs,prefix='dashboardPerf') {
+  const bar=el(prefix+'Bar'), labels=el(prefix+'Labels'), tip=el(prefix+'Tip');
+  tip.hidden=true;
+  function show(piece,text) {
+    tip.textContent=text;
+    tip.hidden=false;
+    const wrap=bar.parentElement.getBoundingClientRect(), rect=piece.getBoundingClientRect();
+    const half=tip.offsetWidth/2;
+    const center=rect.left+rect.width/2-wrap.left;
+    tip.style.left=Math.max(half+2,Math.min(wrap.width-half-2,center))+'px';
+  }
   const hours = 12, start = nowMs - hours * 3600000;
   const segments = Array.from({length:hours}, (_, i) => ({
     start: start + i * 3600000,
@@ -1555,24 +2367,30 @@ function renderDashboardTimeline(samples, nowMs) {
     if (Number.isFinite(sample.latency)) segment.latencies.push(Number(sample.latency));
     if (Number.isFinite(sample.loss)) segment.losses.push(Number(sample.loss));
   }
-  const bar = el('dashboardPerfBar'), labels = el('dashboardPerfLabels');
   bar.replaceChildren();
   labels.replaceChildren();
   for (const segment of segments) {
     const maxLatency = segment.latencies.length ? Math.max(...segment.latencies) : null;
     const maxLoss = segment.losses.length ? Math.max(...segment.losses) : 0;
+    const averageLatency = segment.latencies.length
+      ? segment.latencies.reduce((total, value) => total + value, 0) / segment.latencies.length
+      : null;
+    const sampleCount = segment.latencies.length;
     let kind = 'empty';
     if (segment.error || maxLoss >= 20) kind = 'bad';
     else if (maxLoss > 0 || (maxLatency !== null && maxLatency >= 125)) kind = 'warn';
     else if (maxLatency !== null) kind = maxLatency >= 75 ? 'ok' : 'good';
-    const piece = document.createElement('i');
+    const piece = document.createElement('button');
+    piece.type = 'button';
     piece.className = 'timelineSegment tl-' + kind;
-    const title = dashboardHourLabel(segment.start) + ' · ' +
-      (maxLatency === null ? 'No samples' : maxLatency.toFixed(1) + 'ms latency') +
+    const title = dashboardHourLabel(segment.start) + '–' + dashboardHourLabel(segment.end) + ' · ' +
+      (averageLatency === null ? 'No ping samples' : 'Avg ping ' + averageLatency.toFixed(1) + ' ms') +
+      (sampleCount ? ' · ' + sampleCount + (sampleCount === 1 ? ' sample' : ' samples') : '') +
       (maxLoss > 0 ? ' · ' + maxLoss + '% loss' : '') +
       (segment.error ? ' · probe issue' : '');
-    piece.title = title;
     piece.setAttribute('aria-label', title);
+    for (const event of ['pointerenter','focus','click']) piece.addEventListener(event,()=>show(piece,title));
+    for (const event of ['pointerleave','blur']) piece.addEventListener(event,()=>{tip.hidden=true;});
     bar.append(piece);
     const label = document.createElement('span');
     label.textContent = dashboardHourLabel(segment.start);
@@ -1604,7 +2422,7 @@ async function refreshDashboardOverview() {
       const samples = Array.isArray(q.samples) ? q.samples : [];
       const nowMs = Number.isFinite(q.now) ? q.now : Date.now();
       const last = samples.at(-1);
-      renderDashboardTimeline(samples, nowMs);
+      renderPerformance(samples, nowMs);
       if (!last || !q.config?.enabled) {
         el('dashboardLatency').textContent = '—';
         el('dashboardPerfStatus').textContent = q.config?.enabled
@@ -1619,7 +2437,7 @@ async function refreshDashboardOverview() {
       el('dashboardPerfStatus').textContent = detail + ' · ' +
         new Date(last.at).toLocaleTimeString() + ' · ' + (q.config?.target || '1.1.1.1');
     } else {
-      renderDashboardTimeline([], Date.now());
+      renderPerformance([], Date.now());
       el('dashboardLatency').textContent = '—';
       el('dashboardPerfStatus').textContent = 'Ping data unavailable.';
     }
@@ -1958,6 +2776,7 @@ function adButton(cell,text,fn,disabled=adState.busy) {
   const b=document.createElement('button');
   b.textContent=text;
   b.disabled=disabled;
+  if (text==='Refresh') refreshIcon(b);
   b.onclick=fn;
   cell.append(b);
 }
@@ -2466,43 +3285,180 @@ el('eventNewer').onclick=()=>eventPage(false);
 el('eventOlder').onclick=()=>eventPage(true);
 
 // The inbox belongs to the firewall. Dismissing a banner is local to this tab.
-let alerts=[], alertSeq=0, newest=null;
+let alerts=[], alertSeq=0, newest=null, alertsShowArchived=false, alertFilters=new Set();
+const ALERT_ICONS = {
+  wifi: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11.5a11 11 0 0 1 15 0"/><path d="M7.8 14.8a6.5 6.5 0 0 1 8.4 0"/><path d="M10.8 18a1.8 1.8 0 0 1 2.4 0"/></svg>',
+  wifiOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11.5a11 11 0 0 1 15 0"/><path d="M7.8 14.8a6.5 6.5 0 0 1 8.4 0"/><path d="M10.8 18a1.8 1.8 0 0 1 2.4 0"/><path d="m3 3 18 18"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>',
+  device: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z"/><path d="M10 20q2 2.5 4 0"/></svg>'
+};
+function closeAlertMenu() {
+  el('alertMenu').hidden = true;
+  el('alertMenuToggle').setAttribute('aria-expanded', 'false');
+}
+function closeAlertFilterMenu() {
+  el('alertFilterMenu').hidden = true;
+  el('alertFilterToggle').setAttribute('aria-expanded', 'false');
+}
+function syncAlertFilterControls() {
+  const active = alertFilters.size;
+  el('alertFilterBadge').hidden = !active;
+  el('alertFilterBadge').textContent = active ? String(active) : '';
+  el('alertFilterToggle').classList.toggle('active', active > 0);
+  el('alertFilterToggle').setAttribute('aria-label', active ? 'Filter notifications ('+active+' active)' : 'Filter notifications');
+  el('alertFilterClear').disabled = !active;
+  for (const box of document.querySelectorAll('#alertFilterMenu input[type=checkbox]'))
+    box.checked = alertFilters.has(box.value);
+}
 function clearAlerts() {
   alertSeq++;
   alerts=[];
   newest=null;
+  alertsShowArchived=false;
+  alertFilters=new Set();
+  syncAlertFilterControls();
   el('alertBanner').hidden=el('alertCount').hidden=true;
-  el('unreadOnly').checked=false;
-  for (const id of ['alertRows','alertMessage','alertCount','alertStatus']) el(id).replaceChildren();
+  el('alertSearch').value='';
+  closeAlertMenu();
+  closeAlertFilterMenu();
+  el('alertArchivedSection').hidden=true;
+  for (const id of ['alertRows','alertArchivedRows','alertMessage','alertCount','alertStatus','alertArchivedCount','alertListCount']) el(id).replaceChildren();
 }
 function describeAlert(a) {
   const mac=a['p.device.mac'];
   return mac ? [a.title,a.device===mac?null:a.device,a['p.device.ip'],mac].filter(Boolean).join(' · ') : a.title;
+}
+function alertMeta(a) {
+  const type=String(a.type||''), title=String(a.title||'');
+  const text=(type+' '+title).toLowerCase();
+  if (/quota|data plan|over_data/.test(text)) return {tone:'warn',category:'DATA USAGE',icon:'bell'};
+  if (/intrusion|scan|threat|protect/.test(text)) return {tone:'bad',category:'SECURITY',icon:'shield'};
+  if (/new device/.test(text) || type==='ALARM_NEW_DEVICE' || type==='LOCAL_RELEASE')
+    return {tone:'info',category:'DEVICE',icon:'device'};
+  if (/restored|recovered|unblocked|released|approved/.test(text) || type==='LOCAL_RECOVERY')
+    return {tone:'good',category:'NETWORK MONITOR',icon:'wifi'};
+  if (/latency|slow|high/.test(text)) return {tone:'warn',category:'NETWORK MONITOR',icon:'wifiOff'};
+  if (/outage|lost|unavailable|blocked|quarantin|failed|down/.test(text) || type==='LOCAL_INTERNET' || type==='LOCAL_OUTAGE')
+    return {tone:'bad',category:'NETWORK MONITOR',icon:'wifiOff'};
+  return {tone:'info',category:'LOCAL FIREWALL',icon:'bell'};
+}
+function alertDescription(a) {
+  if (typeof a.description==='string' && a.description.trim()) return a.description;
+  const device=a.device || a['p.device.name'] || '';
+  const ip=a['p.device.ip'];
+  const title=String(a.title||'Notification');
+  const type=String(a.type||'');
+  if (type==='ALARM_NEW_DEVICE' || /new device/i.test(title))
+    return (device ? device+' joined the network' : 'A new device joined the network') + (ip ? ' at '+ip : '') + '.';
+  if (type==='LOCAL_RELEASE' || /quarantine lifted/i.test(title))
+    return device ? 'Quarantine was lifted for '+device+(ip?' ('+ip+')':'')+'.' : 'Device quarantine was lifted.';
+  if (a['p.percentage'] || a['p.totalUsage'])
+    return 'Data quota threshold reached'+(device?' for '+device:'')+'.';
+  if (device && !title.toLowerCase().includes(String(device).toLowerCase()))
+    return title+' on '+device+(ip?' ('+ip+')':'')+'.';
+  if (ip && !title.includes(ip)) return title+' · '+ip;
+  return title;
+}
+function formatAlertTime(timestamp) {
+  const date=new Date((Number(timestamp)||0)*1000);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+}
+function renderAlertCard(a, archived) {
+  const meta=alertMeta(a);
+  const card=document.createElement('article');
+  card.className='alertCard'+(archived?' archived':'');
+  const icon=document.createElement('div');
+  icon.className='alertIcon tone-'+meta.tone;
+  icon.setAttribute('aria-hidden','true');
+  icon.innerHTML=ALERT_ICONS[meta.icon] || ALERT_ICONS.bell;
+  const body=document.createElement('div');
+  body.className='alertBody';
+  const top=document.createElement('div');
+  top.className='alertTop';
+  const title=document.createElement('h3');
+  title.textContent=String(a.title||'Notification');
+  top.append(title);
+  if (archived) {
+    const tag=document.createElement('span');
+    tag.className='alertArchivedTag';
+    tag.textContent='Archived';
+    top.append(tag);
+  } else {
+    const dismiss=document.createElement('button');
+    dismiss.type='button';
+    dismiss.className='alertDismiss';
+    dismiss.setAttribute('aria-label','Dismiss notification');
+    dismiss.title='Mark as read';
+    dismiss.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+    dismiss.onclick=()=>refreshAlerts({id:a.aid,through:false});
+    top.append(dismiss);
+  }
+  const description=document.createElement('p');
+  description.className='alertDescription';
+  description.textContent=alertDescription(a);
+  const footer=document.createElement('div');
+  footer.className='alertFooter';
+  const time=document.createElement('span');
+  time.className='alertTime';
+  time.textContent=formatAlertTime(a.timestamp);
+  const category=document.createElement('span');
+  category.className='alertCategory tone-'+meta.tone;
+  category.textContent=meta.category;
+  footer.append(time, category);
+  body.append(top, description, footer);
+  card.append(icon, body);
+  return card;
+}
+function alertFilterKind(a) {
+  const type=String(a.type||''), title=String(a.title||'');
+  const text=(type+' '+title).toLowerCase();
+  if (type==='ALARM_NEW_DEVICE' || /new device/.test(text)) return 'new_device';
+  if (/latency|slow|high/.test(text)) return 'latency';
+  if (type==='LOCAL_OUTAGE' || type==='LOCAL_RECOVERY' || type==='LOCAL_INTERNET' ||
+      /internet|connect|outage|recovered|restored|lost|unavailable|unblocked/.test(text)) return 'internet';
+  return null;
+}
+function alertEmptyState(text, className='alertEmpty') {
+  const empty=document.createElement('div');
+  empty.className=className;
+  empty.textContent=text;
+  return empty;
 }
 function drawAlerts() {
   const unread=alerts.filter(a=>!a.read);
   el('alertCount').hidden=!unread.length;
   el('alertCount').textContent=unread.length || '';
   el('markAll').disabled=!unread.length;
+  el('alertShowArchived').textContent=alertsShowArchived?'Hide archived notifications':'Show archived notifications';
+  el('alertShowArchived').setAttribute('aria-checked',String(alertsShowArchived));
   if (page!=='alerts') return;
-  const visible=el('unreadOnly').checked?unread:alerts;
-  el('alertStatus').textContent=visible.length?unread.length+' unread':alerts.length?'All caught up.':'No alerts yet.';
+  const q=(el('alertSearch').value || '').trim().toLowerCase();
+  const matches=a=>{
+    if (alertFilters.size && !alertFilters.has(alertFilterKind(a))) return false;
+    if (!q) return true;
+    return [a.title,a.description,alertDescription(a),describeAlert(a),a.device,a['p.device.name'],a['p.device.mac'],a['p.device.ip'],a.type]
+      .filter(Boolean).join(' ').toLowerCase().includes(q);
+  };
+  syncAlertFilterControls();
+  const recent=alerts.filter(a=>!a.read && matches(a));
+  const archived=alerts.filter(a=>a.read && matches(a));
+  el('alertStatus').textContent=unread.length?unread.length+' unread':alerts.length?'All caught up.':'No alerts yet.';
+  el('alertListHeading').textContent='Recent Events';
+  el('alertListCount').textContent=String(recent.length);
   const rows=el('alertRows');
   rows.replaceChildren();
-  for (const a of visible) {
-    const item=document.createElement('article'), label=document.createElement('div'), date=document.createElement('small');
-    label.textContent=describeAlert(a);
-    date.textContent=new Date(a.timestamp*1000).toLocaleString();
-    label.append(date);
-    item.append(label);
-    if (!a.read) {
-      item.className='unread';
-      const button=document.createElement('button');
-      button.textContent='Mark read';
-      button.onclick=()=>refreshAlerts({id:a.aid,through:false});
-      item.append(button);
-    }
-    rows.append(item);
+  if (recent.length) for (const a of recent) rows.append(renderAlertCard(a, false));
+  else rows.append(alertEmptyState(q ? 'No recent events match your search.' :
+    alerts.length ? 'No recent events.' : 'No alerts yet.'));
+  el('alertArchivedSection').hidden=!alertsShowArchived;
+  if (alertsShowArchived) {
+    el('alertArchivedCount').textContent=String(archived.length);
+    const archivedRows=el('alertArchivedRows');
+    archivedRows.replaceChildren();
+    if (archived.length) for (const a of archived) archivedRows.append(renderAlertCard(a, true));
+    else archivedRows.append(alertEmptyState(q ? 'No archived notifications match your search.' : 'No archived notifications.'));
   }
 }
 async function refreshAlerts(change) {
@@ -2517,19 +3473,70 @@ async function refreshAlerts(change) {
     alerts=list;
     const latest=list.find(a=>!a.read);
     if (!latest) el('alertBanner').hidden=true;
-    else if (page!=='alerts' && page!=='security-timeline' && page!=='settings' && (newest===null || latest.aid>newest)) {
-      el('alertMessage').textContent=describeAlert(latest)+' · View alerts';
+    else if (page!=='alerts' && page!=='security-timeline' && page!=='settings' && page!=='devices' && (newest===null || latest.aid>newest)) {
+      el('alertMessage').textContent=describeAlert(latest)+' · View notifications';
       el('alertBanner').hidden=false;
     }
     newest=list[0]?.aid || 0;
     drawAlerts();
     if (el('cardNotificationsValue')) el('cardNotificationsValue').textContent = list.length;
   } catch {
-    if (seq===alertSeq) el('alertStatus').textContent='Alerts unavailable. Retrying automatically.';
+    if (seq===alertSeq) el('alertStatus').textContent='Notifications unavailable. Retrying automatically.';
   }
 }
-el('unreadOnly').onchange=drawAlerts;
-el('markAll').onclick=()=>{if (alerts.length) refreshAlerts({id:alerts[0].aid,through:true});};
+el('markAll').onclick=()=>{
+  closeAlertMenu();
+  if (alerts.some(a=>!a.read)) refreshAlerts({id:alerts[0].aid,through:true});
+};
+el('alertShowArchived').onclick=()=>{
+  alertsShowArchived=!alertsShowArchived;
+  closeAlertMenu();
+  drawAlerts();
+};
+el('alertSearch').oninput=drawAlerts;
+el('alertMenuToggle').onclick=event=>{
+  event.stopPropagation();
+  closeAlertFilterMenu();
+  const open=el('alertMenu').hidden;
+  el('alertMenu').hidden=!open;
+  el('alertMenuToggle').setAttribute('aria-expanded',String(open));
+};
+el('alertFilterToggle').onclick=event=>{
+  event.stopPropagation();
+  closeAlertMenu();
+  const open=el('alertFilterMenu').hidden;
+  el('alertFilterMenu').hidden=!open;
+  el('alertFilterToggle').setAttribute('aria-expanded',String(open));
+};
+for (const box of document.querySelectorAll('#alertFilterMenu input[type=checkbox]')) {
+  box.onchange=()=>{
+    if (box.checked) alertFilters.add(box.value);
+    else alertFilters.delete(box.value);
+    syncAlertFilterControls();
+    drawAlerts();
+  };
+}
+el('alertFilterClear').onclick=()=>{
+  alertFilters=new Set();
+  syncAlertFilterControls();
+  drawAlerts();
+};
+document.addEventListener('click',event=>{
+  if (!el('alertMenu').hidden && !event.target.closest('#alertMenu,#alertMenuToggle')) closeAlertMenu();
+  if (!el('alertFilterMenu').hidden && !event.target.closest('#alertFilterMenu,#alertFilterToggle')) closeAlertFilterMenu();
+});
+document.addEventListener('keydown',event=>{
+  if (event.key==='Escape') {
+    if (!el('alertMenu').hidden) {
+      closeAlertMenu();
+      el('alertMenuToggle').focus();
+    }
+    if (!el('alertFilterMenu').hidden) {
+      closeAlertFilterMenu();
+      el('alertFilterToggle').focus();
+    }
+  }
+});
 el('dismissAlert').onclick=()=>{el('alertBanner').hidden=true;};
 
 let quotaEdit=null,quotaSaving=false;

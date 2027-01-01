@@ -188,6 +188,11 @@ function openHistory(file, limit = capacity) {
   function usage(start,end) {
     return new Map(totals.all(start,end).map(row=>[row.target,row]));
   }
+  const byDevice=db.prepare(`SELECT target,SUM(upload) AS upload,SUM(download) AS download
+    FROM traffic_hours WHERE start BETWEEN ? AND ? AND target!='self' AND target NOT GLOB 'intf:*' GROUP BY target`);
+  function deviceTotals(now) {
+    return new Map(byDevice.all(chartStart(now,24),Math.floor(now/1000)).map(row=>[row.target,row]));
+  }
   const trimTotals = db.prepare('DELETE FROM traffic_hours WHERE start<?');
   const hours = db.prepare('SELECT start,upload,download,connections FROM traffic_hours WHERE target=? AND start>=? ORDER BY start DESC');
   function summary(target,now) {
@@ -370,7 +375,7 @@ function openHistory(file, limit = capacity) {
     if (prefs.days<7) return targets;
     return [...new Set([...targets,...older.all(now/1000-prefs.days*day).map(row=>row.target)])].sort();
   }
-  return {storage,configure,compact,maintain,ingest,prune,fingerprints,usage,page,targets,chart,applications,recordLinks,bandwidth,close:()=>db.close()};
+  return {storage,configure,compact,maintain,ingest,prune,fingerprints,usage,deviceTotals,page,targets,chart,applications,recordLinks,bandwidth,close:()=>db.close()};
 }
 
 module.exports = {openHistory,interfaceTarget,chartRanges,capacity,maxPages:Math.ceil(capacity/pageSize)};

@@ -83,20 +83,55 @@ updates the MAC record and keeps the local Redis alias in firewalla:standalone:n
 for compatibility. Clearing it restores the discovered name.
 
 Devices also shows remembered LAN clients with activity in the past seven days,
-drawn from the 512 most recent index entries. An offline row has no current IP.
+drawn from the 512 most recent index entries. An offline card has no current IP.
 Only live observations can enter the initial approval list when automatic quarantine
 is enabled. An existing approval or block can still be managed while offline.
+
+The Devices page follows the Openwalla Android app layout inside the local
+web dashboard's centered column and side margins. The top bar has back, sort
+and refresh icons. Below it are a search field (**Search by name, IP, or MAC**),
+three clickable summary cards and a device card list with a circular Wi-Fi
+icon, status dot, hostname, IP address and chevron. The sort icon selects
+Hostname, IP, Status or Usage ordering. Usage uses the latest 24 hourly
+buckets from local traffic history. Use the filters below the cards to manage
+approvals, pending devices and quarantines, including saved offline MACs.
+Expand **Automatic quarantine** to change the policy for new devices.
+
+The summary cards filter the list:
+
+- **Online** (default) shows active devices that are not blocked or quarantined.
+- **Blocked** shows internet-blocked and quarantined devices using light-red
+  rows.
+- **Offline** shows devices that are not online and are not blocked or
+  quarantined.
+
+Selecting a device opens the **Device Details** dialog styled like the Android
+device screen: 24-hour download/upload totals, a **Flows** card showing the connection
+count for that device (tap to open its flows), an IP card with copy action, and
+a MAC address section. Under the MAC section are Android-style shortcut icons
+for **Ad Block**, **VPN** and **Schedules**. The VPN shortcut opens a
+**Device VPN** dialog. Choose **Inherit** for group and default preferences,
+**Off** for WAN or **Active VPN** for the current tunnel. **Others...** opens
+WireGuard and OpenVPN settings. The shortcut changes only this device's route.
+Check the kill switch before assigning devices to an inactive tunnel. Main
+action buttons and a Done button follow, then additional context-sensitive
+actions and a collapsible **More information** section for interface, vendor,
+type, last-seen, groups, schedule, identity and evidence. Blocked devices show
+**Unblock internet** in the main action row; quarantined devices show
+**Release quarantine** there. The pencil beside the device name is the rename
+action. Only actions supported by the device state are shown.
 
 Drafts are browser-local. A downloaded draft is the complete
 array you edited, **not a merge with current rules**. Review it against the
 existing file before using the [Ubuntu policy procedure](POLICIES.md).
 
 With [device controls enabled](POLICIES.md#phase-5b), **Block internet** immediately
-blocks outbound forwarding for that MAC. **Unblock** clears the dashboard block.
-**Quarantine** also blocks router services for the selected MAC. **Release**
-removes only quarantine. Use the access filters to find and release offline
-devices. Direct traffic between peers on the same bridge may continue. **Draft block** still
-only edits the local draft.
+blocks outbound forwarding for that MAC. **Unblock internet** clears the dashboard
+block. **Quarantine** also blocks router services for the selected MAC.
+**Release quarantine** removes only quarantine. Use the Blocked card to find and
+release blocked or quarantined devices. Direct traffic between peers on the
+same bridge may continue. Open a device card for the device detail shortcuts
+and actions, or use the Rules page draft tools directly.
 
 ## Authentication and API
 
@@ -135,29 +170,36 @@ commands are exposed by this API.
 
 ## Navigation
 
-Use the menu button to open the drawer on desktop or mobile. Sign out at the bottom of the drawer. The desktop bottom bar switches between Dashboard and Settings. [Mobile navigation](#mobile-navigation) adds Devices, Flows and Alerts. Page links
-such as `/dashboard/#/devices` can be bookmarked. All pages share the same
-local sign-in.
+Only the Dashboard page shows the header hamburger menu; use it to open the
+drawer and sign out. Every other page replaces the hamburger with a back arrow
+in the title bar that follows browser history to the previous local page, such
+as returning from VPN Routing to Devices or from Flows to the device list. If a
+page was opened directly with no local history, the back arrow returns to
+Dashboard. The desktop bottom bar switches between Dashboard and Settings.
+Modal dialogs have a matching back arrow in their title bar that closes the
+dialog. Page links such as `/dashboard/#/devices` can be bookmarked. All pages
+share the same local sign-in.
 
 | Page | Contents |
 |---|---|
 | [Diagnostics](#diagnostics) | Service health, network links and a searchable system log |
-| Dashboard | Devices, notifications, rules, 12-hour performance timeline, CPU, memory, load, traffic and link summary |
-| Settings | Confirm a router reboot. Network access stops briefly. Sign back in after startup. |
+| Dashboard | Devices, notifications, rules, 12-hour performance timeline with hourly hover/focus ping tooltips, CPU, memory, load, traffic and link summary |
+| Settings | Change the owner password, manage administrators, review software updates and reboot |
 | Devices | Search, filters, approvals, quarantine and blocking, 12 devices per page and [device details](#device-details) |
 | Security Timeline | Active Protect, intrusion, device, access and monitoring events |
 | Application Usage | Ranked apps, transfer totals, observed minutes and top devices |
 | Traffic History | Interface and device volume by interval, period totals and top devices |
 | [Network Map](#network-map) | Logical WAN, LAN and VLAN branches, client search and device links |
+| Notifications | Search, filter, acknowledge and review archived events |
 | Network | Interface traffic, roles, addresses, link state and counters |
 | Flows | Connections by device, history and pagination |
 | Rules | Preview and download an outbound policy draft |
-| Internet quality | Ping, DNS, packet loss, schedules and history |
+| Network Performance | 12-hour timeline, recent events, ping samples, 24-hour latency, DNS and loss charts, monitoring settings |
 | Speed tests | Ubuntu Internet and LAN tests |
 
-Choose **Flows** on a device to open that client's history. Back returns to
-the list. **Draft block** opens Rules. Drafts survive navigation within this
-tab and clear when the page reloads or you sign out.
+Choose the **Flows** card in a device's **Device Details** dialog to open that
+client's history. Back returns to the list. Drafts on the Rules page survive
+navigation within this tab and clear when the page reloads or you sign out.
 
 ## Optional WAN access
 
@@ -574,12 +616,19 @@ Use a client speed test to check the result. The dashboard speed test originates
 and does not measure a client's queue. Only routed LAN/WAN IPv4 traffic is classified.
 An access point, Wi-Fi or slower Ethernet link may limit throughput first.
 
-### Alerts
+### Notifications
 
-Open **Alerts** for the latest 500 local events. **Unread only** filters the list.
-**Mark read** and **Mark all read** apply to every dashboard session. Dismissing
-the banner only hides it in this tab. Use **Devices** to approve a pending MAC.
-Acknowledging a notification leaves the device policy unchanged.
+Open **Notifications** for the latest 500 local events in the Android-style
+card layout: colored event icon, title, description, timestamp and category.
+The search field filters events. The filter icon next to **...** filters by
+**New device**, **Latency** and **Internet connection** (multi-select with a
+count badge and Clear filters). **Recent Events** shows unread notifications;
+tapping the X on a card archives that notification. The top-right **...** menu
+has **Mark all as read** and **Show archived notifications** (which toggles the
+Archived section). Read/archived state applies to every dashboard session.
+Dismissing the dashboard banner only hides it in this tab. Use **Devices** to
+approve a pending MAC. Acknowledging a notification leaves the device policy
+unchanged.
 
 The dashboard polls authenticated `GET /v1/alerts` every 15 seconds. Send
 `POST /v1/alerts` with `{"id":42,"through":false}` for one alert, or set
@@ -588,7 +637,7 @@ The inbox remains available during a FireMain outage while FireApi is running.
 
 ### Security Timeline
 
-Open **Security Timeline** in the drawer or follow the link from **Alerts**. Choose 1 hour, 24 hours, 7 days or 30 days. Search device names, MAC or IP addresses, interface names, destinations and event titles. Expand a row to see available evidence or select **Filter by device**. Times use your browser’s local zone.
+Open **Security Timeline** in the drawer or follow the link from **Notifications**. Choose 1 hour, 24 hours, 7 days or 30 days. Search device names, MAC or IP addresses, interface names, destinations and event titles. Expand a row to see available evidence or select **Filter by device**. Times use your browser’s local zone.
 
 - **High** covers Active Protect threat list matches and possible TCP scans.
 - **Review** covers unusual DNS failures, quarantine or approval requests and sustained monitoring outages.
@@ -651,7 +700,7 @@ downloaded IPs are separate from local indicators and excluded from backups. Mon
 matches. Block mode applies all lists to LAN forwarding. Off stops both.
 The list is downloaded separately from GitHub and may include false positives.
 The local list remains editable when the download fails.
-See **Alerts** for recent matches. Capture must be running on the LAN.
+See **Notifications** for recent matches. Capture must be running on the LAN.
 
 Authenticated `POST /v1/policy/protect` replaces the list with a revision check.
 For example, the initial request can be
@@ -664,7 +713,7 @@ Turning protection off keeps the list. See [limitations](../CHG-NOTES/phase-6x-p
 
 Upgrade a configured router with `sudo bash install-firewalla-ubuntu.sh --intrusion`.
 Sign back in and check for **LAN capture live** under **Intrusion Detection**.
-Review **Alerts** in Monitor mode before selecting Prevent. Both Monitor and Off
+Review **Notifications** in Monitor mode before selecting Prevent. Both Monitor and Off
 clear temporary rules. The Active Protect threat list operates independently.
 
 Authenticated `POST /v1/policy/intrusion` accepts a mode and the current revision,
@@ -847,7 +896,7 @@ Same-LAN traffic and local gateway services remain available. The router’s own
 
 ### Device details
 
-Open **Devices** and select a name. Bookmark `#/devices/02:00:00:00:00:01` with the client's actual MAC to return directly after sign-in. Select **Devices** to return to the filtered list.
+Open **Devices**, select a card and choose **Traffic, applications and security events**. Bookmark `#/devices/02:00:00:00:00:01` with the client's actual MAC to return directly after sign-in. Select **Devices** to return to the filtered list.
 
 - Check the interface and subnet, last observation, groups and identity evidence. A private MAC change can create a separate device.
 - Use the same controls as the list. Available actions depend on approval, device history and the installed services. Blocking internet access and quarantining a client remain separate actions.
@@ -864,7 +913,7 @@ Unassigned interfaces, saved offline clients and clients without a matching LAN 
 
 ### Mobile navigation
 
-At widths up to 900 CSS pixels, the bottom bar opens Dashboard, Devices, Flows, Alerts and Settings. Tap the current page's tab again to return to the top. Under device details, Devices returns to the device list.
+At widths up to 900 CSS pixels, the bottom bar opens Dashboard, Devices, Flows, Notifications and Settings. Tap the current page's tab again to return to the top. Under device details, Devices returns to the device list.
 
 Open the menu and type in **Find a page** to filter destinations. Press Enter for the first match or tap a page. Close the drawer with ×, Escape or a tap on the shaded background. Sign out at the bottom of the drawer.
 

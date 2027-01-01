@@ -139,6 +139,8 @@ if (process.env.FIREWALLA_BROWSER_TEST==='1') test('Chrome signs into dashboard 
   assert.match(await page.textContent('#wanWebStatus'),/10\.0\.5\.252/);
   await page.click('#wanWeb');
   await page.waitForSelector('#wanWeb[aria-checked=false]');
+  await page.click('#pageBack');
+  await page.waitForSelector('#dashboardRefresh');
   await page.click('#menuToggle');
   await page.click('#logout');
   await page.waitForSelector('#key');

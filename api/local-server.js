@@ -545,10 +545,12 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
     try {
       const [raw,names] = await Promise.all([store.snapshot(),store.names()]);
       const data=currentSnapshot(raw);
+      const usage=req.path==='/dashboard/json/stats.json'?history.deviceTotals?.(now()):null;
       function describe(d) {
         const info=identify(d,history.fingerprints(d.mac,now()));
         const name=getPreferredName({...d,...info,name:names?.[d.mac],dhcpName:d.bname}) || d.mac;
-        return {...d,...info,name};
+        const totals=usage?.get(d.mac);
+        return {...d,...info,name,totalDownload:totals?.download,totalUpload:totals?.upload};
       }
       const devices = data.devices.map(d=>describe({...d,macAddr:d.mac,ip:d.ipv4}));
       const offlineDevices = (data.offlineDevices || []).map(({mac,bname,lastActiveTimestamp})=>

@@ -153,7 +153,7 @@ interactive=0
 if [[ $# == 0 && -n $payload ]]; then set -- --interactive; fi
 report_upgrade=
 case ${1:-} in
-  --traffic-history|--app-usage|--security-timeline|--device-details|--topology|--mobile|--diagnostics|--performance|--operations|--updates|--admins) report_upgrade=$1 ;;
+  --dashboard|--traffic-history|--app-usage|--security-timeline|--device-details|--topology|--mobile|--diagnostics|--performance|--operations|--updates|--admins) report_upgrade=$1 ;;
 esac
 zeek_interface=
 if [[ ${1:-} == --lans || ${1:-} == --segments || ${1:-} == --multi-wan || ${1:-} == --policy-routing || ${1:-} == --addressing || ${1:-} == --nat || ${1:-} == --ipv6 || ${1:-} == --local-dns || ${1:-} == --wg-server || ${1:-} == --wg-client || ${1:-} == --openvpn || ${1:-} == --vpn-routing || ${1:-} == --vpn-kill-switch || ${1:-} == --site-to-site || ${1:-} == --dashboard || -n $report_upgrade ]]; then shift; set -- --vlans "$@"; fi
@@ -673,6 +673,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
     case $report_upgrade in
       --traffic-history) panel=historyPanel; endpoint=v1/traffic/24/interface/lan0; feature='Traffic History' ;;
       --app-usage) panel=appUsage; endpoint=v1/app-usage/24/all; feature='Application Usage' ;;
+      --dashboard) panel=devicesPage; endpoint=dashboard/json/stats.json; feature='Dashboard' ;;
       --admins) panel=administrators; endpoint=v1/administrators; feature='Settings' ;;
       --updates) panel=softwareUpdates; endpoint=v1/system/updates; feature='Settings' ;;
       --operations) panel=operationsGuide; endpoint=v1/system/diagnostics; feature='Settings' ;;
@@ -684,7 +685,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       --security-timeline) panel=securityTimeline; endpoint=v1/security-events; feature='Security Timeline' ;;
     esac
     changes=(sensor/retentionCore.js standalone/alerts.js standalone/system-log.js standalone/apps.js standalone/app-domains.json standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
-    if [[ $report_upgrade == --admins ]]; then changes+=(standalone/security.js standalone/policies.js); fi
+    if [[ $report_upgrade == --admins || ( $report_upgrade == --dashboard && $1 == --storage ) ]]; then changes+=(standalone/security.js standalone/policies.js); fi
     if [[ $report_upgrade == --updates ]]; then
       changes+=(standalone/updates.py standalone/firewalla-update{.timer,@.service,-recover.service})
       if [[ $1 == --storage ]]; then changes+=(standalone/policies.js standalone/protect.js); fi
