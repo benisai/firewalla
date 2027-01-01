@@ -2,23 +2,33 @@
 const el = id => document.getElementById(id);
 const densityKey = 'openwalla.density';
 const densityButtons = el('uiDensity').querySelectorAll('button');
+const scale = el('uiScale');
 function applyDensity(value) {
-  const mode = value === 'normal' ? 'normal' : 'compact';
-  document.body.dataset.density = mode;
-  for (const button of densityButtons) button.setAttribute('aria-pressed', String(button.value === mode));
+  // Phase 10L stored preset names. Unknown values use the Compact default.
+  const size = value === 'normal' ? 100 : Number(value);
+  scale.value = Number.isInteger(size) && size >= +scale.min && size <= +scale.max ? size : scale.defaultValue;
+  document.body.style.setProperty('--density', scale.valueAsNumber / 100);
+  el('scaleValue').value = scale.value + '%';
+  scale.setAttribute('aria-valuetext', el('scaleValue').value);
+  for (const button of densityButtons) button.setAttribute('aria-pressed', String(button.value === scale.value));
 }
 function readDensity() {
   try { return localStorage.getItem(densityKey); } catch { return null; }
 }
 applyDensity(readDensity());
-for (const button of densityButtons) button.onclick = () => {
-  applyDensity(button.value);
+function saveDensity() {
   try {
-    localStorage.setItem(densityKey, button.value);
+    localStorage.setItem(densityKey, scale.value);
     el('densityNote').textContent = 'Saved in this browser.';
   } catch {
     el('densityNote').textContent = 'Browser storage unavailable. Applies to this tab until reload.';
   }
+}
+scale.oninput = () => { applyDensity(scale.value); markSection(); };
+scale.onchange = saveDensity;
+for (const button of densityButtons) button.onclick = () => {
+  applyDensity(button.value);
+  saveDensity();
   markSection();
 };
 

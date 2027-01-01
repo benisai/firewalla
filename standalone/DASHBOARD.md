@@ -170,11 +170,11 @@ commands are exposed by this API.
 
 ## Interface size
 
-In **Settings → System → Interface size**, choose **Compact** (default)
-or **Normal**. Compact scales the previous layout to 85% while keeping the
-content width and allowing extra room for phone controls. The choice takes
-effect immediately and is saved for this dashboard address in this browser.
-Other browsers and addresses can use different sizes.
+Under **Settings → System → Interface size**, drag the slider or use the
+arrow keys to adjust the dashboard from 85% to 115% in 1% steps.
+**Compact** resets the size to 95% (default). **Normal** returns to 100%.
+The preview changes immediately. Your browser saves the size for this
+dashboard address when you finish adjusting it.
 
 ## Navigation
 

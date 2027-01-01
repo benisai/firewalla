@@ -13,7 +13,7 @@ sudo bash install-firewalla-ubuntu.sh --interactive "${SSH_CONNECTION:-}"
 
 Use **y** to install or **c** to customize protection first. Keep console access available during the five-minute network trial. See [defaults and network wiring](INSTALL.md#1-connect-the-ports).
 
-It includes the features through 7F plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). The Openwalla dashboard (10A–10L) includes a 12-hour network timeline, system resource gauges, traffic and application usage reports, a searchable security timeline, device detail pages, a logical network map, mobile navigation, and system diagnostics with searchable service logs. The bundled installer starts the wizard by default. Use `--observe` for observation only.
+It includes the features through 7F plus tagged interfaces, routed VLANs, inter-LAN access rules, WAN failover, policy-based routing, static routes, DHCP reservations, port forwarding, NAT exceptions, optional dual-stack IPv6 routing, local DNS management (8A–8I), and optional WireGuard and OpenVPN services with per-device routing, a VPN kill switch and WireGuard site-to-site links (9A–9F). The Openwalla dashboard (10A–10M) includes a 12-hour network timeline, system resource gauges, traffic and application usage reports, a searchable security timeline, device detail pages, a logical network map, mobile navigation, and system diagnostics with searchable service logs. The bundled installer starts the wizard by default. Use `--observe` for observation only.
 Use `sudo bash install-firewalla-ubuntu.sh --audit` after installation to check the full profile.
 
 ## Roadmap
@@ -143,6 +143,7 @@ No stable release has been declared.
 - [x] 10J — [Shared dashboard cards, section shortcuts and flow summaries](CHG-NOTES/phase-10j-dashboard.md)
 - [x] 10K — [Compact Openwalla dashboard](CHG-NOTES/phase-10k-compact.md)
 - [x] 10L — [Compact and Normal interface sizes](CHG-NOTES/phase-10l-interface-size.md)
+- [x] 10M — [Adjustable interface size with a 95% Compact default](CHG-NOTES/phase-10m-slider.md)
 
 [Verify the installed dashboard](CHG-NOTES/phase-10-verification.md) with `bash install-firewalla-ubuntu.sh --check-dashboard` on the Ubuntu router. Use the installer version that matches the dashboard.
 

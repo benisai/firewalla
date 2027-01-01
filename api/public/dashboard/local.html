@@ -1140,11 +1140,13 @@
   <section class="panel" data-pages="settings" data-section="Accounts" data-icon="groups" hidden id="settingsPanel">
     <div class="bar"><h2>System</h2><a href="#/diagnostics">Diagnostics and logs →</a></div>
     <div class="densityRow">
-      <div><strong>Interface size</strong><small id="densityNote">Saved in this browser.</small></div>
+      <label for="uiScale">Interface size</label><output id="scaleValue" for="uiScale">95%</output>
+      <input id="uiScale" type="range" min="85" max="115" step="1" value="95" aria-describedby="densityNote">
       <div id="uiDensity" role="group" aria-label="Interface size" aria-describedby="densityNote">
-        <button type="button" value="compact" aria-pressed="true">Compact</button>
-        <button type="button" value="normal" aria-pressed="false">Normal</button>
+        <button type="button" value="95" aria-pressed="true">Compact</button>
+        <button type="button" value="100" aria-pressed="false">Normal</button>
       </div>
+      <small id="densityNote">Saved in this browser.</small>
     </div>
     <details id="administrators">
       <summary>Administrators</summary>
