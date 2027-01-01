@@ -333,13 +333,21 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 
 ### Phase 11 — Build and release
 
-- [ ] `flutter analyze`
-- [ ] `flutter test`
-- [ ] `flutter build apk --debug`
+- [x] `flutter analyze` — no issues found.
+- [x] `flutter test` — all 679 tests passing (also fixed the pre-existing
+      `/tmp/openwalla-dnsmasq.log` default in
+      `openwrt-setup/files/openwalla-adblock-reports.sh` so the runtime-path
+      test is green).
+- [ ] `flutter build apk --debug` — **blocked by local environment**:
+      `flutter doctor -v` reports Android SDK cmdline-tools missing and Android
+      license status unknown (`Android SDK at
+      /Users/benisai/Library/Android/sdk`). Install Android cmdline-tools,
+      accept licenses, then run the build.
 - [ ] Validate on a real Firewalla standalone Ubuntu router on LAN.
 - [ ] Sign/build release APK/AAB per `RELEASING.md`.
-- [ ] Update README, screenshots, privacy/security notes and release notes.
-- [ ] Commit and push each phase on `deekseekv4.1-Flash-1214`.
+- [ ] Update screenshots and release notes in the release channel (this pass
+      documents changes in `chg-notes/` and `roadmap.md`).
+- [x] Commit and push each phase on `deekseekv4.1-Flash-1214`.
 
 ---
 

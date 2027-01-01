@@ -17,7 +17,7 @@ ADBLOCK_INIT="${OPENWALLA_ADBLOCK_SERVICE:-/etc/init.d/adblock}"
 LEASES="${OPENWALLA_DHCP_LEASES:-/tmp/dhcp.leases}"
 DNSMASQ_HELPER="${OPENWALLA_DNSMASQ_HELPER:-/usr/libexec/openwalla-adblock-dnsmasq.sh}"
 DNSMASQ_PARSER="${OPENWALLA_DNSMASQ_PARSER:-/usr/libexec/openwalla-adblock-dnsmasq.awk}"
-DNS_LOG="${OPENWALLA_DNS_LOG:-/tmp/openwalla-dnsmasq.log}"
+DNS_LOG="${OPENWALLA_DNS_LOG:-/tmp/openwalla/openwalla-dnsmasq.log}"
 backend() {
 	BACKEND="${1:-$(get openwalla.adblock_reports.backend)}"; BACKEND="${BACKEND:-tcpdump}"
 	case "$BACKEND" in tcpdump|dnsmasq) ;; *) fail 'Backend must be tcpdump or dnsmasq';; esac

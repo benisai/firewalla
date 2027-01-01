@@ -12,5 +12,6 @@ Phase-by-phase notes for the Firewalla-only Openwalla APK update.
 - [Phase 8 — WireGuard server and client VPN screen mapping](phase-8-vpn.md)
 - [Phase 9 — Network overview, VLANs, routing and WAN failover mapping](phase-9-network-configuration.md)
 - [Phase 10 — Firewalla offline snapshots, recovery and unsupported-feature UX](phase-10-offline-ux.md)
+- [Phase 11 — Verification and build status](phase-11-verification.md)
 
 The roadmap lives at [`../roadmap.md`](../roadmap.md).
