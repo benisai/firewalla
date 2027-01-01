@@ -8,5 +8,6 @@ Phase-by-phase notes for the Firewalla-only Openwalla APK update.
 - [Phase 4 — Devices, device details and new-device quarantine](phase-4-devices-and-access.md)
 - [Phase 5 — Network Performance, speed tests, storage/logs and system settings](phase-5-network-performance-system.md)
 - [Phase 6 — Rules, groups/parental schedules and Smart Queue](phase-6-rules-groups-qos.md)
+- [Phase 7 — DNS, Ad Block, SafeSearch/Family and report data](phase-7-dns-adblock-family.md)
 
 The roadmap lives at [`../roadmap.md`](../roadmap.md).

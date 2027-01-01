@@ -245,10 +245,23 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 
 ### Phase 7 — DNS, Ad Block, Family and security screens
 
-- [ ] Reuse Ad Block screen/reports/exclusions with `/v1/adblock`.
-- [ ] Reuse Family/SafeSearch screen with `/v1/adblock` family actions.
-- [ ] Reuse DoH/DNS Logs/Local DNS UI with `/v1/adblock`, `/v1/local-dns`.
-- [ ] Map geo-blocking only if Firewalla API exposes equivalent support.
+- [x] Reuse Ad Block screen/reports/exclusions with `/v1/adblock`:
+  - [x] Settings: enabled (`default on/off`), Safe Search
+        (`safeSearch` default), installed feature gate, status.
+  - [x] Activity/report screen from `dnsLogs` + status stats converted into
+        existing `AdblockReport` model (recent page, 24h buckets).
+  - [x] Device exclusions map to per-device `device ... off/inherit` DNS
+        policy actions.
+  - [ ] OpenWrt named feed subscriptions are not mapped to Firewalla URL
+        subscriptions; feed checkbox changes are currently no-ops.
+- [x] Reuse SafeSearch toggle via Firewalla `safeSearch` family action; no
+      dedicated Family/DoH screen exists in this APK yet.
+- [x] Reuse DNS screen host entries with `/v1/localDns` (list/add/edit/delete
+      maps to revisioned local DNS records).
+- [ ] DNS Logs UI and DoH provider settings remain unavailable in the reused
+      screens; `/v1/adblock` `dnsLogs`/`dohStatus`/`doh` wrappers are ready
+      for a future screen.
+- [ ] Geo-blocking screen remains `/v1/policy/rules` geography work.
 
 ### Phase 8 — VPN screens
 

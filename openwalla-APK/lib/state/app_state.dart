@@ -3996,6 +3996,18 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
         checkedAt: DateTime.now(),
       );
     }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      final supported = const {
+        OpenwrtFeature.adblock,
+        OpenwrtFeature.sqm,
+      }.contains(feature);
+      return OpenwrtFeatureStatus(
+        feature: feature,
+        label: _openwrtFeatureLabel(feature),
+        installed: supported,
+        checkedAt: DateTime.now(),
+      );
+    }
 
     final cacheKey = _openwrtFeatureCacheKey(feature);
     final cached = _parseOpenwrtFeatureCache(
@@ -9531,6 +9543,30 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return _mockDnsHostEntries();
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final raw = await _firewallaApi!.get('/v1/localDns');
+        final data = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+        final records = data['records'] is List ? data['records'] as List : const [];
+        final result = <OpenwrtDnsHostEntry>[];
+        for (var index = 0; index < records.length; index++) {
+          final record = records[index];
+          if (record is! Map) continue;
+          result.add(
+            OpenwrtDnsHostEntry(
+              section: 'firewalla:$index',
+              hostname: record['name']?.toString() ?? '',
+              ipAddress: record['ip']?.toString() ?? '',
+            ),
+          );
+        }
+        return result;
+      } catch (error, stack) {
+        Logger.warning('Firewalla DNS host entries fetch failed: $error');
+        Logger.debug('Firewalla DNS host entries stack: $stack');
+        return const [];
+      }
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -9620,6 +9656,67 @@ done | sort -nr | head -n ''' +
 
   Future<void> saveDnsHostEntry(OpenwrtDnsHostEntry entry) async {
     if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      final hostname = entry.hostname.trim();
+      final ipAddress = entry.ipAddress.trim();
+      if (hostname.isEmpty || ipAddress.isEmpty) {
+        throw ArgumentError('Enter a DNS name and IP address.');
+      }
+      Future<Map<String, dynamic>> readState() async {
+        final raw = await api.get('/v1/localDns');
+        return raw is Map
+            ? Map<String, dynamic>.from(raw)
+            : <String, dynamic>{'revision': 0, 'records': <dynamic>[]};
+      }
+
+      final section = entry.section.trim();
+      if (section.startsWith('firewalla:')) {
+        final index = int.tryParse(section.substring('firewalla:'.length));
+        if (index != null) {
+          final state = await readState();
+          final revision = state['revision'] is num
+              ? (state['revision'] as num).round()
+              : 0;
+          final deleted = await api.post('/v1/localDns', {
+            'revision': revision,
+            'index': index,
+            'item': null,
+          });
+          if (deleted is Map && deleted['error'] != null) {
+            throw StateError(deleted['error'].toString());
+          }
+          final nextState = await readState();
+          final nextRevision = nextState['revision'] is num
+              ? (nextState['revision'] as num).round()
+              : revision + 1;
+          final added = await api.post('/v1/localDns', {
+            'revision': nextRevision,
+            'index': null,
+            'item': {'name': hostname, 'ip': ipAddress},
+          });
+          if (added is Map && added['error'] != null) {
+            throw StateError(added['error'].toString());
+          }
+          notifyListeners();
+          return;
+        }
+      }
+      final state = await readState();
+      final revision = state['revision'] is num
+          ? (state['revision'] as num).round()
+          : 0;
+      final added = await api.post('/v1/localDns', {
+        'revision': revision,
+        'index': null,
+        'item': {'name': hostname, 'ip': ipAddress},
+      });
+      if (added is Map && added['error'] != null) {
+        throw StateError(added['error'].toString());
+      }
       notifyListeners();
       return;
     }
@@ -9733,6 +9830,32 @@ done | sort -nr | head -n ''' +
       notifyListeners();
       return;
     }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      final trimmed = section.trim();
+      if (!trimmed.startsWith('firewalla:')) {
+        throw StateError('The selected DNS entry no longer exists.');
+      }
+      final index = int.tryParse(trimmed.substring('firewalla:'.length));
+      if (index == null) {
+        throw StateError('The selected DNS entry no longer exists.');
+      }
+      final raw = await api.get('/v1/localDns');
+      final state = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+      final revision = state['revision'] is num
+          ? (state['revision'] as num).round()
+          : 0;
+      final result = await api.post('/v1/localDns', {
+        'revision': revision,
+        'index': index,
+        'item': null,
+      });
+      if (result is Map && result['error'] != null) {
+        throw StateError(result['error'].toString());
+      }
+      notifyListeners();
+      return;
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -9818,6 +9941,60 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return _mockAdblockSettings();
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final api = _firewallaApi!;
+        final raw = await api.get('/v1/adblock');
+        final status = raw is Map
+            ? Map<String, dynamic>.from(raw)
+            : <String, dynamic>{};
+        var safeSearch = false;
+        try {
+          final family = await api.post('/v1/adblock', {
+            'action': 'familyStatus',
+          });
+          if (family is Map) {
+            final safe = family['safeSearch'];
+            if (safe is Map && safe['default'] == true) safeSearch = true;
+          }
+        } catch (_) {}
+        final selectedFeeds = <String>[];
+        final subscriptions = status['subscriptions'];
+        if (subscriptions is List) {
+          for (final item in subscriptions.whereType<Map>()) {
+            final id = item['id']?.toString();
+            if (id != null && id.isNotEmpty) selectedFeeds.add(id);
+          }
+        }
+        final running =
+            status['active'] == true && status['live'] == true;
+        return OpenwrtAdblockSettings(
+          section: 'firewalla',
+          installed: true,
+          enabled: status['default'] == true,
+          safeSearch: safeSearch,
+          reportEnabled: true,
+          triggerInterface: 'wan',
+          dnsBackend: 'dnsmasq',
+          selectedFeeds: selectedFeeds,
+          serviceStatus: running ? 'running' : 'stopped',
+        );
+      } catch (error, stack) {
+        Logger.warning('Firewalla AdBlock settings fetch failed: $error');
+        Logger.debug('Firewalla AdBlock settings stack: $stack');
+        return const OpenwrtAdblockSettings(
+          section: 'firewalla',
+          installed: false,
+          enabled: false,
+          safeSearch: false,
+          reportEnabled: false,
+          triggerInterface: 'wan',
+          dnsBackend: 'dnsmasq',
+          selectedFeeds: [],
+          serviceStatus: 'Not connected',
+        );
+      }
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -9925,13 +10102,82 @@ done | sort -nr | head -n ''' +
     int? beforeId,
     int limit = 200,
   }) async {
+    if (limit < 1 || limit > 500 || (beforeId != null && beforeId <= 0)) {
+      throw ArgumentError('Invalid report page bounds');
+    }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      final statusRaw = await api.get('/v1/adblock');
+      final status = statusRaw is Map
+          ? Map<String, dynamic>.from(statusRaw)
+          : <String, dynamic>{};
+      final logsRaw = await api.post('/v1/adblock', {
+        'action': 'dnsLogs',
+        'search': search,
+        'page': 0,
+      });
+      final logs = logsRaw is Map
+          ? Map<String, dynamic>.from(logsRaw)
+          : <String, dynamic>{};
+      if (logs['error'] != null) {
+        throw StateError(logs['error'].toString());
+      }
+      final rows = logs['rows'] is List ? logs['rows'] as List : const [];
+      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final allowedByHour = <int, int>{};
+      final blockedByHour = <int, int>{};
+      final requestLines = <String>[];
+      var allowed = 0;
+      var blocked = 0;
+      var index = 0;
+      for (final raw in rows.whereType<Map>()) {
+        index++;
+        final tsValue = raw['ts'];
+        var ts = tsValue is num ? tsValue.round() : nowSec;
+        if (ts > 100000000000) ts = ts ~/ 1000;
+        final mac = raw['mac']?.toString() ?? '';
+        final ip = raw['ip']?.toString() ?? '';
+        final domain = raw['domain']?.toString() ?? '';
+        final action = raw['action']?.toString() ?? 'allow';
+        final isBlocked = action != 'allow';
+        if (isBlocked) {
+          blocked++;
+        } else {
+          allowed++;
+        }
+        final hour = (ts ~/ 3600) * 3600;
+        if (isBlocked) {
+          blockedByHour[hour] = (blockedByHour[hour] ?? 0) + 1;
+        } else {
+          allowedByHour[hour] = (allowedByHour[hour] ?? 0) + 1;
+        }
+        requestLines.add(
+          'R|$index|$ts|$ip|$mac||$domain|A|${isBlocked ? 'block' : 'allow'}|'
+          '${isBlocked ? 'blocked' : 'allowed'}',
+        );
+      }
+      final stats = status['stats'];
+      final dayTotal = stats is Map && stats['day'] is num
+          ? (stats['day'] as num).round()
+          : blocked + allowed;
+      final lines = <String>[
+        'S|$dayTotal|${blocked + allowed}|0|0|$nowSec|$allowed|$blocked',
+        'P|60',
+      ];
+      final hours = {...allowedByHour.keys, ...blockedByHour.keys}.toList()
+        ..sort();
+      for (final hour in hours) {
+        lines.add(
+          'H|$hour|${allowedByHour[hour] ?? 0}|${blockedByHour[hour] ?? 0}',
+        );
+      }
+      lines.addAll(requestLines.take(limit));
+      return AdblockReport.parse(lines.join('\n'));
+    }
     final router = selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
       throw StateError('No selected router connection is available');
-    }
-    if (limit < 1 || limit > 500 || (beforeId != null && beforeId <= 0)) {
-      throw ArgumentError('Invalid report page bounds');
     }
     Future<dynamic> read({required bool backendInfo}) => _apiService!.call(
       router.ipAddress,
@@ -9978,6 +10224,10 @@ done | sort -nr | head -n ''' +
         'backend',
         'Unsupported report backend',
       );
+    }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      if (backend == AdblockReportBackend.tcpdump.name) return;
+      throw StateError('Firewalla uses its own DNS capture backend.');
     }
     final router = selectedRouter;
     final token = _authService?.sysauth;
@@ -10028,20 +10278,103 @@ done | sort -nr | head -n ''' +
     );
   }
 
-  Future<AdblockExclusions> fetchAdblockExclusions() =>
-      _adblockExclusionsService().load();
+  Future<AdblockExclusions> fetchAdblockExclusions() async {
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final raw = await _firewallaApi!.get('/v1/adblock');
+      final status = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+      final devices = status['devices'];
+      final macs = <String>[];
+      if (devices is Map) {
+        devices.forEach((mac, state) {
+          if (state?.toString() == 'off') {
+            macs.add(mac.toString().toLowerCase());
+          }
+        });
+      }
+      return AdblockExclusions(
+        section: 'firewalla',
+        supported: true,
+        enabled: macs.isNotEmpty,
+        macs: macs,
+        ipv4: '1.1.1.1',
+        ipv6: '2606:4700:4700::1111',
+      );
+    }
+    return _adblockExclusionsService().load();
+  }
 
   Future<void> saveAdblockExclusions({
     required Set<String> macs,
     required String ipv4,
     required String ipv6,
   }) async {
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final v4 = ipv4.trim();
+      final v6 = ipv6.trim();
+      if (macs.any((mac) => !AdblockExclusionsService.validMac(mac)) ||
+          !AdblockExclusionsService.validDns(v4, InternetAddressType.IPv4) ||
+          !AdblockExclusionsService.validDns(v6, InternetAddressType.IPv6) ||
+          (macs.isNotEmpty && v4.isEmpty && v6.isEmpty)) {
+        throw ArgumentError(
+          'Select valid devices and enter a valid DNS resolver.',
+        );
+      }
+      final api = _firewallaApi!;
+      final raw = await api.get('/v1/adblock');
+      final status = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+      final devices = status['devices'];
+      final currentOff = <String>{};
+      if (devices is Map) {
+        devices.forEach((mac, state) {
+          if (state?.toString() == 'off') {
+            currentOff.add(mac.toString().toUpperCase());
+          }
+        });
+      }
+      final desired = macs.map((mac) => mac.toUpperCase()).toSet();
+      final all = {...currentOff, ...desired};
+      for (final mac in all) {
+        final excluded = desired.contains(mac);
+        if (excluded == currentOff.contains(mac)) continue;
+        final result = await api.post('/v1/adblock', {
+          'action': 'device',
+          'mac': mac,
+          'value': excluded ? 'off' : 'inherit',
+        });
+        if (result is Map && result['error'] != null) {
+          throw StateError(result['error'].toString());
+        }
+      }
+      notifyListeners();
+      return;
+    }
     await _adblockExclusionsService().save(macs: macs, ipv4: ipv4, ipv6: ipv6);
     notifyListeners();
   }
 
   Future<void> saveAdblockSettings(OpenwrtAdblockSettings settings) async {
     if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      Future<void> command(Map<String, String> body) async {
+        final result = await api.post('/v1/adblock', body);
+        if (result is Map && result['error'] != null) {
+          throw StateError(result['error'].toString());
+        }
+      }
+
+      await command({
+        'action': 'default',
+        'value': settings.enabled ? 'on' : 'off',
+      });
+      await command({
+        'action': 'safeSearch',
+        'mac': 'default',
+        'value': settings.safeSearch ? 'on' : 'off',
+      });
       notifyListeners();
       return;
     }

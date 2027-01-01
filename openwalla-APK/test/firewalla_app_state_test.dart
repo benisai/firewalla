@@ -92,6 +92,11 @@ void main() {
   late List<Map<String, dynamic>> groupRequests;
   late List<Map<String, dynamic>> qosRequests;
   late List<Map<String, dynamic>> scheduleRequests;
+  late Map<String, dynamic> adblock;
+  late bool safeSearchDefault;
+  late List<Map<String, dynamic>> adblockRequests;
+  late Map<String, dynamic> localDns;
+  late List<Map<String, dynamic>> dnsRequests;
   const alertMarkHeader = 'x-firewalla';
 
   setUp(() async {
@@ -205,6 +210,31 @@ void main() {
     groupRequests = [];
     qosRequests = [];
     scheduleRequests = [];
+    adblock = {
+      'default': true,
+      'protect': true,
+      'encrypted': false,
+      'devices': {'20:6D:31:31:56:D4': 'off'},
+      'subscriptions': [
+        {'id': 'sub-1', 'name': 'AdGuard'},
+      ],
+      'active': true,
+      'live': true,
+      'capturing': true,
+      'mode': 'normal',
+      'blocked': 123,
+      'stats': {'day': 42, 'week': 100},
+    };
+    safeSearchDefault = false;
+    adblockRequests = [];
+    localDns = {
+      'revision': 0,
+      'records': [
+        {'name': 'printer.home.arpa', 'ip': '192.168.1.10'},
+      ],
+      'servers': <dynamic>[],
+    };
+    dnsRequests = [];
 
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
@@ -415,6 +445,115 @@ void main() {
         request.response.statusCode = 204;
         await request.response.close();
         return;
+      }
+      if (request.uri.path == '/v1/adblock' && request.method == 'GET') {
+        return json(adblock);
+      }
+      if (request.uri.path == '/v1/adblock' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        adblockRequests.add(data);
+        final action = data['action']?.toString();
+        if (action == 'dnsLogs') {
+          final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+          final search = (data['search'] ?? '').toString().toLowerCase();
+          final rows = [
+            {
+              'ts': nowSec - 180,
+              'mac': 'A8:8F:D9:54:3A:2E',
+              'ip': '192.168.1.244',
+              'domain': 'doubleclick.net',
+              'action': 'block',
+            },
+            {
+              'ts': nowSec - 60,
+              'mac': '12:0B:E6:DE:42:35',
+              'ip': '192.168.1.188',
+              'domain': 'example.com',
+              'action': 'allow',
+            },
+            {
+              'ts': nowSec - 30,
+              'mac': '12:0B:E6:DE:42:35',
+              'ip': '192.168.1.188',
+              'domain': 'cdn.example.com',
+              'action': 'allow',
+            },
+          ]
+              .where(
+                (row) =>
+                    search.isEmpty ||
+                    row['domain']!.toString().contains(search),
+              )
+              .toList();
+          return json({'rows': rows, 'more': false});
+        }
+        if (action == 'familyStatus') {
+          return json({
+            'native': true,
+            'safeSearch': {
+              'default': safeSearchDefault,
+              'devices': <String, dynamic>{},
+            },
+          });
+        }
+        if (action == 'default') {
+          adblock['default'] = data['value'] == 'on';
+          return json({'busy': false});
+        }
+        if (action == 'safeSearch') {
+          if (data['mac'] == 'default') {
+            safeSearchDefault = data['value'] == 'on';
+          }
+          return json({'busy': false});
+        }
+        if (action == 'device') {
+          final mac = data['mac'].toString().toUpperCase();
+          final devices = Map<String, dynamic>.from(
+            adblock['devices'] as Map,
+          );
+          if (data['value'] == 'inherit') {
+            devices.remove(mac);
+          } else {
+            devices[mac] = data['value'];
+          }
+          adblock['devices'] = devices;
+          return json({'busy': false});
+        }
+        return json({'ok': true});
+      }
+      if (request.uri.path == '/v1/localDns' && request.method == 'GET') {
+        return json(localDns);
+      }
+      if (request.uri.path == '/v1/localDns' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        dnsRequests.add(data);
+        if ((data['revision'] as num?)?.round() !=
+            (localDns['revision'] as num?)?.round()) {
+          return json({'error': 'Refresh DNS settings'}, status: 409);
+        }
+        final records = (localDns['records'] as List)
+            .map((item) => Map<String, dynamic>.from(item as Map))
+            .toList();
+        final index = data['index'];
+        if (index == null) {
+          records.add(Map<String, dynamic>.from(data['item'] as Map));
+        } else if (index is int && index >= 0 && index < records.length) {
+          if (data['item'] == null) {
+            records.removeAt(index);
+          } else {
+            records[index] = Map<String, dynamic>.from(data['item'] as Map);
+          }
+        } else {
+          return json({'error': 'Invalid DNS edit'}, status: 409);
+        }
+        localDns = {
+          'revision': (localDns['revision'] as int) + 1,
+          'records': records,
+          'servers': localDns['servers'],
+        };
+        return json(localDns);
       }
       if (request.uri.path == '/v1/storage') {
         return json({
@@ -1082,6 +1221,156 @@ void main() {
     );
     expect(await state.fetchParentalActivity(), isEmpty);
     expect(await state.clearParentalActivity(), isTrue);
+  });
+
+  test('Firewalla local DNS records map to /v1/localDns', () async {
+    await login();
+
+    var entries = await state.fetchDnsHostEntries();
+    expect(entries, hasLength(1));
+    expect(entries.single.section, 'firewalla:0');
+    expect(entries.single.hostname, 'printer.home.arpa');
+    expect(entries.single.ipAddress, '192.168.1.10');
+
+    await state.saveDnsHostEntry(
+      const OpenwrtDnsHostEntry(
+        section: '',
+        hostname: 'nas.home.arpa',
+        ipAddress: '192.168.1.20',
+      ),
+    );
+    expect(dnsRequests.last['index'], isNull);
+    expect(dnsRequests.last['item'], {
+      'name': 'nas.home.arpa',
+      'ip': '192.168.1.20',
+    });
+    entries = await state.fetchDnsHostEntries();
+    expect(entries.map((entry) => entry.hostname), [
+      'printer.home.arpa',
+      'nas.home.arpa',
+    ]);
+
+    await state.saveDnsHostEntry(
+      const OpenwrtDnsHostEntry(
+        section: 'firewalla:0',
+        hostname: 'printer2.home.arpa',
+        ipAddress: '192.168.1.11',
+      ),
+    );
+    expect(dnsRequests[dnsRequests.length - 2]['item'], isNull);
+    expect(dnsRequests.last['item'], {
+      'name': 'printer2.home.arpa',
+      'ip': '192.168.1.11',
+    });
+    entries = await state.fetchDnsHostEntries();
+    expect(entries.map((entry) => entry.hostname), [
+      'nas.home.arpa',
+      'printer2.home.arpa',
+    ]);
+
+    await state.deleteDnsHostEntry(entries.first.section);
+    entries = await state.fetchDnsHostEntries();
+    expect(entries, hasLength(1));
+    expect(entries.single.hostname, 'printer2.home.arpa');
+  });
+
+  test('Firewalla AdBlock settings, reports and exclusions', () async {
+    await login();
+
+    expect(
+      (await state.getOpenwrtFeatureStatus(OpenwrtFeature.adblock)).installed,
+      isTrue,
+    );
+    expect(
+      (await state.getOpenwrtFeatureStatus(OpenwrtFeature.tor)).installed,
+      isFalse,
+    );
+
+    var settings = await state.fetchAdblockSettings();
+    expect(settings.installed, isTrue);
+    expect(settings.enabled, isTrue);
+    expect(settings.safeSearch, isFalse);
+    expect(settings.reportEnabled, isTrue);
+    expect(settings.selectedFeeds, ['sub-1']);
+    expect(settings.serviceStatus, 'running');
+
+    await state.saveAdblockSettings(
+      settings.copyWith(enabled: false, safeSearch: true),
+    );
+    expect(adblockRequests.any((r) => r['action'] == 'default' && r['value'] == 'off'), isTrue);
+    expect(
+      adblockRequests.any(
+        (r) =>
+            r['action'] == 'safeSearch' &&
+            r['mac'] == 'default' &&
+            r['value'] == 'on',
+      ),
+      isTrue,
+    );
+    settings = await state.fetchAdblockSettings();
+    expect(settings.enabled, isFalse);
+    expect(settings.safeSearch, isTrue);
+
+    final report = await state.fetchAdblockReport(limit: 10);
+    expect(report, isNotNull);
+    expect(report!.total, 42);
+    expect(report.blocked, 1);
+    expect(report.allowed, 2);
+    expect(report.requests, hasLength(3));
+    expect(report.requests.any((row) => row.domain == 'doubleclick.net' && row.isBlocked), isTrue);
+    expect(report.requests.first.mac, 'A8:8F:D9:54:3A:2E');
+    expect(report.hours, isNotEmpty);
+
+    final filtered = await state.fetchAdblockReport(search: 'example', limit: 10);
+    expect(filtered!.requests, hasLength(2));
+    expect(filtered.total, 42);
+
+    await state.setAdblockReportBackend('tcpdump');
+    await expectLater(
+      state.setAdblockReportBackend('dnsmasq'),
+      throwsA(isA<StateError>()),
+    );
+
+    var exclusions = await state.fetchAdblockExclusions();
+    expect(exclusions.supported, isTrue);
+    expect(exclusions.enabled, isTrue);
+    expect(exclusions.macs, ['20:6d:31:31:56:d4']);
+    expect(exclusions.ipv4, '1.1.1.1');
+
+    await state.saveAdblockExclusions(
+      macs: {'a8:8f:d9:54:3a:2e'},
+      ipv4: '1.1.1.1',
+      ipv6: '2606:4700:4700::1111',
+    );
+    expect(
+      adblockRequests.any(
+        (r) =>
+            r['action'] == 'device' &&
+            r['mac'] == 'A8:8F:D9:54:3A:2E' &&
+            r['value'] == 'off',
+      ),
+      isTrue,
+    );
+    expect(
+      adblockRequests.any(
+        (r) =>
+            r['action'] == 'device' &&
+            r['mac'] == '20:6D:31:31:56:D4' &&
+            r['value'] == 'inherit',
+      ),
+      isTrue,
+    );
+    exclusions = await state.fetchAdblockExclusions();
+    expect(exclusions.macs, ['a8:8f:d9:54:3a:2e']);
+
+    await expectLater(
+      state.saveAdblockExclusions(
+        macs: {'invalid'},
+        ipv4: '1.1.1.1',
+        ipv6: '',
+      ),
+      throwsA(isA<ArgumentError>()),
+    );
   });
 
   test('Firewalla logout clears session and dashboard', () async {
