@@ -122,6 +122,22 @@ class FirewallaApi {
   Future<Map<String, dynamic>> wanWeb() =>
       _asMap(client.getJson('/v1/wan-web'));
 
+  Future<Map<String, dynamic>> addressing() =>
+      _asMap(client.getJson('/v1/addressing'));
+
+  Future<Map<String, dynamic>> nat() => _asMap(client.getJson('/v1/nat'));
+
+  Future<Map<String, dynamic>> ipv6() => _asMap(client.getJson('/v1/ipv6'));
+
+  Future<Map<String, dynamic>> wgSite() =>
+      _asMap(client.getJson('/v1/wgSite'));
+
+  Future<Map<String, dynamic>> openvpn() =>
+      _asMap(client.getJson('/v1/openvpn'));
+
+  Future<Map<String, dynamic>> vpnRoutes() =>
+      _asMap(client.getJson('/v1/policy/vpn-routes'));
+
   Future<void> setWanWebEnabled(bool enabled) async {
     await client.postJson('/v1/wan-web', {'enabled': enabled});
   }

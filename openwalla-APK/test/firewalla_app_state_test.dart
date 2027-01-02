@@ -112,6 +112,8 @@ void main() {
   late Map<String, int> flowConnectionsByTarget;
   late List<String> flowRequests;
   late List<String> trafficRequests;
+  late Map<String, dynamic> addressingState;
+  late List<Map<String, dynamic>> addressingRequests;
   const alertMarkHeader = 'x-firewalla';
 
   setUp(() async {
@@ -360,6 +362,22 @@ void main() {
     };
     flowRequests = [];
     trafficRequests = [];
+    addressingState = {
+      'revision': 0,
+      'reservations': <dynamic>[],
+      'routes': <dynamic>[],
+      'links': [
+        {
+          'lan': 'lan0',
+          'label': 'Main LAN',
+          'network': '192.168.1.0/24',
+          'wanOnly': false,
+          'online': true,
+          'ready': true,
+        },
+      ],
+    };
+    addressingRequests = [];
 
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
@@ -894,6 +912,37 @@ void main() {
           'saved': <dynamic>[],
         });
       }
+      if (request.uri.path == '/v1/addressing') {
+        if (request.method == 'GET') return json(addressingState);
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        addressingRequests.add(data);
+        if ((data['revision'] as num?)?.round() !=
+            (addressingState['revision'] as num?)?.round()) {
+          return json({'error': 'Refresh addressing'}, status: 409);
+        }
+        final kind = data['kind']?.toString();
+        if (kind != 'reservations') {
+          return json({'error': 'Invalid addressing edit'}, status: 400);
+        }
+        final list = (addressingState['reservations'] as List)
+            .map((item) => Map<String, dynamic>.from(item as Map))
+            .toList();
+        final index = data['index'];
+        if (index == null) {
+          list.add(Map<String, dynamic>.from(data['item'] as Map));
+        } else if (index is int && index >= 0 && index < list.length) {
+          list.removeAt(index);
+        } else {
+          return json({'error': 'Invalid removal'}, status: 400);
+        }
+        addressingState = {
+          ...addressingState,
+          'revision': (addressingState['revision'] as int) + 1,
+          'reservations': list,
+        };
+        return json(addressingState);
+      }
       if (request.uri.path == '/v1/vlans' && request.method == 'GET') {
         return json(vlansState);
       }
@@ -1077,7 +1126,15 @@ void main() {
     state.dispose();
     RouterAccessGuard.offline = false;
     await server.close(force: true);
-    await directory.delete(recursive: true);
+    try {
+      final routerId = state.selectedRouter?.id;
+      if (routerId != null) await cache.waitForPendingWrites(routerId);
+    } catch (_) {}
+    try {
+      await directory.delete(recursive: true);
+    } on FileSystemException {
+      // Optional unawaited snapshot writes may have already removed it.
+    }
   });
 
   Future<void> login() async {
@@ -1246,13 +1303,59 @@ void main() {
       'Renamed Pixel',
     );
 
+    await state.saveClientStaticIpReservation(
+      pixel,
+      staticIpEnabled: true,
+      staticIpAddress: '192.168.1.50',
+    );
+    expect(addressingState['reservations'], [
+      {'lan': 'lan0', 'mac': '12:0B:E6:DE:42:35', 'ip': '192.168.1.50'},
+    ]);
+    clients = await state.fetchClientsForSelectedRouter();
+    expect(
+      clients
+          .firstWhere((c) => c.macAddress == '12:0B:E6:DE:42:35')
+          .staticIpAddress,
+      '192.168.1.50',
+    );
+
+    await state.saveClientStaticIpReservation(
+      clients.firstWhere((c) => c.macAddress == '12:0B:E6:DE:42:35'),
+      staticIpEnabled: true,
+      staticIpAddress: '192.168.1.51',
+    );
+    expect(addressingRequests.length, 3);
+    expect(addressingRequests[1]['item'], isNull);
+    expect(addressingRequests.last['item'], {
+      'lan': 'lan0',
+      'mac': '12:0B:E6:DE:42:35',
+      'ip': '192.168.1.51',
+    });
+    expect(addressingState['reservations'], [
+      {'lan': 'lan0', 'mac': '12:0B:E6:DE:42:35', 'ip': '192.168.1.51'},
+    ]);
+
+    await state.saveClientStaticIpReservation(
+      clients.firstWhere((c) => c.macAddress == '12:0B:E6:DE:42:35'),
+      staticIpEnabled: false,
+      staticIpAddress: '',
+    );
+    expect(addressingState['reservations'], isEmpty);
+    clients = await state.fetchClientsForSelectedRouter();
+    expect(
+      clients
+          .firstWhere((c) => c.macAddress == '12:0B:E6:DE:42:35')
+          .staticIpAddress,
+      isNull,
+    );
+
     await expectLater(
       state.saveClientStaticIpReservation(
         pixel,
         staticIpEnabled: true,
-        staticIpAddress: '192.168.1.50',
+        staticIpAddress: 'not-an-ip',
       ),
-      throwsA(isA<StateError>()),
+      throwsA(isA<ArgumentError>()),
     );
     await expectLater(
       state.hideOpenwallaDeviceRecord(pixel),

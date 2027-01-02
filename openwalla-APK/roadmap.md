@@ -422,6 +422,19 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 - [x] Reuse Flow Usage sheet with snapshot client totals
       (`downloadedBytes`, `uploadedBytes`, per-device usage sorted by total).
 
+### Phase 16 — Static IP reservations and advanced API wrappers
+
+- [x] Reuse Device Details static IP reservation UI with Firewalla
+      `/v1/addressing`:
+  - [x] Add/update reservations (`reservations` kind, active LAN link from
+        addressing `links`, MAC + IPv4; update removes old then adds new).
+  - [x] Remove reservations when static IP is disabled.
+  - [x] Overlay reservation IPs onto snapshot clients so Device Details and
+        device cards display the saved static IP.
+- [x] Remaining Firewalla API wrappers added for future screens:
+      `addressing()`, `nat()`, `ipv6()`, `wgSite()`, `openvpn()`,
+      `vpnRoutes()`.
+
 ---
 
 ## Firewalla endpoint map

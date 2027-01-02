@@ -2148,6 +2148,7 @@ class AppState extends ChangeNotifier {
   FirewallaQuality? _firewallaQuality;
   List<dynamic> _firewallaAlerts = const [];
   int _firewallaPingThresholdMs = NetworkMonitorSettings.defaultThresholdMs;
+  Map<String, String> _firewallaStaticIps = {};
   Timer? _firewallaKeepaliveTimer;
   RouterService? _routerService;
   ThroughputService? _throughputService;
@@ -4996,6 +4997,37 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       selectedRouter?.backendType == model.RouterBackendType.firewalla &&
       _firewallaClient?.isAuthenticated == true;
 
+  List<Client> _applyFirewallaStaticIps(List<Client> clients) {
+    if (_firewallaStaticIps.isEmpty) return clients;
+    return clients.map((client) {
+      final ip = _firewallaStaticIps[client.macAddress.toUpperCase()];
+      return ip == null ? client : client.copyWith(staticIpAddress: ip);
+    }).toList();
+  }
+
+  Future<void> _refreshFirewallaStaticIps({FirewallaApi? api}) async {
+    final clientApi = api ?? _firewallaApi;
+    if (clientApi == null) return;
+    try {
+      final raw = await clientApi.addressing();
+      final reservations = raw['reservations'] is List
+          ? raw['reservations'] as List
+          : const [];
+      final map = <String, String>{};
+      for (final entry in reservations.whereType<Map>()) {
+        final mac = _normalizeMacAddress(entry['mac']?.toString() ?? '');
+        final ip = entry['ip']?.toString().trim() ?? '';
+        if (mac.isNotEmpty && ip.isNotEmpty) map[mac] = ip;
+      }
+      _firewallaStaticIps = map;
+      final base = _firewallaSnapshot?.toClients() ?? _clients;
+      _clients = _applyFirewallaStaticIps(base);
+    } catch (error, stack) {
+      Logger.warning('Firewalla addressing reservations fetch failed: $error');
+      Logger.debug('Firewalla addressing stack: $stack');
+    }
+  }
+
   String _firewallaErrorMessage(Object error) {
     if (error is FirewallaAuthException) return error.message;
     if (error is FirewallaApiException) return error.message;
@@ -5553,6 +5585,8 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       _firewallaSnapshot = null;
       _firewallaQuality = null;
       _firewallaAlerts = const [];
+      _firewallaStaticIps = {};
+      await _refreshFirewallaStaticIps(api: api);
       _activeRouterAddress = ip;
       _activeSshHost = null;
       _activeSshUsername = null;
@@ -5602,6 +5636,7 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
     _firewallaSnapshot = null;
     _firewallaQuality = null;
     _firewallaAlerts = const [];
+    _firewallaStaticIps = {};
     if (firewallaClient != null) {
       try {
         await firewallaClient.logout();
@@ -5914,7 +5949,7 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       _firewallaSnapshot = snapshot;
       if (quality != null) _firewallaQuality = quality;
       _firewallaAlerts = alerts;
-      final clients = snapshot.toClients();
+      final clients = _applyFirewallaStaticIps(snapshot.toClients());
       _clients = clients;
       final linksByName = {for (final link in snapshot.links) link.name: link};
       final networkDevices = <String, dynamic>{};
@@ -17871,7 +17906,8 @@ done | sort -nr | head -n ''' +
       try {
         final snapshot = await _firewallaApi!.snapshot();
         _firewallaSnapshot = snapshot;
-        final clients = snapshot.toClients();
+        await _refreshFirewallaStaticIps();
+        final clients = _applyFirewallaStaticIps(snapshot.toClients());
         _clients = clients;
         final router = selectedRouter;
         if (router != null) {
@@ -19595,9 +19631,95 @@ uci commit dhcp
       return;
     }
     if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
-      throw StateError(
-        'Static IP reservations are not supported by the Firewalla local API.',
+      if (!isFirewallaSelected || _firewallaApi == null) {
+        throw StateError('Firewalla session is not available.');
+      }
+      final api = _firewallaApi!;
+      final normalizedMac = _normalizeMacAddress(client.macAddress);
+      if (!RegExp(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$').hasMatch(normalizedMac)) {
+        throw ArgumentError('A valid device MAC address is required');
+      }
+      final cleanStaticIp = staticIpEnabled ? staticIpAddress.trim() : '';
+      if (cleanStaticIp.isNotEmpty && !_isValidIpAddress(cleanStaticIp)) {
+        throw ArgumentError('A valid static IP address is required');
+      }
+      final raw = await api.addressing();
+      final links = raw['links'] is List ? raw['links'] as List : const [];
+      String? lanName;
+      for (final link in links.whereType<Map>()) {
+        if (link['wanOnly'] == true) continue;
+        final name = link['lan']?.toString().trim() ?? '';
+        if (name.isEmpty) continue;
+        if (link['ready'] == false && link['online'] != true) continue;
+        lanName = name;
+        break;
+      }
+      if (lanName == null) {
+        final snapshot = _firewallaSnapshot ?? await api.snapshot();
+        _firewallaSnapshot = snapshot;
+        lanName = snapshot.interfaces
+            .where((iface) => (iface.type ?? '').toLowerCase() == 'lan')
+            .map((iface) => iface.name)
+            .firstOrNull;
+      }
+      if (lanName == null || lanName.isEmpty) {
+        throw StateError(
+          'No active LAN interface is available for DHCP reservations.',
+        );
+      }
+      final reservations = raw['reservations'] is List
+          ? (raw['reservations'] as List)
+                .whereType<Map>()
+                .map((entry) => Map<String, dynamic>.from(entry))
+                .toList()
+          : <Map<String, dynamic>>[];
+      var revision = raw['revision'] is num
+          ? (raw['revision'] as num).round()
+          : 0;
+      Future<void> postReservation(Map<String, dynamic> body) async {
+        final result = await api.post('/v1/addressing', body);
+        if (result is Map && result['error'] != null) {
+          throw StateError(result['error'].toString());
+        }
+      }
+
+      final existingIndex = reservations.indexWhere(
+        (entry) =>
+            _normalizeMacAddress(entry['mac']?.toString() ?? '') == normalizedMac,
       );
+      if (existingIndex >= 0) {
+        final existing = reservations[existingIndex];
+        final same =
+            cleanStaticIp.isNotEmpty &&
+            existing['ip']?.toString().trim() == cleanStaticIp &&
+            existing['lan']?.toString() == lanName;
+        if (same) {
+          notifyListeners();
+          return;
+        }
+        await postReservation({
+          'revision': revision,
+          'kind': 'reservations',
+          'index': existingIndex,
+          'item': null,
+        });
+        final afterDelete = await api.addressing();
+        revision = afterDelete['revision'] is num
+            ? (afterDelete['revision'] as num).round()
+            : revision + 1;
+      }
+      if (cleanStaticIp.isNotEmpty) {
+        await postReservation({
+          'revision': revision,
+          'kind': 'reservations',
+          'index': null,
+          'item': {'lan': lanName, 'mac': normalizedMac, 'ip': cleanStaticIp},
+        });
+      }
+      await _refreshFirewallaStaticIps();
+      invalidateDevicesPageData();
+      notifyListeners();
+      return;
     }
 
     final router = _routerService?.selectedRouter;

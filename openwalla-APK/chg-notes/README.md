@@ -25,3 +25,5 @@ The roadmap lives at [`../roadmap.md`](../roadmap.md).
 - [Phase 14 — Usage statistics, monthly usage and app usage](phase-14-usage-statistics.md)
 
 - [Phase 15 — Welcome flow, flow settings and flow usage](phase-15-welcome-flow-settings.md)
+
+- [Phase 16 — Static IP reservations and advanced API wrappers](phase-16-static-ip-addressing.md)
