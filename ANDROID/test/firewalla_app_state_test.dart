@@ -1,0 +1,1857 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart' hide Router;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openwalla/models/router.dart' as model;
+import 'package:openwalla/modules/parental_controls/models/parental_profile.dart';
+import 'package:openwalla/services/firewalla_mock.dart';
+import 'package:openwalla/services/interfaces/api_service_interface.dart';
+import 'package:openwalla/services/interfaces/auth_service_interface.dart';
+import 'package:openwalla/services/router_access_guard.dart';
+import 'package:openwalla/services/router_service.dart';
+import 'package:openwalla/services/router_snapshot_cache.dart';
+import 'package:openwalla/services/vlan_discovery_service.dart';
+import 'package:openwalla/state/app_state.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+class _Auth implements IAuthService {
+  @override
+  String? get sysauth => null;
+  @override
+  bool get isAuthenticated => false;
+  @override
+  bool get useHttps => false;
+  @override
+  String? get ipAddress => null;
+  @override
+  Future<void> login(
+    String ipAddress,
+    String username,
+    String password,
+    bool useHttps, {
+    BuildContext? context,
+    bool saveCredentials = true,
+  }) async {}
+  @override
+  Future<void> logout() async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Api implements IApiService {
+  @override
+  Future<dynamic> call(
+    String ipAddress,
+    String sysauth,
+    bool useHttps, {
+    required String object,
+    required String method,
+    Map<String, dynamic>? params,
+    BuildContext? context,
+    Duration? receiveTimeout,
+    Duration? sendTimeout,
+  }) async {
+    throw StateError('OpenWrt API should not be called for Firewalla');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late HttpServer server;
+  late Directory directory;
+  late RouterSnapshotCache cache;
+  late RouterService routers;
+  late AppState state;
+  late List<Map<String, dynamic>> alerts;
+  late List<Map<String, dynamic>> alertMarks;
+  late List<String> requestLog;
+  late int sessionRequests;
+  late Set<String> blocked;
+  late Set<String> quarantined;
+  late Map<String, String> names;
+  late bool autoEnabled;
+  late List<String> autoApproved;
+  late Map<String, dynamic>? newDevicesRequest;
+  late int statsRequests;
+  late String adminKey;
+  late String activeCookie;
+  late Map<String, dynamic> qualityConfig;
+  late bool speedRunRequested;
+  late bool speedConflict;
+  late Map<String, dynamic>? administratorRequest;
+  late bool rebootRequested;
+  late Map<String, dynamic> customRules;
+  late Map<String, dynamic> groups;
+  late Map<String, dynamic> qos;
+  late Map<String, dynamic> schedules;
+  late List<Map<String, dynamic>> ruleRequests;
+  late List<Map<String, dynamic>> groupRequests;
+  late List<Map<String, dynamic>> qosRequests;
+  late List<Map<String, dynamic>> scheduleRequests;
+  late Map<String, dynamic> adblock;
+  late bool safeSearchDefault;
+  late List<Map<String, dynamic>> adblockRequests;
+  late Map<String, dynamic> localDns;
+  late List<Map<String, dynamic>> dnsRequests;
+  late Map<String, dynamic> wgServer;
+  late Map<String, dynamic> wgClient;
+  late String? wgServerPublicKey;
+  late Map<String, dynamic> vlansState;
+  late Map<String, dynamic> policyRoutesState;
+  late List<Map<String, dynamic>> policyRouteRequests;
+  late Map<String, dynamic> standbyState;
+  late Map<String, dynamic> wanWebState;
+  const alertMarkHeader = 'x-firewalla';
+
+  setUp(() async {
+    HttpOverrides.global = null;
+    FlutterSecureStorage.setMockInitialValues({});
+    PackageInfo.setMockInitialValues(
+      appName: 'Openwalla',
+      packageName: 'test.openwalla',
+      version: '1',
+      buildNumber: '1',
+      buildSignature: '',
+    );
+    RouterAccessGuard.offline = false;
+    directory = await Directory.systemTemp.createTemp('openwalla-firewalla-');
+    cache = RouterSnapshotCache(directory: () async => directory);
+    routers = RouterService();
+    alerts = FirewallaMockData.alerts();
+    alertMarks = [];
+    requestLog = [];
+    sessionRequests = 0;
+    final mockStats = FirewallaMockData.stats();
+    blocked = (mockStats['blocks'] as List).cast<String>().toSet();
+    quarantined = (mockStats['quarantined'] as List).cast<String>().toSet();
+    names = {};
+    autoEnabled = false;
+    autoApproved = ((mockStats['auto'] as Map)['approved'] as List)
+        .cast<String>()
+        .toList();
+    newDevicesRequest = null;
+    statsRequests = 0;
+    adminKey = 'secret';
+    activeCookie = '';
+    qualityConfig = {
+      'enabled': true,
+      'target': '1.1.1.1',
+      'minutes': 5,
+    };
+    speedRunRequested = false;
+    speedConflict = false;
+    administratorRequest = null;
+    rebootRequested = false;
+    customRules = {
+      'revision': 0,
+      'items': [
+        {
+          'uid': '1',
+          'scope': 'A8:8F:D9:54:3A:2E',
+          'action': 'block',
+          'type': 'domain',
+          'target': 'ads.example.com',
+          'protocol': 'any',
+          'port': '',
+          'disabled': false,
+        },
+        {
+          'uid': '2',
+          'scope': 'firewall',
+          'action': 'allow',
+          'type': 'port',
+          'target': '',
+          'protocol': 'tcp',
+          'port': '443',
+          'disabled': true,
+        },
+      ],
+    };
+    groups = {
+      'revision': 0,
+      'items': [
+        {
+          'uid': '1',
+          'name': 'Kids',
+          'members': ['A8:8F:D9:54:3A:2E'],
+          'blocked': false,
+          'type': 'group',
+          'schedule': {
+            'zone': 'UTC',
+            'windows': [
+              {
+                'mode': 'bedtime',
+                'days': [1, 2, 3, 4, 5],
+                'start': '21:00',
+                'end': '07:00',
+              },
+            ],
+          },
+        },
+      ],
+    };
+    qos = {
+      'revision': 0,
+      'enabled': false,
+      'upload': null,
+      'download': null,
+      'rules': <dynamic>[],
+    };
+    schedules = {
+      '12:0B:E6:DE:42:35': {
+        'zone': 'UTC',
+        'windows': [
+          {
+            'mode': 'bedtime',
+            'days': [1, 2, 3, 4, 5],
+            'start': '21:00',
+            'end': '07:00',
+          },
+        ],
+      },
+    };
+    ruleRequests = [];
+    groupRequests = [];
+    qosRequests = [];
+    scheduleRequests = [];
+    adblock = {
+      'default': true,
+      'protect': true,
+      'encrypted': false,
+      'devices': {'20:6D:31:31:56:D4': 'off'},
+      'subscriptions': [
+        {'id': 'sub-1', 'name': 'AdGuard'},
+      ],
+      'active': true,
+      'live': true,
+      'capturing': true,
+      'mode': 'normal',
+      'blocked': 123,
+      'stats': {'day': 42, 'week': 100},
+    };
+    safeSearchDefault = false;
+    adblockRequests = [];
+    localDns = {
+      'revision': 0,
+      'records': [
+        {'name': 'printer.home.arpa', 'ip': '192.168.1.10'},
+      ],
+      'servers': <dynamic>[],
+    };
+    dnsRequests = [];
+    wgServer = {
+      'revision': 0,
+      'enabled': false,
+      'address': '10.189.0.1/24',
+      'listenPort': 51820,
+      'endpoint': '',
+      'peers': <dynamic>[],
+    };
+    wgClient = {
+      'revision': 0,
+      'enabled': false,
+      'address': '',
+      'endpoint': '',
+      'port': 51820,
+      'publicKey': '',
+      'allowedIPs': ['0.0.0.0/0'],
+      'keepalive': 20,
+    };
+    wgServerPublicKey = null;
+    vlansState = {
+      'revision': 0,
+      'parent': 'lan0',
+      'items': [
+        {
+          'vid': 20,
+          'name': 'IoT',
+          'enabled': true,
+          'interface': 'fwv20',
+          'status': 'enabled',
+          'ipv4': {'gateway': '192.168.20.1/24'},
+        },
+      ],
+    };
+    policyRoutesState = {
+      'revision': 1,
+      'rules': [
+        {
+          'scope': '12:0B:E6:DE:42:35',
+          'wan': 'backup',
+        },
+      ],
+    };
+    policyRouteRequests = [];
+    standbyState = {
+      'primary': 'wan0',
+      'backup': 'wan1',
+      'candidates': <dynamic>[],
+      'health': null,
+    };
+    wanWebState = {'enabled': false, 'address': null};
+
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      final body = await utf8.decoder.bind(request).join();
+      requestLog.add('${request.method} ${request.uri.path}');
+      Future<void> json(Object value, {int status = 200}) async {
+        request.response.statusCode = status;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(jsonEncode(value));
+        await request.response.close();
+      }
+
+      if (request.uri.path == '/v1/session' && request.method == 'POST') {
+        sessionRequests++;
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        final valid =
+            data['key'] == adminKey &&
+            request.headers.value(alertMarkHeader) == '1';
+        if (valid) {
+          activeCookie = 'session-$sessionRequests';
+          request.response.statusCode = 204;
+          request.response.headers.add(
+            'set-cookie',
+            'firewalla_session=$activeCookie; Path=/; HttpOnly; SameSite=Strict',
+          );
+        } else {
+          request.response.statusCode = 401;
+        }
+        await request.response.close();
+        return;
+      }
+      final cookie = request.headers.value('cookie');
+      if (activeCookie.isEmpty || cookie != 'firewalla_session=$activeCookie') {
+        request.response.statusCode = 401;
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/dashboard/json/stats.json') {
+        statsRequests++;
+        final data = FirewallaMockData.stats();
+        for (final device in (data['devices'] as List).whereType<Map>()) {
+          final mac = device['mac'].toString().toUpperCase();
+          if (names.containsKey(mac)) device['name'] = names[mac];
+        }
+        data['blocks'] = blocked.toList();
+        data['quarantined'] = quarantined.toList();
+        data['auto'] = {
+          'enabled': autoEnabled,
+          'approved': autoApproved,
+          'pending': <String>[],
+        };
+        data['policies'] = {
+          'custom': customRules,
+          'groups': groups,
+          'qos': qos,
+          'schedules': schedules,
+        };
+        return json(data);
+      }
+      final hostMatch = RegExp(
+        r'^/v1/host/([^/]+)/(name|internet|quarantine|schedule)$',
+      ).firstMatch(request.uri.path);
+      if (hostMatch != null && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        final mac = Uri.decodeComponent(hostMatch.group(1)!).toUpperCase();
+        final action = hostMatch.group(2)!;
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        if (action == 'name') {
+          names[mac] = data['name'].toString();
+        } else if (action == 'internet') {
+          if (data['blocked'] == true) {
+            blocked.add(mac);
+          } else {
+            blocked.remove(mac);
+          }
+        } else if (action == 'quarantine') {
+          if (data['quarantined'] == true) {
+            quarantined.add(mac);
+          } else {
+            quarantined.remove(mac);
+          }
+        } else if (action == 'schedule') {
+          scheduleRequests.add({'mac': mac, 'schedule': data['schedule']});
+          if (data['schedule'] == null) {
+            schedules.remove(mac);
+          } else {
+            schedules[mac] = data['schedule'];
+          }
+          return json({
+            'schedule': data['schedule'],
+            'paused': null,
+          });
+        }
+        request.response.statusCode = 204;
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/v1/policy/rules' &&
+          request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        ruleRequests.add(data);
+        final uid = data['uid']?.toString();
+        final items = (customRules['items'] as List)
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        if (data['value'] == null) {
+          items.removeWhere((item) => item['uid']?.toString() == uid);
+        } else {
+          final value = Map<String, dynamic>.from(
+            data['value'] as Map<String, dynamic>,
+          );
+          final index = items.indexWhere(
+            (item) => item['uid']?.toString() == uid,
+          );
+          if (index >= 0) {
+            items[index] = {...items[index], ...value};
+          } else {
+            items.add({'uid': uid ?? '${items.length + 1}', ...value});
+          }
+        }
+        customRules = {
+          'revision': ((data['revision'] as num?)?.round() ?? 0) + 1,
+          'items': items,
+        };
+        return json({'custom': customRules});
+      }
+      if (request.uri.path == '/v1/policy/groups' &&
+          request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        groupRequests.add(data);
+        if ((data['revision'] as num?)?.round() !=
+            (groups['revision'] as num?)?.round()) {
+          request.response.statusCode = 409;
+          await request.response.close();
+          return;
+        }
+        final uid = data['uid']?.toString();
+        final items = (groups['items'] as List)
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        if (data['value'] == null) {
+          items.removeWhere((item) => item['uid']?.toString() == uid);
+        } else {
+          final value = Map<String, dynamic>.from(
+            data['value'] as Map<String, dynamic>,
+          );
+          final index = items.indexWhere(
+            (item) => item['uid']?.toString() == uid,
+          );
+          if (index >= 0) {
+            items[index] = {...items[index], ...value};
+          } else {
+            final nextUid = '${items.length + 1}';
+            items.add({'uid': nextUid, 'type': 'group', ...value});
+          }
+        }
+        groups = {
+          'revision': ((data['revision'] as num?)?.round() ?? 0) + 1,
+          'items': items,
+        };
+        return json({'groups': groups});
+      }
+      if (request.uri.path == '/v1/policy/qos' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        qosRequests.add(data);
+        qos = {
+          ...data,
+          'revision': ((data['revision'] as num?)?.round() ?? 0) + 1,
+        };
+        return json({'qos': qos, 'qosActive': qos['enabled'] == true});
+      }
+      if (request.uri.path == '/v1/policy/new-devices' &&
+          request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        newDevicesRequest = jsonDecode(body) as Map<String, dynamic>;
+        autoEnabled = newDevicesRequest!['enabled'] == true;
+        if (autoEnabled) {
+          autoApproved = (newDevicesRequest!['known'] as List)
+              .cast<String>()
+              .toList();
+        }
+        return json({
+          'auto': {
+            'enabled': autoEnabled,
+            'approved': autoApproved,
+            'pending': <String>[],
+          },
+        });
+      }
+      if (request.uri.path == '/v1/system/resources') {
+        return json(FirewallaMockData.resources());
+      }
+      if (request.uri.path == '/v1/quality' && request.method == 'GET') {
+        final quality = FirewallaMockData.quality();
+        quality['config'] = qualityConfig;
+        return json(quality);
+      }
+      if (request.uri.path == '/v1/quality' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        qualityConfig = Map<String, dynamic>.from(
+          jsonDecode(body) as Map<String, dynamic>,
+        );
+        request.response.statusCode = 204;
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/v1/adblock' && request.method == 'GET') {
+        return json(adblock);
+      }
+      if (request.uri.path == '/v1/adblock' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        adblockRequests.add(data);
+        final action = data['action']?.toString();
+        if (action == 'dnsLogs') {
+          final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+          final search = (data['search'] ?? '').toString().toLowerCase();
+          final rows = [
+            {
+              'ts': nowSec - 180,
+              'mac': 'A8:8F:D9:54:3A:2E',
+              'ip': '192.168.1.244',
+              'domain': 'doubleclick.net',
+              'action': 'block',
+            },
+            {
+              'ts': nowSec - 60,
+              'mac': '12:0B:E6:DE:42:35',
+              'ip': '192.168.1.188',
+              'domain': 'example.com',
+              'action': 'allow',
+            },
+            {
+              'ts': nowSec - 30,
+              'mac': '12:0B:E6:DE:42:35',
+              'ip': '192.168.1.188',
+              'domain': 'cdn.example.com',
+              'action': 'allow',
+            },
+          ]
+              .where(
+                (row) =>
+                    search.isEmpty ||
+                    row['domain']!.toString().contains(search),
+              )
+              .toList();
+          return json({'rows': rows, 'more': false});
+        }
+        if (action == 'familyStatus') {
+          return json({
+            'native': true,
+            'safeSearch': {
+              'default': safeSearchDefault,
+              'devices': <String, dynamic>{},
+            },
+          });
+        }
+        if (action == 'default') {
+          adblock['default'] = data['value'] == 'on';
+          return json({'busy': false});
+        }
+        if (action == 'safeSearch') {
+          if (data['mac'] == 'default') {
+            safeSearchDefault = data['value'] == 'on';
+          }
+          return json({'busy': false});
+        }
+        if (action == 'device') {
+          final mac = data['mac'].toString().toUpperCase();
+          final devices = Map<String, dynamic>.from(
+            adblock['devices'] as Map,
+          );
+          if (data['value'] == 'inherit') {
+            devices.remove(mac);
+          } else {
+            devices[mac] = data['value'];
+          }
+          adblock['devices'] = devices;
+          return json({'busy': false});
+        }
+        return json({'ok': true});
+      }
+      if (request.uri.path == '/v1/localDns' && request.method == 'GET') {
+        return json(localDns);
+      }
+      if (request.uri.path == '/v1/localDns' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        dnsRequests.add(data);
+        if ((data['revision'] as num?)?.round() !=
+            (localDns['revision'] as num?)?.round()) {
+          return json({'error': 'Refresh DNS settings'}, status: 409);
+        }
+        final records = (localDns['records'] as List)
+            .map((item) => Map<String, dynamic>.from(item as Map))
+            .toList();
+        final index = data['index'];
+        if (index == null) {
+          records.add(Map<String, dynamic>.from(data['item'] as Map));
+        } else if (index is int && index >= 0 && index < records.length) {
+          if (data['item'] == null) {
+            records.removeAt(index);
+          } else {
+            records[index] = Map<String, dynamic>.from(data['item'] as Map);
+          }
+        } else {
+          return json({'error': 'Invalid DNS edit'}, status: 409);
+        }
+        localDns = {
+          'revision': (localDns['revision'] as int) + 1,
+          'records': records,
+          'servers': localDns['servers'],
+        };
+        return json(localDns);
+      }
+      Map<String, dynamic> wgList(
+        String role,
+        Map<String, dynamic> settings,
+        String? publicKey,
+      ) {
+        return {
+          'settings': settings,
+          'publicKey': publicKey,
+          'running': settings['enabled'] == true,
+          'stats': <String, dynamic>{},
+          'lan': '192.168.1.0/24',
+          'dns': '192.168.1.1',
+        };
+      }
+
+      if (request.uri.path == '/v1/wgServer') {
+        if (request.method == 'GET') {
+          return json(wgList('server', wgServer, wgServerPublicKey));
+        }
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        if ((data['revision'] as num?)?.round() !=
+            (wgServer['revision'] as num?)?.round()) {
+          return json({'error': 'Refresh WireGuard'}, status: 409);
+        }
+        final action = data['action']?.toString();
+        final next = Map<String, dynamic>.from(wgServer);
+        next['revision'] = (wgServer['revision'] as int) + 1;
+        if (action == 'save') {
+          final value = Map<String, dynamic>.from(data['value'] as Map);
+          next['address'] = value['address'];
+          next['listenPort'] = value['listenPort'];
+          next['endpoint'] = value['endpoint'];
+          wgServerPublicKey ??= base64Encode(List<int>.filled(32, 7));
+        } else if (action == 'enable') {
+          final enabled = data['value'] == true;
+          if (enabled && (next['peers'] as List).isEmpty) {
+            return json({'error': 'Add a peer before enabling'}, status: 409);
+          }
+          next['enabled'] = enabled;
+        } else if (action == 'add') {
+          final value = Map<String, dynamic>.from(data['value'] as Map);
+          next['peers'] = [...(next['peers'] as List), value];
+          if (next['enabled'] == true) next['enabled'] = false;
+        } else if (action == 'remove') {
+          final index = data['value'] as int;
+          final peers = [...(next['peers'] as List)];
+          if (index >= 0 && index < peers.length) peers.removeAt(index);
+          next['peers'] = peers;
+          if (peers.isEmpty) next['enabled'] = false;
+        } else {
+          return json({'error': 'Invalid server change'}, status: 409);
+        }
+        wgServer = next;
+        return json(wgList('server', wgServer, wgServerPublicKey));
+      }
+      if (request.uri.path == '/v1/wgClient') {
+        const routerPublicKey =
+            'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
+        if (request.method == 'GET') {
+          return json(wgList('client', wgClient, routerPublicKey));
+        }
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        if ((data['revision'] as num?)?.round() !=
+            (wgClient['revision'] as num?)?.round()) {
+          return json({'error': 'Refresh WireGuard'}, status: 409);
+        }
+        final action = data['action']?.toString();
+        final next = Map<String, dynamic>.from(wgClient);
+        next['revision'] = (wgClient['revision'] as int) + 1;
+        if (action == 'save') {
+          if (wgClient['enabled'] == true) {
+            return json({
+              'error': 'Disconnect before editing and provide only public settings',
+            }, status: 409);
+          }
+          final value = Map<String, dynamic>.from(data['value'] as Map);
+          next.addAll(value);
+        } else if (action == 'enable') {
+          next['enabled'] = data['value'] == true;
+        } else {
+          return json({'error': 'Invalid client change'}, status: 409);
+        }
+        wgClient = next;
+        return json(wgList('client', wgClient, routerPublicKey));
+      }
+      if (request.uri.path == '/v1/vlans' && request.method == 'GET') {
+        return json(vlansState);
+      }
+      if (request.uri.path == '/v1/policy/routes') {
+        if (request.method == 'GET') {
+          return json({
+            'state': policyRoutesState,
+            'vlans': <dynamic>[],
+            'backup': standbyState['backup'],
+            'health': null,
+          });
+        }
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        policyRouteRequests.add(data);
+        if ((data['revision'] as num?)?.round() !=
+            (policyRoutesState['revision'] as num?)?.round()) {
+          return json({'error': 'Invalid WAN preference'}, status: 409);
+        }
+        policyRoutesState = {
+          'revision': (policyRoutesState['revision'] as int) + 1,
+          'rules': data['rules'],
+        };
+        return json({
+          'state': policyRoutesState,
+          'vlans': <dynamic>[],
+          'backup': standbyState['backup'],
+          'health': null,
+        });
+      }
+      if (request.uri.path == '/v1/standby' && request.method == 'GET') {
+        return json(standbyState);
+      }
+      if (request.uri.path == '/v1/wan-web') {
+        if (request.method == 'GET') return json(wanWebState);
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        wanWebState = {'enabled': data['enabled'] == true, 'address': null};
+        return json(wanWebState);
+      }
+      if (request.uri.path == '/v1/storage') {
+        return json({
+          'days': 7,
+          'rows': 1000,
+          'bytes': 123456789,
+          'reusable': 1024,
+          'count': 5,
+          'disk': {
+            'available': 50 * 1024 * 1024 * 1024,
+            'total': 100 * 1024 * 1024 * 1024,
+            'low': false,
+          },
+        });
+      }
+      if (request.uri.path == '/v1/system/diagnostics') {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        return json({
+          'at': now,
+          'redis': true,
+          'zeek': 'running',
+          'services': {
+            'at': now,
+            'rows': [
+              {
+                'name': 'firewalla-main',
+                'state': 'active',
+                'restarts': 0,
+              },
+            ],
+          },
+          'logs': [
+            {
+              'at': now - 60000,
+              'name': 'firewalla-watchdog',
+              'state': 'active',
+            },
+          ],
+          'links': [
+            {'name': 'lan0', 'type': 'lan', 'state': 'UP'},
+          ],
+        });
+      }
+      if (request.uri.path == '/v1/system/reboot' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        rebootRequested = true;
+        return json({'rebooting': true}, status: 202);
+      }
+      if (request.uri.path == '/v1/administrators' &&
+          request.method == 'GET') {
+        return json({
+          'current': 'owner',
+          'revision': 'rev-1',
+          'items': [
+            {'name': 'owner', 'created': null, 'sessions': 1},
+          ],
+        });
+      }
+      if (request.uri.path == '/v1/administrators' &&
+          request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        administratorRequest = jsonDecode(body) as Map<String, dynamic>;
+        if (administratorRequest?['action'] == 'password' &&
+            administratorRequest?['key'] == adminKey &&
+            administratorRequest?['revision'] == 'rev-1') {
+          adminKey = administratorRequest!['password'].toString();
+          activeCookie = '';
+          request.response.statusCode = 204;
+        } else {
+          request.response.statusCode = 403;
+        }
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/v1/alerts' && request.method == 'GET') {
+        return json(alerts);
+      }
+      if (request.uri.path == '/v1/alerts' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        alertMarks.add(data);
+        final id = (data['id'] as num).toInt();
+        final through = data['through'] == true;
+        for (final alert in alerts) {
+          final aid = (alert['aid'] as num).toInt();
+          if (through ? aid <= id : aid == id) {
+            alert['read'] = true;
+          }
+        }
+        request.response.statusCode = 204;
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/v1/speed' && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        if (speedConflict) {
+          request.response.statusCode = 409;
+          await request.response.close();
+          return;
+        }
+        speedRunRequested = jsonDecode(body)['run'] == true;
+        request.response.statusCode = 202;
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/v1/speed' && request.method == 'GET') {
+        final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        return json({
+          'results': [
+            {
+              'timestamp': now - 3600,
+              'success': true,
+              'server': {'sponsor': 'Cloudflare', 'host': 'speed.test'},
+              'result': {'download': 412.5, 'upload': 38.2},
+            },
+            {
+              'timestamp': now - 7200,
+              'success': false,
+              'err': 'timeout',
+            },
+          ],
+        });
+      }
+      if (request.uri.path == '/v1/session/logout') {
+        request.response.statusCode = 204;
+        await request.response.close();
+        return;
+      }
+      request.response.statusCode = 404;
+      await request.response.close();
+    });
+
+    state = AppState.withServices(
+      cache: cache,
+      routerService: routers,
+      apiService: _Api(),
+      authService: _Auth(),
+    );
+    await state.initialized;
+  });
+
+  tearDown(() async {
+    state.dispose();
+    RouterAccessGuard.offline = false;
+    await server.close(force: true);
+    await directory.delete(recursive: true);
+  });
+
+  Future<void> login() async {
+    final ok = await state.login(
+      '127.0.0.1:${server.port}',
+      '',
+      'secret',
+      false,
+      backendType: model.RouterBackendType.firewalla,
+    );
+    expect(ok, isTrue);
+    expect(sessionRequests, 1);
+  }
+
+  test('Firewalla login populates dashboard, clients and resources', () async {
+    await login();
+
+    expect(state.isFirewallaSelected, isTrue);
+    expect(state.sysauth, 'firewalla');
+    expect(state.selectedRouter?.backendType, model.RouterBackendType.firewalla);
+    expect(state.selectedRouter?.adminKey, 'secret');
+    expect(state.dashboardError, isNull);
+
+    final data = state.dashboardData!;
+    expect((data['boardInfo'] as Map)['hostname'], isNotNull);
+    expect(data['rulesCount'], 2);
+    expect(data['notificationCount'], 3);
+    expect(data['deviceCount'], 1);
+    expect(data['quarantinedMacs'], contains('20:6D:31:31:56:D4'));
+    expect(data['pingSamples'], hasLength(48));
+    expect((data['sysInfo'] as Map)['cpuUsagePercent'], 19);
+    expect((data['interfaceDump'] as Map)['interface'], hasLength(2));
+
+    final clients = await state.fetchClientsForSelectedRouter();
+    expect(clients, hasLength(4));
+    expect(
+      clients.firstWhere((c) => c.macAddress == '12:0B:E6:DE:42:35').isBlocked,
+      isTrue,
+    );
+    expect(
+      clients
+          .firstWhere((c) => c.macAddress == '20:6D:31:31:56:D4')
+          .isQuarantined,
+      isTrue,
+    );
+    expect(
+      (await state.fetchAggregatedClients()).length,
+      clients.length,
+    );
+  });
+
+  test('Firewalla alerts map to notifications and archive state', () async {
+    await login();
+
+    final active = await state.fetchNotifications();
+    expect(active, hasLength(3));
+    expect(active.map((n) => n.id), isNot(contains(1)));
+    expect(active.first.title, contains('New device'));
+    expect(active.any((n) => n.category == 'network_health'), isTrue);
+
+    final all = await state.fetchNotifications(includeArchived: true);
+    expect(all, hasLength(4));
+    expect(await state.fetchNotificationCount(), 3);
+    expect(state.hasUnseenNotifications, isTrue);
+
+    await state.archiveNotification(4);
+    expect(alertMarks.last, {'id': 4, 'through': false});
+    expect(await state.fetchNotificationCount(), 2);
+
+    await state.archiveAllNotifications();
+    expect(alertMarks.last, {'id': 4, 'through': true});
+    expect(await state.fetchNotificationCount(), 0);
+    expect(await state.fetchNotifications(), isEmpty);
+    expect(
+      (await state.fetchNotifications(includeArchived: true)),
+      hasLength(4),
+    );
+  });
+
+  test('Firewalla quality and speed endpoints feed monitor screens', () async {
+    await login();
+
+    final settings = await state.fetchNetworkMonitorSettings();
+    expect(settings.target, '1.1.1.1');
+
+    final samples = await state.fetchPingMonitorSamples(limit: 100);
+    expect(samples, hasLength(48));
+    expect(samples.first.status, 'OK');
+    expect(samples.last.latencyMs, isNotNull);
+
+    final speed = await state.fetchSpeedtestMonitorSamples(limit: 10);
+    expect(speed, hasLength(2));
+    expect(speed.first.status, 'OK');
+    expect(speed.first.downloadMbps, 412.5);
+    expect(speed.last.status, 'FAIL');
+    expect(speed.last.message, 'timeout');
+  });
+
+  test('Firewalla login failure keeps session unauthenticated', () async {
+    final ok = await state.login(
+      '127.0.0.1:${server.port}',
+      '',
+      'wrong-key',
+      false,
+      backendType: model.RouterBackendType.firewalla,
+    );
+    expect(ok, isFalse);
+    expect(state.isFirewallaSelected, isFalse);
+    expect(state.sysauth, isNull);
+    expect(state.errorMessage, 'Incorrect administrator key.');
+  });
+
+  test('Firewalla device identity, block, pause and quarantine actions', () async {
+    await login();
+
+    var firewall = await state.fetchDeviceFirewallStateForSelectedRouter();
+    expect(firewall.available, isTrue);
+    expect(firewall.blockedMacs, contains('12:0B:E6:DE:42:35'));
+    expect(firewall.quarantinedMacs, contains('20:6D:31:31:56:D4'));
+
+    var clients = await state.fetchClientsForSelectedRouter();
+    final pixel = clients.firstWhere(
+      (c) => c.macAddress == '12:0B:E6:DE:42:35',
+    );
+    final tv = clients.firstWhere(
+      (c) => c.macAddress == '20:6D:31:31:56:D4',
+    );
+
+    // Unblock a quarantined device: both block and quarantine must clear.
+    await state.setClientInternetBlocked(tv, false);
+    firewall = await state.fetchDeviceFirewallStateForSelectedRouter();
+    expect(firewall.blockedMacs, isNot(contains('20:6D:31:31:56:D4')));
+    expect(firewall.quarantinedMacs, isNot(contains('20:6D:31:31:56:D4')));
+
+    // Block and unblock a normal client.
+    await state.setClientInternetBlocked(pixel, false);
+    expect(
+      (await state.fetchDeviceFirewallStateForSelectedRouter()).blockedMacs,
+      isNot(contains('12:0B:E6:DE:42:35')),
+    );
+    await state.setClientInternetBlocked(pixel, true);
+    expect(
+      (await state.fetchDeviceFirewallStateForSelectedRouter()).blockedMacs,
+      contains('12:0B:E6:DE:42:35'),
+    );
+
+    // Pause maps to Firewalla internet blocking and resumes cleanly.
+    expect(await state.pauseClientInternet(pixel.macAddress, pause: true), isTrue);
+    expect(state.isInternetPaused(pixel.macAddress), isTrue);
+    expect(
+      (await state.fetchDeviceFirewallStateForSelectedRouter()).blockedMacs,
+      contains('12:0B:E6:DE:42:35'),
+    );
+    expect(await state.pauseClientInternet(pixel.macAddress, pause: false), isTrue);
+    expect(state.isInternetPaused(pixel.macAddress), isFalse);
+
+    // Rename updates the Firewalla host record.
+    await state.saveClientDeviceIdentity(
+      pixel,
+      hostname: 'Renamed Pixel',
+      deviceIcon: 'phone',
+    );
+    clients = await state.fetchClientsForSelectedRouter();
+    expect(
+      clients.firstWhere((c) => c.macAddress == '12:0B:E6:DE:42:35').hostname,
+      'Renamed Pixel',
+    );
+
+    await expectLater(
+      state.saveClientStaticIpReservation(
+        pixel,
+        staticIpEnabled: true,
+        staticIpAddress: '192.168.1.50',
+      ),
+      throwsA(isA<StateError>()),
+    );
+    await expectLater(
+      state.hideOpenwallaDeviceRecord(pixel),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('Firewalla quarantine settings and release map to new-device policy', () async {
+    await login();
+
+    var quarantine = await state.fetchQuarantineSnapshot();
+    expect(quarantine.enabled, isFalse);
+    expect(quarantine.devices.map((c) => c.macAddress), [
+      '20:6D:31:31:56:D4',
+    ]);
+
+    final saved = await state.saveQuarantineSettings(
+      enabled: true,
+      intervalSeconds: 30,
+    );
+    expect(saved.enabled, isTrue);
+    expect(saved.running, isTrue);
+    expect(newDevicesRequest?['enabled'], isTrue);
+    expect(newDevicesRequest?['known'], contains('A8:8F:D9:54:3A:2E'));
+    expect(newDevicesRequest?['known'], contains('12:0B:E6:DE:42:35'));
+
+    quarantine = await state.fetchQuarantineSnapshot();
+    expect(quarantine.enabled, isTrue);
+
+    await state.releaseQuarantinedDevice(
+      quarantine.devices.first,
+    );
+    quarantine = await state.fetchQuarantineSnapshot();
+    expect(quarantine.devices, isEmpty);
+    expect(quarantined, isEmpty);
+
+    final disabled = await state.saveQuarantineSettings(
+      enabled: false,
+      intervalSeconds: 30,
+    );
+    expect(disabled.enabled, isFalse);
+    expect(newDevicesRequest?['enabled'], isFalse);
+    expect(newDevicesRequest?['known'], isEmpty);
+    await state.runQuarantineDiscovery();
+    expect(statsRequests, greaterThan(1));
+  });
+
+  test('Firewalla network performance settings and speed tests', () async {
+    await login();
+
+    var settings = await state.fetchNetworkMonitorSettings();
+    expect(settings.target, '1.1.1.1');
+    expect(settings.thresholdMs, 100);
+
+    await state.saveNetworkMonitorSettings(
+      const NetworkMonitorSettings(target: '8.8.8.8', thresholdMs: 180),
+    );
+    expect(qualityConfig['target'], '8.8.8.8');
+    expect(qualityConfig['enabled'], isTrue);
+    expect(qualityConfig['minutes'], 5);
+    settings = await state.fetchNetworkMonitorSettings();
+    expect(settings.target, '8.8.8.8');
+    expect(settings.thresholdMs, 180);
+    expect(state.dashboardData?['pingThresholdMs'], 180);
+
+    await expectLater(
+      state.saveNetworkMonitorSettings(
+        const NetworkMonitorSettings(target: 'example.com', thresholdMs: 100),
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    await state.saveDnsMonitorSettings(const DnsMonitorSettings(hostname: 'example.com'));
+    expect((await state.fetchDnsMonitorSettings()).hostname, 'example.com');
+
+    await state.saveSpeedtestMonitorSettings(
+      const SpeedtestMonitorSettings(
+        enabled: false,
+        runDate: null,
+        runHour: 4,
+        runMinute: 45,
+      ),
+    );
+    final speedSettings = await state.fetchSpeedtestMonitorSettings();
+    expect(speedSettings.enabled, isFalse);
+    expect(speedSettings.runHour, 4);
+    expect(speedSettings.runMinute, 45);
+
+    await state.runSpeedtestMonitorOnce();
+    expect(speedRunRequested, isTrue);
+    speedConflict = true;
+    await expectLater(
+      state.runSpeedtestMonitorOnce(),
+      throwsA(isA<StateError>()),
+    );
+
+    final speed = await state.fetchSpeedtestMonitorSamples(limit: 10);
+    expect(speed.first.server, 'Cloudflare');
+  });
+
+  test('Firewalla storage, diagnostics logs, reboot and password change', () async {
+    await login();
+
+    final storage = await state.fetchSystemStorageDetails();
+    expect(storage.mounts, hasLength(1));
+    expect(storage.mounts.single.totalBytes, 100 * 1024 * 1024 * 1024);
+    expect(storage.mounts.single.freeBytes, 50 * 1024 * 1024 * 1024);
+
+    final logs = await state.fetchSystemLogs(limit: 100);
+    expect(logs.any((line) => line.contains('firewalla-watchdog: active')), isTrue);
+    expect(logs.any((line) => line.contains('[service] firewalla-main: active')), isTrue);
+    expect(logs.any((line) => line.contains('[link] lan0: UP')), isTrue);
+
+    await state.changeRouterPassword('new-password');
+    expect(administratorRequest?['action'], 'password');
+    expect(administratorRequest?['key'], 'secret');
+    expect(administratorRequest?['password'], 'new-password');
+    expect(state.selectedRouter?.adminKey, 'new-password');
+    expect(state.isFirewallaSelected, isTrue);
+    expect(await state.fetchClientsForSelectedRouter(), hasLength(4));
+
+    expect(await state.reboot(), isTrue);
+    expect(rebootRequested, isTrue);
+  });
+
+  test('Firewalla firewall rules map and toggle/delete through policy API', () async {
+    await login();
+
+    var rules = await state.fetchFirewallRules();
+    expect(rules, hasLength(2));
+    final first = rules.firstWhere((rule) => rule.section == '1');
+    expect(first.name, startsWith('openwalla_'));
+    expect(first.isOpenwallaRule, isTrue);
+    expect(first.sourceIp, 'A8:8F:D9:54:3A:2E');
+    expect(first.destination, 'ads.example.com');
+    expect(first.action, 'DROP');
+    expect(first.enabled, isTrue);
+    expect(rules.firstWhere((rule) => rule.section == '2').enabled, isFalse);
+
+    await state.setFirewallRuleEnabled(first, false);
+    expect(ruleRequests.last['revision'], 0);
+    expect(ruleRequests.last['uid'], '1');
+    expect((ruleRequests.last['value'] as Map)['disabled'], isTrue);
+    rules = await state.fetchFirewallRules();
+    expect(rules.firstWhere((rule) => rule.section == '1').enabled, isFalse);
+
+    await state.deleteFirewallRule(first);
+    expect(ruleRequests.last['value'], isNull);
+    rules = await state.fetchFirewallRules();
+    expect(rules.map((rule) => rule.section), isNot(contains('1')));
+    expect(await state.fetchFirewallRuleCount(), 1);
+    expect(await state.fetchPortForwards(), isEmpty);
+
+    await expectLater(
+      state.addPortForward(
+        name: 'Test',
+        sourceZone: 'wan',
+        externalPort: '8080',
+        protocol: 'tcp',
+        destinationZone: 'lan',
+        destinationIp: '192.168.1.10',
+        internalPort: '80',
+      ),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('Firewalla Smart Queue maps to policy QoS', () async {
+    await login();
+
+    final interfaces = await state.fetchSqmWanInterfaces();
+    expect(interfaces.map((item) => item.name), ['wan0']);
+
+    var queues = await state.fetchSqmQueues();
+    expect(queues, hasLength(1));
+    expect(queues.single.enabled, isFalse);
+    expect(queues.single.interfaceName, 'wan0');
+    expect(queues.single.downloadKbps, 0);
+
+    await state.saveSqmQueue(
+      const OpenwrtSqmQueue(
+        section: 'firewalla_qos',
+        enabled: true,
+        interfaceName: 'wan0',
+        downloadKbps: 50000,
+        uploadKbps: 10000,
+        qdisc: 'cake',
+        script: 'piece_of_cake.qos',
+        debugLogging: false,
+        verbosity: '5',
+      ),
+    );
+    expect(qosRequests.last['enabled'], isTrue);
+    expect(qosRequests.last['download'], 50);
+    expect(qosRequests.last['upload'], 10);
+    expect(qosRequests.last['rules'], isEmpty);
+
+    queues = await state.fetchSqmQueues();
+    expect(queues.single.enabled, isTrue);
+    expect(queues.single.downloadKbps, 50000);
+    expect(queues.single.uploadKbps, 10000);
+
+    await expectLater(
+      state.saveSqmQueue(
+        const OpenwrtSqmQueue(
+          section: 'firewalla_qos',
+          enabled: true,
+          interfaceName: 'wan0',
+          downloadKbps: 0,
+          uploadKbps: 0,
+          qdisc: 'cake',
+          script: 'piece_of_cake.qos',
+          debugLogging: false,
+          verbosity: '5',
+        ),
+      ),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('Firewalla device schedules map to host schedule endpoint', () async {
+    await login();
+
+    var list = await state.fetchDeviceSchedules();
+    expect(list, hasLength(1));
+    expect(list.single.name, 'Pixel-9a');
+    expect(list.single.startTime, '21:00');
+    expect(list.single.endTime, '07:00');
+    expect(list.single.enabled, isTrue);
+    expect(list.single.macAddresses, ['12:0B:E6:DE:42:35']);
+
+    await state.saveDeviceSchedule(
+      const OpenwallaDeviceSchedule(
+        id: 0,
+        name: 'Homework',
+        startTime: '22:00',
+        endTime: '06:00',
+        enabled: true,
+        macAddresses: ['A8:8F:D9:54:3A:2E', '20:6D:31:31:56:D4'],
+      ),
+    );
+    expect(scheduleRequests, hasLength(2));
+    final payload = scheduleRequests.first['schedule'] as Map;
+    expect(payload['zone'], 'UTC');
+    final window = (payload['windows'] as List).single as Map;
+    expect(window['mode'], 'bedtime');
+    expect(window['days'], [0, 1, 2, 3, 4, 5, 6]);
+    expect(window['start'], '22:00');
+    expect(window['end'], '06:00');
+
+    list = await state.fetchDeviceSchedules();
+    expect(list, hasLength(3));
+    expect(
+      list.map((entry) => entry.macAddresses.single),
+      contains('20:6D:31:31:56:D4'),
+    );
+
+    await state.deleteDeviceSchedule(list.last);
+    expect(scheduleRequests.last['schedule'], isNull);
+    list = await state.fetchDeviceSchedules();
+    expect(list, hasLength(2));
+
+    await expectLater(
+      state.pauseDeviceSchedule(list.first, const Duration(minutes: 30)),
+      throwsA(isA<StateError>()),
+    );
+    await expectLater(
+      state.resumeDeviceSchedule(list.first),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('Firewalla parental profiles map to groups API', () async {
+    await login();
+
+    expect(await state.hasParentalControlsSupport(), isTrue);
+    var profiles = await state.fetchParentalProfiles();
+    expect(profiles, hasLength(1));
+    var kids = profiles!.single;
+    expect(kids.id, '1');
+    expect(kids.name, 'Kids');
+    expect(kids.macAddresses, ['A8:8F:D9:54:3A:2E']);
+    expect(kids.isPaused, isFalse);
+    expect(kids.schedule?.activeDays, {
+      ScheduleDay.monday,
+      ScheduleDay.tuesday,
+      ScheduleDay.wednesday,
+      ScheduleDay.thursday,
+      ScheduleDay.friday,
+    });
+    expect(kids.schedule?.blockHour, 21);
+    expect(kids.schedule?.resumeHour, 7);
+
+    final saved = await state.saveParentalProfile(
+      profile: const ParentalProfile(
+        id: 'new-profile',
+        name: 'Teens',
+        icon: 'group',
+        color: '#2563EB',
+        macAddresses: ['20:6D:31:31:56:D4'],
+        schedule: TimeSchedule(
+          activeDays: {ScheduleDay.saturday, ScheduleDay.sunday},
+          blockHour: 22,
+          blockMinute: 0,
+          resumeHour: 8,
+          resumeMinute: 0,
+        ),
+      ),
+    );
+    expect(saved, isTrue);
+    expect(groupRequests.last['uid'], isNull);
+    final value = groupRequests.last['value'] as Map;
+    expect(value['name'], 'Teens');
+    expect(value['members'], ['20:6D:31:31:56:D4']);
+    expect(value['blocked'], isFalse);
+    final window = ((value['schedule'] as Map)['windows'] as List).single as Map;
+    expect(window['start'], '22:00');
+    expect(window['end'], '08:00');
+    expect((window['days'] as List).toSet(), {0, 6});
+
+    profiles = await state.fetchParentalProfiles();
+    expect(profiles!.map((profile) => profile.name), contains('Teens'));
+
+    expect(await state.setParentalProfilePause('1', paused: true), isTrue);
+    expect(groupRequests.last['uid'], '1');
+    expect((groupRequests.last['value'] as Map)['blocked'], isTrue);
+    expect((groupRequests.last['value'] as Map)['name'], 'Kids');
+    profiles = await state.fetchParentalProfiles();
+    kids = profiles!.firstWhere((profile) => profile.id == '1');
+    expect(kids.isPaused, isTrue);
+
+    expect(await state.deleteParentalProfile(profileId: '1'), isTrue);
+    expect(groupRequests.last['value'], isNull);
+    profiles = await state.fetchParentalProfiles();
+    expect(profiles!.map((profile) => profile.id), isNot(contains('1')));
+
+    expect(
+      await state.applyParentalProfileDns(
+        profileId: '1',
+        macAddresses: const [],
+        dnsServers: null,
+      ),
+      isTrue,
+    );
+    expect(await state.fetchParentalActivity(), isEmpty);
+    expect(await state.clearParentalActivity(), isTrue);
+  });
+
+  test('Firewalla local DNS records map to /v1/localDns', () async {
+    await login();
+
+    var entries = await state.fetchDnsHostEntries();
+    expect(entries, hasLength(1));
+    expect(entries.single.section, 'firewalla:0');
+    expect(entries.single.hostname, 'printer.home.arpa');
+    expect(entries.single.ipAddress, '192.168.1.10');
+
+    await state.saveDnsHostEntry(
+      const OpenwrtDnsHostEntry(
+        section: '',
+        hostname: 'nas.home.arpa',
+        ipAddress: '192.168.1.20',
+      ),
+    );
+    expect(dnsRequests.last['index'], isNull);
+    expect(dnsRequests.last['item'], {
+      'name': 'nas.home.arpa',
+      'ip': '192.168.1.20',
+    });
+    entries = await state.fetchDnsHostEntries();
+    expect(entries.map((entry) => entry.hostname), [
+      'printer.home.arpa',
+      'nas.home.arpa',
+    ]);
+
+    await state.saveDnsHostEntry(
+      const OpenwrtDnsHostEntry(
+        section: 'firewalla:0',
+        hostname: 'printer2.home.arpa',
+        ipAddress: '192.168.1.11',
+      ),
+    );
+    expect(dnsRequests[dnsRequests.length - 2]['item'], isNull);
+    expect(dnsRequests.last['item'], {
+      'name': 'printer2.home.arpa',
+      'ip': '192.168.1.11',
+    });
+    entries = await state.fetchDnsHostEntries();
+    expect(entries.map((entry) => entry.hostname), [
+      'nas.home.arpa',
+      'printer2.home.arpa',
+    ]);
+
+    await state.deleteDnsHostEntry(entries.first.section);
+    entries = await state.fetchDnsHostEntries();
+    expect(entries, hasLength(1));
+    expect(entries.single.hostname, 'printer2.home.arpa');
+  });
+
+  test('Firewalla AdBlock settings, reports and exclusions', () async {
+    await login();
+
+    expect(
+      (await state.getOpenwrtFeatureStatus(OpenwrtFeature.adblock)).installed,
+      isTrue,
+    );
+    expect(
+      (await state.getOpenwrtFeatureStatus(OpenwrtFeature.tor)).installed,
+      isFalse,
+    );
+
+    var settings = await state.fetchAdblockSettings();
+    expect(settings.installed, isTrue);
+    expect(settings.enabled, isTrue);
+    expect(settings.safeSearch, isFalse);
+    expect(settings.reportEnabled, isTrue);
+    expect(settings.selectedFeeds, ['sub-1']);
+    expect(settings.serviceStatus, 'running');
+
+    await state.saveAdblockSettings(
+      settings.copyWith(enabled: false, safeSearch: true),
+    );
+    expect(adblockRequests.any((r) => r['action'] == 'default' && r['value'] == 'off'), isTrue);
+    expect(
+      adblockRequests.any(
+        (r) =>
+            r['action'] == 'safeSearch' &&
+            r['mac'] == 'default' &&
+            r['value'] == 'on',
+      ),
+      isTrue,
+    );
+    settings = await state.fetchAdblockSettings();
+    expect(settings.enabled, isFalse);
+    expect(settings.safeSearch, isTrue);
+
+    final report = await state.fetchAdblockReport(limit: 10);
+    expect(report, isNotNull);
+    expect(report!.total, 42);
+    expect(report.blocked, 1);
+    expect(report.allowed, 2);
+    expect(report.requests, hasLength(3));
+    expect(report.requests.any((row) => row.domain == 'doubleclick.net' && row.isBlocked), isTrue);
+    expect(report.requests.first.mac, 'A8:8F:D9:54:3A:2E');
+    expect(report.hours, isNotEmpty);
+
+    final filtered = await state.fetchAdblockReport(search: 'example', limit: 10);
+    expect(filtered!.requests, hasLength(2));
+    expect(filtered.total, 42);
+
+    await state.setAdblockReportBackend('tcpdump');
+    await expectLater(
+      state.setAdblockReportBackend('dnsmasq'),
+      throwsA(isA<StateError>()),
+    );
+
+    var exclusions = await state.fetchAdblockExclusions();
+    expect(exclusions.supported, isTrue);
+    expect(exclusions.enabled, isTrue);
+    expect(exclusions.macs, ['20:6d:31:31:56:d4']);
+    expect(exclusions.ipv4, '1.1.1.1');
+
+    await state.saveAdblockExclusions(
+      macs: {'a8:8f:d9:54:3a:2e'},
+      ipv4: '1.1.1.1',
+      ipv6: '2606:4700:4700::1111',
+    );
+    expect(
+      adblockRequests.any(
+        (r) =>
+            r['action'] == 'device' &&
+            r['mac'] == 'A8:8F:D9:54:3A:2E' &&
+            r['value'] == 'off',
+      ),
+      isTrue,
+    );
+    expect(
+      adblockRequests.any(
+        (r) =>
+            r['action'] == 'device' &&
+            r['mac'] == '20:6D:31:31:56:D4' &&
+            r['value'] == 'inherit',
+      ),
+      isTrue,
+    );
+    exclusions = await state.fetchAdblockExclusions();
+    expect(exclusions.macs, ['a8:8f:d9:54:3a:2e']);
+
+    await expectLater(
+      state.saveAdblockExclusions(
+        macs: {'invalid'},
+        ipv4: '1.1.1.1',
+        ipv6: '',
+      ),
+      throwsA(isA<ArgumentError>()),
+    );
+  });
+
+  test('Firewalla WireGuard server settings and peer profiles', () async {
+    await login();
+
+    expect(
+      (await state.getOpenwrtFeatureStatus(OpenwrtFeature.wireguard)).installed,
+      isTrue,
+    );
+
+    var settings = await state.fetchWireGuardServerSettings();
+    expect(settings.installed, isTrue);
+    expect(settings.configured, isFalse);
+    expect(settings.enabled, isFalse);
+    expect(settings.interfaceName, 'fwgs0');
+    expect(settings.listenPort, 51820);
+    expect(settings.vpnAddress, '10.189.0.1/24');
+    expect(settings.publicKey, isEmpty);
+
+    await state.saveWireGuardServerSettings(
+      const WireGuardServerSettings(
+        installed: true,
+        configured: false,
+        enabled: true,
+        interfaceName: 'fwgs0',
+        listenPort: 51821,
+        vpnAddress: '10.200.0.1/24',
+        internalIpAddress: '',
+        publicKey: '',
+      ),
+    );
+    settings = await state.fetchWireGuardServerSettings();
+    expect(settings.configured, isTrue);
+    expect(settings.enabled, isFalse, reason: 'needs a peer before enabling');
+    expect(settings.listenPort, 51821);
+    expect(settings.vpnAddress, '10.200.0.1/24');
+    expect(settings.publicKey, isNotEmpty);
+    final serverPublicKey = settings.publicKey;
+
+    await state.createWireGuardServerProfile(
+      interfaceName: 'fwgs0',
+      name: 'Phone',
+      address: '10.200.0.2/32',
+      endpoint: 'vpn.example.com',
+      dns: '10.200.0.1',
+      allowedIps: '0.0.0.0/0, ::/0',
+    );
+    expect(wgServer['peers'], hasLength(1));
+    final peer = (wgServer['peers'] as List).single as Map;
+    expect(peer['name'], 'Phone');
+    expect(peer['ip'], '10.200.0.2');
+    expect(peer['internet'], isTrue);
+    expect(peer['publicKey'], isNot(serverPublicKey));
+
+    final profiles = await state.fetchWireGuardServerProfiles();
+    expect(profiles, hasLength(1));
+    final profile = profiles.single;
+    expect(profile.section, 'firewalla:0');
+    expect(profile.name, 'Phone');
+    expect(profile.address, '10.200.0.2/32');
+    expect(profile.endpoint, 'vpn.example.com');
+    expect(profile.dns, '10.200.0.1');
+    expect(profile.privateKey, isNotEmpty);
+    expect(profile.publicKey, peer['publicKey']);
+    expect(profile.serverPublicKey, serverPublicKey);
+    expect(profile.config, contains('PrivateKey = ${profile.privateKey}'));
+    expect(profile.config, contains('PublicKey = $serverPublicKey'));
+
+    await state.saveWireGuardServerSettings(
+      WireGuardServerSettings(
+        installed: settings.installed,
+        configured: settings.configured,
+        enabled: true,
+        interfaceName: settings.interfaceName,
+        listenPort: settings.listenPort,
+        vpnAddress: settings.vpnAddress,
+        internalIpAddress: settings.internalIpAddress,
+        publicKey: settings.publicKey,
+      ),
+    );
+    settings = await state.fetchWireGuardServerSettings();
+    expect(settings.enabled, isTrue);
+
+    await state.deleteWireGuardServerProfile('firewalla:0');
+    expect(wgServer['peers'], isEmpty);
+    expect(wgServer['enabled'], isFalse);
+    expect(await state.fetchWireGuardServerProfiles(), isEmpty);
+  });
+
+  test('Firewalla WireGuard client settings map to public API fields', () async {
+    await login();
+    const peerKey = 'CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=';
+
+    var settings = await state.fetchWireGuardClientSettings();
+    expect(settings.installed, isTrue);
+    expect(settings.configured, isFalse);
+    expect(settings.enabled, isFalse);
+    expect(settings.interfaceName, 'fwgc0');
+
+    await state.saveWireGuardClientSettings(
+      const WireGuardClientSettings(
+        installed: true,
+        configured: true,
+        enabled: true,
+        interfaceName: 'fwgc0',
+        address: '10.64.0.2/32',
+        dns: '10.64.0.1',
+        privateKey: 'local-display-key',
+        peerPublicKey: peerKey,
+        presharedKey: '',
+        endpointHost: 'vpn.example.com',
+        endpointPort: 51821,
+        allowedIps: '0.0.0.0/0, ::/0',
+        persistentKeepalive: 25,
+        routeAllowedIps: true,
+      ),
+    );
+    expect(wgClient['address'], '10.64.0.2');
+    expect(wgClient['endpoint'], 'vpn.example.com');
+    expect(wgClient['port'], 51821);
+    expect(wgClient['publicKey'], peerKey);
+    expect(wgClient['allowedIPs'], ['0.0.0.0/0', '::/0']);
+    expect(wgClient['keepalive'], 25);
+    expect(wgClient['enabled'], isTrue);
+
+    settings = await state.fetchWireGuardClientSettings();
+    expect(settings.configured, isTrue);
+    expect(settings.enabled, isTrue);
+    expect(settings.address, '10.64.0.2/32');
+    expect(settings.peerPublicKey, peerKey);
+    expect(settings.endpointHost, 'vpn.example.com');
+    expect(settings.endpointPort, 51821);
+    expect(settings.allowedIps, '0.0.0.0/0, ::/0');
+    expect(settings.persistentKeepalive, 25);
+    expect(settings.privateKey, 'local-display-key');
+
+    // Saving while enabled disconnects, edits, then reconnects.
+    await state.saveWireGuardClientSettings(
+      WireGuardClientSettings(
+        installed: settings.installed,
+        configured: settings.configured,
+        enabled: true,
+        interfaceName: settings.interfaceName,
+        address: settings.address,
+        dns: settings.dns,
+        privateKey: settings.privateKey,
+        peerPublicKey: settings.peerPublicKey,
+        presharedKey: '',
+        endpointHost: 'vpn2.example.com',
+        endpointPort: 51822,
+        allowedIps: settings.allowedIps,
+        persistentKeepalive: 30,
+        routeAllowedIps: true,
+      ),
+    );
+    settings = await state.fetchWireGuardClientSettings();
+    expect(settings.enabled, isTrue);
+    expect(settings.endpointHost, 'vpn2.example.com');
+    expect(settings.endpointPort, 51822);
+    expect(settings.persistentKeepalive, 30);
+  });
+
+  test('Firewalla network overview, VLANs and routing data', () async {
+    await login();
+
+    final data = state.dashboardData!;
+    final interfaces = (data['interfaceDump'] as Map)['interface'] as List;
+    final lan = interfaces.whereType<Map>().firstWhere(
+      (iface) => iface['interface'] == 'lan0',
+    );
+    expect(lan['proto'], 'static');
+    expect(lan['up'], isTrue);
+    expect(lan['ipv4-address'], [
+      {'address': '192.168.1.1', 'mask': 24},
+    ]);
+    expect((lan['stats'] as Map)['rx_bytes'], 1200000000);
+    expect(
+      ((data['networkDevices'] as Map)['wan0'] as Map)['stats'],
+      {'rx_bytes': 350000000, 'tx_bytes': 950000000},
+    );
+
+    final topology = await state.fetchVlanTopology();
+    expect(topology.vlans, hasLength(1));
+    final vlan = topology.vlans.single;
+    expect(vlan.id, '20');
+    expect(vlan.device, 'IoT');
+    expect(vlan.interfaces, ['fwv20']);
+    expect(vlan.local, isTrue);
+    expect(vlan.kind, VlanKind.taggedDevice);
+
+    expect(await state.fetchStaticRoutes(), isEmpty);
+    await expectLater(
+      state.addStaticRoute(
+        interfaceName: 'wan0',
+        routeType: 'unicast',
+        target: '10.0.0.0/8',
+        gateway: '192.168.1.2',
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(await state.hasPbrSupport(), isTrue);
+    var policies = await state.fetchPbrPolicies();
+    expect(policies, hasLength(1));
+    expect(policies.single.section, '12:0B:E6:DE:42:35');
+    expect(policies.single.destination, '12:0B:E6:DE:42:35');
+    expect(policies.single.interfaceName, 'backup');
+
+    await expectLater(
+      state.addPbrPolicy(
+        name: 'Streaming',
+        destination: 'example.com',
+        interfaceName: 'wwan0',
+      ),
+      throwsA(isA<StateError>()),
+    );
+    await expectLater(
+      state.setPbrPolicyEnabled(policies.single.section, false),
+      throwsA(isA<StateError>()),
+    );
+
+    await state.deletePbrPolicy(policies.single.section);
+    expect(policyRouteRequests.last['revision'], 1);
+    expect(policyRouteRequests.last['rules'], isEmpty);
+    expect(await state.fetchPbrPolicies(), isEmpty);
+  });
+
+  test('Firewalla standby maps to Multi-WAN screen', () async {
+    await login();
+    expect(
+      (await state.getOpenwrtFeatureStatus(OpenwrtFeature.mwan3)).installed,
+      isTrue,
+    );
+
+    final snapshot = await state.fetchMwan3Snapshot();
+    expect(snapshot.running, isTrue);
+    expect(snapshot.interfaces.map((item) => item.name), ['wan0', 'wan1']);
+    expect(snapshot.policies, hasLength(1));
+    expect(snapshot.policies.single.members, ['wan0', 'wan1']);
+    expect(snapshot.liveStatus, contains('Primary: wan0'));
+    expect(snapshot.liveStatus, contains('Backup: wan1'));
+
+    await state.restartMwan3();
+    expect(snapshot.interfaces.first.options['family'], 'ipv4');
+  });
+
+  test('Firewalla caches dashboard and devices for offline viewing', () async {
+    await login();
+    final routerId = state.selectedRouter!.id;
+    await cache.waitForPendingWrites(routerId);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(state.hasOfflineSnapshot, isTrue);
+    expect(state.snapshotSavedAt, isNotNull);
+
+    await state.logout();
+    expect(state.dashboardData, isNull);
+    expect(state.offlineViewing, isFalse);
+
+    expect(await state.openOfflineSnapshot(), isTrue);
+    expect(state.offlineViewing, isTrue);
+    expect(state.routerConnectionLost, isFalse);
+    expect(state.clients, hasLength(4));
+    expect(state.dashboardData!['rulesCount'], 2);
+    expect(state.dashboardData!['notificationCount'], 3);
+    expect(state.dashboardData!['quarantinedMacs'], isNotEmpty);
+    expect(state.dashboardData!['interfaceDump'], isNotNull);
+  });
+
+  test('Firewalla expired session preserves data and reconnects', () async {
+    await login();
+    expect(state.isFirewallaSelected, isTrue);
+
+    // Invalidate the server-side session cookie to simulate expiry.
+    activeCookie = '';
+    await state.fetchDashboardData();
+    expect(state.routerConnectionLost, isTrue);
+    expect(state.showingSavedData, isTrue);
+    expect(state.dashboardData, isNotNull);
+    expect(state.isFirewallaSelected, isFalse);
+
+    await state.retryDashboardConnection();
+    expect(state.isFirewallaSelected, isTrue);
+    expect(state.routerConnectionLost, isFalse);
+    expect(state.offlineViewing, isFalse);
+    expect(state.showingSavedData, isFalse);
+    expect(state.dashboardData!['rulesCount'], 2);
+    expect(await state.fetchClientsForSelectedRouter(), hasLength(4));
+  });
+
+  test('Firewalla logout clears session and dashboard', () async {
+    await login();
+    await state.logout();
+
+    expect(state.isFirewallaSelected, isFalse);
+    expect(state.sysauth, isNull);
+    expect(state.dashboardData, isNull);
+    expect(requestLog, contains('POST /v1/session/logout'));
+  });
+}
