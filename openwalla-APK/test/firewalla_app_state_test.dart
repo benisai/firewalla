@@ -445,6 +445,11 @@ void main() {
           'pending': autoPending,
         };
         data['savedNames'] = savedNames;
+        data['catalog'] = {
+          'countries': {'CN': 'China', 'US': 'United States'},
+          'regions': {'asia': 'Asia'},
+          'membership': {'CN': 'asia'},
+        };
         data['policies'] = {
           'custom': customRules,
           'groups': groups,
@@ -529,24 +534,80 @@ void main() {
         expect(request.headers.value(alertMarkHeader), '1');
         final data = jsonDecode(body) as Map<String, dynamic>;
         ruleRequests.add(data);
-        final uid = data['uid']?.toString();
+        if ((data['revision'] as num?)?.round() !=
+            (customRules['revision'] as num?)?.round()) {
+          return json({'error': 'Refresh rules'}, status: 409);
+        }
         final items = (customRules['items'] as List)
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
             .toList();
-        if (data['value'] == null) {
-          items.removeWhere((item) => item['uid']?.toString() == uid);
+        if (data.containsKey('geography')) {
+          final scope = data['scope']?.toString() ?? '';
+          final type = data['geography']?.toString() ?? '';
+          final targets = (data['targets'] as List? ?? const [])
+              .map((value) => value.toString())
+              .toList();
+          final remaining = targets.toSet();
+          final kept = <Map<String, dynamic>>[];
+          for (final item in items) {
+            if (item['scope']?.toString() != scope ||
+                item['type']?.toString() != type) {
+              kept.add(item);
+              continue;
+            }
+            final target = item['target']?.toString() ?? '';
+            if (remaining.remove(target)) {
+              item['disabled'] = false;
+              kept.add(item);
+            }
+          }
+          for (final target in remaining) {
+            kept.add({
+              'uid': '${kept.length + 1}',
+              'scope': scope,
+              'action': 'block',
+              'type': type,
+              'target': target,
+              'protocol': 'any',
+              'port': '',
+              'disabled': false,
+            });
+          }
+          items
+            ..clear()
+            ..addAll(kept);
+        } else if (data.containsKey('operation')) {
+          final operation = data['operation']?.toString();
+          final uids = (data['uids'] as List? ?? const [])
+              .map((value) => value.toString())
+              .toSet();
+          if (operation == 'delete') {
+            items.removeWhere(
+              (item) => uids.contains(item['uid']?.toString()),
+            );
+          } else if (operation == 'disable' || operation == 'enable') {
+            for (final item in items) {
+              if (!uids.contains(item['uid']?.toString())) continue;
+              item['disabled'] = operation == 'disable';
+            }
+          }
         } else {
-          final value = Map<String, dynamic>.from(
-            data['value'] as Map<String, dynamic>,
-          );
-          final index = items.indexWhere(
-            (item) => item['uid']?.toString() == uid,
-          );
-          if (index >= 0) {
-            items[index] = {...items[index], ...value};
+          final uid = data['uid']?.toString();
+          if (data['value'] == null) {
+            items.removeWhere((item) => item['uid']?.toString() == uid);
           } else {
-            items.add({'uid': uid ?? '${items.length + 1}', ...value});
+            final value = Map<String, dynamic>.from(
+              data['value'] as Map<String, dynamic>,
+            );
+            final index = items.indexWhere(
+              (item) => item['uid']?.toString() == uid,
+            );
+            if (index >= 0) {
+              items[index] = {...items[index], ...value};
+            } else {
+              items.add({'uid': uid ?? '${items.length + 1}', ...value});
+            }
           }
         }
         customRules = {
@@ -2386,6 +2447,88 @@ void main() {
     expect(
       targets.any(
         (target) => target.scope == 'tag:1' && target.label.contains('Kids'),
+      ),
+      isTrue,
+    );
+  });
+
+  test('Firewalla geo-blocking catalog, scopes and rule edits', () async {
+    await login();
+
+    var geo = await state.fetchFirewallaGeoBlocking();
+    expect(geo.revision, 0);
+    expect(geo.countries['CN'], 'China');
+    expect(geo.regions['asia'], 'Asia');
+    expect(geo.scopes.first.id, 'firewall');
+    expect(
+      geo.scopes.any(
+        (scope) => scope.id == 'tag:1' && scope.label.contains('Kids'),
+      ),
+      isTrue,
+    );
+    expect(
+      geo.scopes.any(
+        (scope) =>
+            scope.id == 'A8:8F:D9:54:3A:2E' &&
+            scope.label.contains('Bens-Air'),
+      ),
+      isTrue,
+    );
+
+    await state.saveFirewallaGeoBlocking(
+      scope: 'firewall',
+      type: 'country',
+      enabled: true,
+      targets: ['US', 'CN'],
+    );
+    expect(ruleRequests.last['revision'], 0);
+    expect(ruleRequests.last['scope'], 'firewall');
+    expect(ruleRequests.last['geography'], 'country');
+    expect(ruleRequests.last['targets'], ['US', 'CN']);
+    geo = await state.fetchFirewallaGeoBlocking();
+    final countryRules = geo.items
+        .where(
+          (rule) => rule.scope == 'firewall' && rule.type == 'country',
+        )
+        .toList();
+    expect(countryRules, hasLength(2));
+    expect(countryRules.every((rule) => !rule.disabled), isTrue);
+
+    await state.saveFirewallaGeoBlocking(
+      scope: 'firewall',
+      type: 'country',
+      enabled: false,
+      targets: const [],
+    );
+    expect(ruleRequests.last['operation'], 'disable');
+    expect((ruleRequests.last['uids'] as List), hasLength(2));
+    geo = await state.fetchFirewallaGeoBlocking();
+    expect(
+      geo.items
+          .where(
+            (rule) => rule.scope == 'firewall' && rule.type == 'country',
+          )
+          .every((rule) => rule.disabled),
+      isTrue,
+    );
+
+    await state.saveFirewallaGeoBlocking(
+      scope: 'tag:1',
+      type: 'region',
+      enabled: true,
+      targets: ['asia'],
+    );
+    expect(ruleRequests.last['scope'], 'tag:1');
+    expect(ruleRequests.last['geography'], 'region');
+    expect(ruleRequests.last['targets'], ['asia']);
+    geo = await state.fetchFirewallaGeoBlocking();
+    expect(
+      geo.items.any(
+        (rule) =>
+            rule.scope == 'tag:1' &&
+            rule.type == 'region' &&
+            rule.target == 'asia' &&
+            !rule.disabled,
       ),
       isTrue,
     );

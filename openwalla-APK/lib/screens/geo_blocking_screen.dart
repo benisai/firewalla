@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:openwalla/data/geo_countries.dart';
+import 'package:openwalla/models/router.dart' as model;
 import 'package:openwalla/main.dart';
 import 'package:openwalla/state/app_state.dart';
 import 'package:openwalla/utils/geo_blocking.dart';
@@ -26,6 +27,16 @@ class _GeoBlockingScreenState extends ConsumerState<GeoBlockingScreen> {
   bool _enabled = false;
   String _status = '';
   String? _error;
+  GeoBlockingState? _fwState;
+  String _fwScope = 'firewall';
+  String _fwType = 'country';
+  Set<String> _fwTargets = {};
+  bool _fwEnabled = false;
+  bool _fwDirty = false;
+  bool _fwSaving = false;
+  bool _fwLoading = true;
+  bool _fwStarted = false;
+  String? _fwError;
 
   Future<void> _load() async {
     setState(() {
@@ -163,8 +174,200 @@ class _GeoBlockingScreenState extends ConsumerState<GeoBlockingScreen> {
     setState(() => _selectedCountryCodes = selected);
   }
 
+  List<GeoBlockingRule> _fwRows(GeoBlockingState state) {
+    return state.items
+        .where((rule) => rule.scope == _fwScope && rule.type == _fwType)
+        .toList();
+  }
+
+  GeoBlockingScope? _fwScopeInfo(GeoBlockingState state) {
+    for (final scope in state.scopes) {
+      if (scope.id == _fwScope) return scope;
+    }
+    return null;
+  }
+
+  void _resetFirewallaDraft(
+    GeoBlockingState state, {
+    String? scope,
+    String? type,
+  }) {
+    final nextScope =
+        scope ??
+        (state.scopes.any((item) => item.id == _fwScope)
+            ? _fwScope
+            : 'firewall');
+    final nextType = type ?? _fwType;
+    final rows = state.items
+        .where((rule) => rule.scope == nextScope && rule.type == nextType);
+    _fwScope = nextScope;
+    _fwType = nextType;
+    _fwTargets = rows.map((rule) => rule.target).toSet();
+    _fwEnabled = rows.any((rule) => !rule.disabled);
+    _fwDirty = false;
+  }
+
+  Future<void> _loadFirewalla() async {
+    setState(() {
+      _fwLoading = true;
+      _fwError = null;
+    });
+    try {
+      final state = await ref
+          .read(appStateProvider)
+          .fetchFirewallaGeoBlocking();
+      if (!mounted) return;
+      if (state.scopes.isEmpty) {
+        setState(() {
+          _fwError = 'Unable to load geo-blocking settings.';
+          _fwLoading = false;
+        });
+        return;
+      }
+      setState(() {
+        _fwState = state;
+        _resetFirewallaDraft(state);
+        _fwLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _fwError = error.toString().replaceFirst('Bad state: ', '');
+        _fwLoading = false;
+      });
+    }
+  }
+
+  void _setFirewallaScope(String? scope) {
+    final state = _fwState;
+    if (state == null || scope == null || scope == _fwScope) return;
+    setState(() => _resetFirewallaDraft(state, scope: scope));
+  }
+
+  void _setFirewallaType(String type) {
+    final state = _fwState;
+    if (state == null || type == _fwType) return;
+    setState(() => _resetFirewallaDraft(state, type: type));
+  }
+
+  void _setFirewallaEnabled(bool value) {
+    final state = _fwState;
+    if (state == null) return;
+    final rows = _fwRows(state);
+    setState(() {
+      _fwEnabled = value;
+      _fwDirty =
+          value || rows.any((rule) => !rule.disabled);
+    });
+  }
+
+  String _fwTypeLabel(String type) => type == 'region' ? 'region' : 'country';
+
+  String _fwCoverageText() {
+    return _fwScope == 'firewall'
+        ? 'All current and future devices, including routed VLANs. Outbound IPv4 only. IPv6 and traffic from the router are unaffected.'
+        : 'Outbound IPv4 for this device or group. On dual-stack networks the existing policy also restricts IPv6 forwarding for these clients.';
+  }
+
+  String _fwTargetLabel(GeoBlockingState state, String code) {
+    if (_fwType == 'region') {
+      return state.regions[code] ?? code;
+    }
+    final name = state.countries[code] ?? code;
+    return '$name ($code)';
+  }
+
+  Future<void> _chooseFirewallaTargets() async {
+    final state = _fwState;
+    if (state == null || _fwSaving || !_fwEnabled) return;
+    final names = _fwType == 'country' ? state.countries : state.regions;
+    final selected = await showModalBottomSheet<Set<String>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => _GeoCatalogPicker(
+        title: _fwType == 'country' ? 'Blocked Countries' : 'Blocked Regions',
+        names: names,
+        initialSelection: _fwTargets,
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _fwTargets = {...selected};
+      _fwDirty = true;
+    });
+  }
+
+  Future<void> _applyFirewalla() async {
+    final state = _fwState;
+    if (state == null || _fwSaving) return;
+    final rows = _fwRows(state);
+    final active = rows.where((rule) => !rule.disabled).length;
+    final over = state.items.length - rows.length + _fwTargets.length > 128;
+    if (!_fwDirty ||
+        (_fwEnabled
+            ? over || (rows.isEmpty && _fwTargets.isEmpty)
+            : active == 0)) {
+      return;
+    }
+    final scopeLabel = _fwScopeInfo(state)?.label ?? _fwScope;
+    final targetSummary = _fwTargets
+        .map((code) => _fwTargetLabel(state, code))
+        .join(', ');
+    final change = !_fwEnabled
+        ? 'Pause all saved ${_fwTypeLabel(_fwType)} rules'
+        : _fwTargets.isEmpty
+        ? 'Delete all saved ${_fwTypeLabel(_fwType)} rules'
+        : 'Replace the ${_fwTypeLabel(_fwType)} list and enable $targetSummary';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Update geographic blocks?'),
+        content: Text(
+          '$change for $scopeLabel? ${_fwCoverageText()}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _fwSaving = true);
+    try {
+      await ref.read(appStateProvider).saveFirewallaGeoBlocking(
+        scope: _fwScope,
+        type: _fwType,
+        enabled: _fwEnabled,
+        targets: _fwTargets.toList()..sort(),
+      );
+      if (!mounted) return;
+      context.showToastSuccess('Geographic rules updated');
+      await _loadFirewalla();
+    } catch (error) {
+      if (!mounted) return;
+      context.showToastError(
+        'Could not update geographic rules',
+        subtitle: error.toString().replaceFirst('Bad state: ', ''),
+      );
+      await _loadFirewalla();
+    } finally {
+      if (mounted) setState(() => _fwSaving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isFirewalla =
+        ref.watch(appStateProvider).selectedRouter?.backendType ==
+        model.RouterBackendType.firewalla;
+    if (isFirewalla) return _buildFirewallaScreen();
     return Scaffold(
       appBar: const LuciAppBar(title: 'Geo-Blocking', showBack: true),
       body: SafeArea(
@@ -189,6 +392,260 @@ class _GeoBlockingScreenState extends ConsumerState<GeoBlockingScreen> {
         ),
       ),
     );
+  }
+
+  Widget _buildFirewallaScreen() {
+    if (!_fwStarted) {
+      _fwStarted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadFirewalla());
+    }
+    final state = _fwState;
+    return Scaffold(
+      appBar: const LuciAppBar(title: 'Geo-Blocking', showBack: true),
+      body: SafeArea(
+        top: false,
+        child: RefreshIndicator(
+          onRefresh: _loadFirewalla,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            children: [
+              if (_fwLoading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 64),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_fwError != null)
+                _GeoCard(
+                  child: Column(
+                    children: [
+                      Text(_fwError!, textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      TextButton.icon(
+                        onPressed: _loadFirewalla,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Try Again'),
+                      ),
+                    ],
+                  ),
+                )
+              else if (state != null)
+                ..._buildFirewallaContent(state),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildFirewallaContent(GeoBlockingState state) {
+    final colors = Theme.of(context).colorScheme;
+    final rows = _fwRows(state);
+    final active = rows.where((rule) => !rule.disabled).length;
+    final over = state.items.length - rows.length + _fwTargets.length > 128;
+    final scopeInfo = _fwScopeInfo(state);
+    final emptyGroup =
+        _fwScope.startsWith('tag:') && (scopeInfo?.memberCount ?? 0) == 0;
+    final typeLabel = _fwTypeLabel(_fwType);
+    final noun = _fwType == 'region' ? 'regions' : 'countries';
+    final showEditor = _fwEnabled || rows.isNotEmpty;
+    final canApply =
+        _fwDirty &&
+        !_fwSaving &&
+        (_fwEnabled
+            ? !over && !(rows.isEmpty && _fwTargets.isEmpty)
+            : active > 0);
+    final scopeLabel = scopeInfo?.label ?? _fwScope;
+    return [
+      _GeoCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DropdownButtonFormField<String>(
+              key: const ValueKey('fw-geo-scope'),
+              initialValue: state.scopes.any((item) => item.id == _fwScope)
+                  ? _fwScope
+                  : state.scopes.first.id,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Apply to',
+                prefixIcon: Icon(Icons.devices_other_rounded),
+              ),
+              items: state.scopes
+                  .map(
+                    (scope) => DropdownMenuItem(
+                      value: scope.id,
+                      child: Text(scope.label, overflow: TextOverflow.ellipsis),
+                    ),
+                  )
+                  .toList(),
+              onChanged: _fwSaving ? null : _setFirewallaScope,
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<String>(
+              key: const ValueKey('fw-geo-type'),
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 'country', label: Text('Country')),
+                ButtonSegment(value: 'region', label: Text('Region')),
+              ],
+              selected: {_fwType},
+              onSelectionChanged: _fwSaving
+                  ? null
+                  : (selection) => _setFirewallaType(selection.first),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile.adaptive(
+              key: const ValueKey('fw-geo-enabled'),
+              contentPadding: EdgeInsets.zero,
+              secondary: Icon(
+                Icons.public_off_rounded,
+                color: _fwEnabled ? colors.primary : colors.onSurfaceVariant,
+              ),
+              title: Text(
+                _fwDirty
+                    ? (_fwEnabled
+                          ? 'Enable protection · Pending'
+                          : 'Pause protection · Pending')
+                    : _fwEnabled
+                    ? 'Protection enabled'
+                    : 'Protection off',
+              ),
+              subtitle: Text('Outbound $typeLabel blacklist'),
+              value: _fwEnabled,
+              onChanged: _fwSaving ? null : _setFirewallaEnabled,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _fwCoverageText(),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (showEditor) ...[
+        const SizedBox(height: 14),
+        _GeoCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Blocked ${_fwType == 'region' ? 'Regions' : 'Countries'}',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                key: const ValueKey('fw-geo-select'),
+                onPressed: _fwSaving || !_fwEnabled
+                    ? null
+                    : _chooseFirewallaTargets,
+                icon: const Icon(Icons.flag_outlined),
+                label: Text('Select $noun · ${_fwTargets.length}'),
+              ),
+              if (_fwTargets.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final code in _fwTargets.toList()..sort())
+                      InputChip(
+                        label: Text(
+                          '${_fwTargetLabel(state, code)}'
+                          '${!_fwDirty && rows.any((rule) => rule.target == code && rule.disabled) ? ' · Paused' : ''}',
+                        ),
+                        onDeleted: _fwSaving || !_fwEnabled
+                            ? null
+                            : () => setState(() {
+                                _fwTargets.remove(code);
+                                _fwDirty = true;
+                              }),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                !_fwEnabled
+                    ? 'Turning protection off keeps this list for later.'
+                    : over
+                    ? 'Too many selections. The router supports 128 custom rules in total.'
+                    : 'Applying enables every selection, including paused entries, and removes unselected entries in this list.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: over && _fwEnabled ? colors.error : colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      key: const ValueKey('fw-geo-reset'),
+                      onPressed: _fwSaving || !_fwDirty
+                          ? null
+                          : () => setState(() => _resetFirewallaDraft(state)),
+                      child: const Text('Reset'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      key: const ValueKey('fw-geo-apply'),
+                      onPressed: canApply ? _applyFirewalla : null,
+                      child: Text(_fwSaving ? 'Applying' : 'Apply changes'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+      const SizedBox(height: 14),
+      _GeoCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Router Status',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '$active of ${rows.length} $typeLabel rules enabled for $scopeLabel. '
+              '${emptyGroup ? 'Empty group — no traffic affected. ' : ''}'
+              '${state.items.length} / 128 custom rules used.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 6),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 4),
+              title: const Text('GeoIP data and rule priority'),
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Local January 2020 GeoIP data may be outdated. VPNs, shared hosting and unmapped addresses can affect results. Device rules take priority over groups, then firewall rules. At equal priority, allow wins. Country and region lists work independently.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ];
   }
 
   Widget _buildContent() {
@@ -625,6 +1082,147 @@ class _GeoCountryPickerState extends State<_GeoCountryPicker> {
                 icon: const Icon(Icons.check_rounded),
                 label: Text(
                   _selected.isEmpty ? 'Done' : 'Done (${_selected.length})',
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GeoCatalogPicker extends StatefulWidget {
+  final String title;
+  final Map<String, String> names;
+  final Set<String> initialSelection;
+
+  const _GeoCatalogPicker({
+    required this.title,
+    required this.names,
+    required this.initialSelection,
+  });
+
+  @override
+  State<_GeoCatalogPicker> createState() => _GeoCatalogPickerState();
+}
+
+class _GeoCatalogPickerState extends State<_GeoCatalogPicker> {
+  final _searchController = TextEditingController();
+  late Set<String> _selected;
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = {...widget.initialSelection};
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _query.trim().toLowerCase();
+    final entries = widget.names.entries
+        .where(
+          (entry) =>
+              query.isEmpty ||
+              entry.value.toLowerCase().contains(query) ||
+              entry.key.toLowerCase().contains(query),
+        )
+        .toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * 0.88,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _selected.isEmpty
+                      ? null
+                      : () => setState(_selected.clear),
+                  child: const Text('Clear'),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: TextField(
+              controller: _searchController,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'Search by name or code',
+                prefixIcon: Icon(Icons.search_rounded),
+              ),
+              onChanged: (value) => setState(() => _query = value),
+            ),
+          ),
+          Expanded(
+            child: entries.isEmpty
+                ? const Center(child: Text('No matches found.'))
+                : ListView.builder(
+                    itemCount: entries.length,
+                    itemBuilder: (context, index) {
+                      final entry = entries[index];
+                      final selected = _selected.contains(entry.key);
+                      return CheckboxListTile(
+                        value: selected,
+                        title: Text(entry.value),
+                        secondary: entry.key.length <= 3
+                            ? SizedBox(
+                                width: 40,
+                                child: Text(
+                                  entry.key.toUpperCase(),
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              )
+                            : null,
+                        onChanged: (value) {
+                          setState(() {
+                            if (value == true) {
+                              _selected.add(entry.key);
+                            } else {
+                              _selected.remove(entry.key);
+                            }
+                          });
+                        },
+                      );
+                    },
+                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.of(context).pop(_selected),
+                icon: const Icon(Icons.check_rounded),
+                label: Text(
+                  _selected.isEmpty ? 'Done' : 'Done · ${_selected.length} selected',
                 ),
               ),
             ),

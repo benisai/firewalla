@@ -48,6 +48,7 @@ import 'package:openwalla/utils/http_client_manager.dart';
 import 'package:openwalla/utils/device_identity.dart';
 import 'package:openwalla/utils/device_firewall_state.dart';
 import 'package:openwalla/utils/geo_blocking.dart';
+import 'package:openwalla/data/geo_countries.dart';
 import 'package:openwalla/utils/logger.dart';
 import 'package:openwalla/utils/rpc_result.dart';
 import 'package:openwalla/services/device_access_service.dart';
@@ -1653,6 +1654,58 @@ class VpnRoutingSettings {
     defaultVpn: true,
     strictVPN: false,
     rules: [],
+  );
+}
+
+class GeoBlockingScope {
+  final String id;
+  final String label;
+  final int? memberCount;
+
+  const GeoBlockingScope({
+    required this.id,
+    required this.label,
+    this.memberCount,
+  });
+}
+
+class GeoBlockingRule {
+  final String uid;
+  final String scope;
+  final String type;
+  final String target;
+  final bool disabled;
+
+  const GeoBlockingRule({
+    required this.uid,
+    required this.scope,
+    required this.type,
+    required this.target,
+    required this.disabled,
+  });
+}
+
+class GeoBlockingState {
+  final int revision;
+  final List<GeoBlockingRule> items;
+  final Map<String, String> countries;
+  final Map<String, String> regions;
+  final List<GeoBlockingScope> scopes;
+
+  const GeoBlockingState({
+    required this.revision,
+    required this.items,
+    required this.countries,
+    required this.regions,
+    required this.scopes,
+  });
+
+  static const empty = GeoBlockingState(
+    revision: 0,
+    items: [],
+    countries: {},
+    regions: {},
+    scopes: [],
   );
 }
 
@@ -4374,6 +4427,198 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
                 'echo "banIP geo-blocking disabled."',
       onOutput: onOutput,
     );
+  }
+
+  Future<GeoBlockingState> fetchFirewallaGeoBlocking() async {
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      return GeoBlockingState.empty;
+    }
+    try {
+      final snapshot = await _firewallaApi!.snapshot();
+      _firewallaSnapshot = snapshot;
+      final policies = snapshot.raw['policies'];
+      final policyMap = policies is Map ? policies : const {};
+      final custom = policyMap['custom'];
+      final customMap = custom is Map ? custom : const {};
+      final revision = customMap['revision'] is num
+          ? (customMap['revision'] as num).round()
+          : 0;
+      final items = <GeoBlockingRule>[];
+      final rawItems = customMap['items'];
+      if (rawItems is List) {
+        for (final raw in rawItems.whereType<Map>()) {
+          final uid = raw['uid']?.toString() ?? '';
+          if (uid.isEmpty) continue;
+          items.add(
+            GeoBlockingRule(
+              uid: uid,
+              scope: raw['scope']?.toString() ?? '',
+              type: raw['type']?.toString() ?? '',
+              target: raw['target']?.toString() ?? '',
+              disabled: raw['disabled'] == true,
+            ),
+          );
+        }
+      }
+      final catalogRaw = snapshot.raw['catalog'];
+      final catalog = catalogRaw is Map ? catalogRaw : const {};
+      final countries = <String, String>{};
+      final countriesRaw = catalog['countries'];
+      if (countriesRaw is Map) {
+        for (final entry in countriesRaw.entries) {
+          final key = entry.key.toString().toUpperCase();
+          final name = entry.value?.toString().trim() ?? '';
+          if (key.isNotEmpty && name.isNotEmpty) countries[key] = name;
+        }
+      }
+      if (countries.isEmpty) {
+        for (final country in geoCountries) {
+          countries[country.code] = country.name;
+        }
+      }
+      final regions = <String, String>{};
+      final regionsRaw = catalog['regions'];
+      if (regionsRaw is Map) {
+        for (final entry in regionsRaw.entries) {
+          final key = entry.key.toString();
+          final name = entry.value?.toString().trim() ?? '';
+          if (key.isNotEmpty && name.isNotEmpty) regions[key] = name;
+        }
+      }
+      final scopes = <GeoBlockingScope>[
+        const GeoBlockingScope(
+          id: 'firewall',
+          label: 'Firewall · All devices',
+        ),
+      ];
+      final seenScopes = <String>{'firewall'};
+      final groupsRaw = policyMap['groups'];
+      final groups = groupsRaw is Map ? groupsRaw['items'] : null;
+      if (groups is List) {
+        for (final group in groups.whereType<Map>()) {
+          final uid = group['uid']?.toString() ?? '';
+          if (uid.isEmpty) continue;
+          final id = 'tag:$uid';
+          if (!seenScopes.add(id)) continue;
+          final members = group['members'];
+          scopes.add(
+            GeoBlockingScope(
+              id: id,
+              label: 'Group · ${group['name'] ?? 'Group'}',
+              memberCount: members is List ? members.length : 0,
+            ),
+          );
+        }
+      }
+      final lanUuids = snapshot.interfaces
+          .where((iface) => (iface.type ?? '').toLowerCase() == 'lan')
+          .map((iface) => iface.uuid)
+          .whereType<String>()
+          .toSet();
+      final deviceMacs = <String>{};
+      for (final device in snapshot.devices) {
+        final mac = device.mac.toUpperCase();
+        if (mac.isEmpty) continue;
+        if (device.intf != null &&
+            lanUuids.isNotEmpty &&
+            !lanUuids.contains(device.intf)) {
+          continue;
+        }
+        if (!seenScopes.add(mac)) continue;
+        deviceMacs.add(mac);
+        scopes.add(
+          GeoBlockingScope(
+            id: mac,
+            label: '${device.displayName} · $mac',
+          ),
+        );
+      }
+      final savedRaw = snapshot.raw['savedNames'];
+      final savedNames = <String, String>{};
+      if (savedRaw is Map) {
+        for (final entry in savedRaw.entries) {
+          final key = entry.key.toString().toUpperCase();
+          final name = entry.value?.toString().trim() ?? '';
+          if (key.isNotEmpty && name.isNotEmpty) savedNames[key] = name;
+        }
+      }
+      for (final mac in snapshot.approved) {
+        if (!seenScopes.add(mac)) continue;
+        scopes.add(
+          GeoBlockingScope(
+            id: mac,
+            label: '${savedNames[mac] ?? 'Offline'} · $mac',
+          ),
+        );
+      }
+      return GeoBlockingState(
+        revision: revision,
+        items: items,
+        countries: countries,
+        regions: regions,
+        scopes: scopes,
+      );
+    } catch (error, stack) {
+      Logger.warning('Firewalla geo-blocking fetch failed: $error');
+      Logger.debug('Firewalla geo-blocking stack: $stack');
+      return GeoBlockingState.empty;
+    }
+  }
+
+  Future<void> saveFirewallaGeoBlocking({
+    required String scope,
+    required String type,
+    required bool enabled,
+    required List<String> targets,
+  }) async {
+    if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      throw StateError('Firewalla session is not available.');
+    }
+    final api = _firewallaApi!;
+    final snapshot = await api.snapshot();
+    final policies = snapshot.raw['policies'];
+    final custom = policies is Map ? policies['custom'] : null;
+    final customMap = custom is Map ? custom : const {};
+    final revision = customMap['revision'] is num
+        ? (customMap['revision'] as num).round()
+        : 0;
+    final Map<String, dynamic> body;
+    if (enabled) {
+      body = {
+        'revision': revision,
+        'scope': scope,
+        'geography': type,
+        'targets': targets,
+      };
+    } else {
+      final rawItems = customMap['items'];
+      final uids = <String>[];
+      if (rawItems is List) {
+        for (final raw in rawItems.whereType<Map>()) {
+          if (raw['scope']?.toString() != scope ||
+              raw['type']?.toString() != type) {
+            continue;
+          }
+          final uid = raw['uid']?.toString() ?? '';
+          if (uid.isNotEmpty && !uids.contains(uid)) uids.add(uid);
+        }
+      }
+      if (uids.isEmpty) {
+        throw StateError('No saved $type rules to pause for this selection.');
+      }
+      body = {'revision': revision, 'uids': uids, 'operation': 'disable'};
+    }
+    try {
+      await api.post('/v1/policy/rules', body);
+    } on FirewallaApiException catch (error) {
+      throw StateError(error.message);
+    }
+    _firewallaSnapshot = await api.snapshot();
+    notifyListeners();
   }
 
   Future<OpenwallaQuarantineSnapshot> fetchQuarantineSnapshot({

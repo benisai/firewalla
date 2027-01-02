@@ -51,3 +51,5 @@ The roadmap lives at [`../roadmap.md`](../roadmap.md).
 - [Fix — Firewalla device quarantine matches local web UI APIs](fix-firewalla-quarantine.md)
 
 - [Fix — Dashboard Network card LAN counter label](fix-network-card-lan-label.md)
+
+- [Feature — Firewalla Geo-Blocking wiring](feat-firewalla-geo-blocking.md)
