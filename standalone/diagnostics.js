@@ -3,7 +3,7 @@
 const fs=require('node:fs');
 const {createHash}=require('node:crypto');
 const {isIPv4,isIPv6}=require('node:net');
-const {Address4}=require('ip-address');
+const {Address4,Address6}=require('ip-address');
 const {portInRange}=require('../alarm/PolicyMatch');
 const {validMac,orderedManual}=require('./policies');
 const rules=require('./custom-rules');
@@ -22,10 +22,11 @@ function valid(q) {
 function trace(q,state,manual,now=Date.now()) {
   if (!valid(q)) throw Error('Invalid connection');
   const {mac,ip,protocol,port}=q;
-  const six=isIPv6(ip),address=six?null:new Address4(ip);
+  const six=isIPv6(ip),address=six?new Address6(ip):new Address4(ip);
   const matches=[],notes=[];
   const add=(source,action,detail)=>matches.push({source,action,detail});
-  const target=t=>!t || !six && (t.includes('/')?address.isInSubnet(new Address4(t)):ip===t);
+  const target=t=>!t || (six===t.includes(':') &&
+    address.isInSubnet(six?new Address6(t):new Address4(t)));
   const service=(proto,range)=>(!proto || proto==='any' || proto===protocol) &&
     (!range || portInRange(String(range),port));
   const auto=state.auto;
@@ -45,7 +46,7 @@ function trace(q,state,manual,now=Date.now()) {
     }
     notes.push('Simulates routed IPv6 only. IPv4 address exceptions do not apply.');
     if (require('./ipv6').restricted(state).some(line=>line.includes(' '+mac+' ')))
-      add('IPv6 forwarding guard','block','A domain or application policy keeps this device on IPv4');
+      add('IPv6 forwarding guard','block','Waiting for IPv6 DNS data for a blocked domain or application');
   }
   if (state.quarantined?.includes(mac)) add('Quarantine','block','Device isolated');
   else if (auto?.enabled?!auto.approved.includes(mac):auto?.pending.includes(mac))
@@ -73,8 +74,8 @@ function trace(q,state,manual,now=Date.now()) {
       if (country===undefined) country=rules.geo.country(ip,state.geoVersion);
       if ((r.type==='country'?country:rules.geo.catalog.membership[country])!==r.target) continue;
     } else {
-      if (six && r.type!=='port') continue;
-      const targets=rules.destinations(r,cache);
+      if (r.type==='ip' && six!==r.target.includes(':')) continue;
+      const targets=rules.destinations(r,cache,six);
       if (!targets.length) {
         notes.push(source+' · No active address for '+r.target);
         continue;

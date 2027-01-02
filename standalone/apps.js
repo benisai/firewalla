@@ -103,21 +103,34 @@ function discover(rules,groups,cache,rows,now) {
   }
   return seen;
 }
+// Match global unicast AAAA answers only. Exclude documentation and
+// transition space from application discovery, just as IPv4 excludes LANs.
+const {BlockList,isIPv6}=require('node:net');
+const excluded6=new BlockList();
+for (const [prefix,len] of [['2001:db8::',32],['2001::',32],['2002::',16],['3fff::',20]])
+  excluded6.addSubnet(prefix,len,'ipv6');
+const public6=ip=>isIPv6(ip)&&/^[23][a-f0-9]{3}:[a-f0-9:]+$/i.test(ip)&&!excluded6.check(ip,'ipv6');
+function pending6(r,cache) {
+  const names=r.type==='domain'?[r.target]:managed(r)?hosts(r,cache):[];
+  return names.some(h=>!Array.isArray(cache[h]?.ips6)||(cache[h].stale6&&!cache[h].ips6.length));
+}
 function describe(state,cache) {
   const result={};
   for (const r of state?.items||[]) {
     if (!managed(r)||r.disabled) continue;
     const names=hosts(r,cache);
-    const resolved=names.filter(h=>!cache[h]?.stale && cache[h]?.ips?.some(ip=>publicAddress(ip,{}))).length;
-    result[r.uid]={resolved,total:names.length,addresses:targets(r,cache).length};
+    const resolved=names.filter(h=>(!cache[h]?.stale && cache[h]?.ips?.some(ip=>publicAddress(ip,{}))) ||
+      (!cache[h]?.stale6 && cache[h]?.ips6?.some(public6))).length;
+    const v4=targets(r,cache).length,v6=targets(r,cache,true).length;
+    result[r.uid]={resolved,total:names.length,addresses:v4+v6,v4,v6,pending6:pending6(r,cache)};
   }
   return result;
 }
-function targets(r,cache) {
+function targets(r,cache,six=false) {
   const ips=new Set();
   const interfaces={};
-  for (const host of hosts(r,cache)) for (const ip of cache[host]?.ips||[])
-    if (publicAddress(ip,interfaces)) ips.add(ip);
+  for (const host of hosts(r,cache)) for (const ip of cache[host]?.[six?'ips6':'ips']||[])
+    if (six?public6(ip):publicAddress(ip,interfaces)) ips.add(ip);
   return [...ips].sort();
 }
-module.exports={classify,catalog,describe,managed,selected,extraLimit,hosts,observations,discover,targets};
+module.exports={pending6,classify,catalog,describe,managed,selected,extraLimit,hosts,observations,discover,targets};

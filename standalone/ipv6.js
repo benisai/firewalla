@@ -48,27 +48,31 @@ function prepare() {
   }
 }
 
-// Preserve the IPv4 compiler's ordering, MAC scopes, port exceptions and
-// statistic identities. Only translate a known destination set from this snapshot.
+// Keep manual MAC/service controls from the original policy chain. Rebuild
+// tagged custom rules from the same snapshot in priority order: an AAAA-only
+// rule has no IPv4 line to mirror and must still precede broader exceptions.
 function policies(input,status={}) {
-  const geo=require('./geo'),names=new Map();
-  const digest=status.geoData?.digest6;
+  const custom=require('./custom-rules'),digest=status.geoData?.digest6;
+  const names=new Set();
   if (digest) for (const r of status.custom.items) {
-    if (geo.managed(r)&&!r.disabled&&r.direction!=='inbound')
-      names.set(geo.setName(r,status.geoVersion),geo.setName(r,digest,true));
+    if (custom.geo.managed(r)&&!r.disabled&&r.direction!=='inbound')
+      names.add(custom.geo.setName(r,status.geoVersion));
   }
-  return input.split('\n').filter(l=>l.startsWith('-A FIREWALLA_POLICY ')&&
-    !/ -(?:s |d )/.test(l)&&/ -j (DROP|RETURN)$/.test(l))
-    .flatMap(line=>{
-      if (line.includes(' -m set ')) {
-        const name=line.match(/--match-set (fw_geo_\w+) dst /)?.[1];
-        if (!name||!digest) return [];
-        if (!names.has(name)) throw Error('Unexpected geographic policy set');
-        line=line.replace(name,names.get(name));
-      }
-      return [line.replace('FIREWALLA_POLICY','FW6_POLICY')
-        .replace(/--comment "?ow_([a-f0-9]{16})(?:_[a-f0-9]{12})?"? /,'--comment ow_$1 ')];
-    });
+  const lines=[];
+  for (const line of input.split('\n')) {
+    if (!line.startsWith('-A FIREWALLA_POLICY ')||/ -(?:s |d )/.test(line)||!/ -j (DROP|RETURN)$/.test(line)) continue;
+    if (line.includes(' -m set ')) {
+      const name=line.match(/--match-set (fw_geo_\w+) dst /)?.[1];
+      if (digest&&name&&!names.has(name)) throw Error('Unexpected geographic policy set');
+      continue;
+    }
+    if (digest&&/--comment "?ow_[a-f0-9]{16}/.test(line)) continue;
+    lines.push(line.replace('FIREWALLA_POLICY','FW6_POLICY')
+      .replace(/--comment "?ow_([a-f0-9]{16})(?:_[a-f0-9]{12})?"? /,'--comment ow_$1 '));
+  }
+  if (!digest) return lines;
+  return lines.concat(custom.expand(status.custom,status.groups,status.addresses||{},
+    require('./policies').validMac,true,digest,true));
 }
 // Inbound traffic carries the upstream MAC. IPv4 reservations cannot
 // identify SLAAC clients. Apply only explicit firewall-wide source blocks.
@@ -91,12 +95,15 @@ function incoming(wan,status) {
     '-A FW6_HOST -i '+wan+' -p ipv6-icmp -j RETURN');
   return rows;
 }
-function restricted({geoData,custom={items:[]},groups={items:[]}}) {
+function restricted({geoData,addresses={},custom={items:[]},groups={items:[]}}) {
   const macs=new Set();
   for (const r of custom.items) {
     if (r.disabled||r.action!=='block'||['ip','port'].includes(r.type)) continue;
     // Preserve the old device guard until the first dual-stack policy commit.
     if ((geoData?.digest6||r.scope==='firewall'||r.direction==='inbound') && ['country','region'].includes(r.type)) continue;
+    // Only guard a blocked name with neither a verified negative answer
+    // nor usable saved AAAA data. Never widen an allow after DNS failure.
+    if (geoData?.digest6 && !require('./apps').pending6(r,addresses)) continue;
     const members=r.scope.startsWith('tag:')?groups.items.find(g=>'tag:'+g.uid===r.scope)?.members||[]:[r.scope];
     for (const mac of members) macs.add(mac);
   }

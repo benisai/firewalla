@@ -7,6 +7,8 @@
 - [x] 12A. [Blocked Traffic](../CHG-NOTES/phase-12a-blocked-traffic.md) with local history, device and direction filters, sample limits and collection status.
 - [x] 12B. [Bidirectional IPv4 Geo-Blocking](../CHG-NOTES/phase-12b-geo-blocking.md) for WAN services, forwarded destinations and reserved clients.
 - [x] 12C. [IPv6 countries and regions](../CHG-NOTES/phase-12c-ipv6-geo.md) with daily updates, outbound device, group and firewall rules, firewall-wide inbound rules, counters and diagnostics.
+- [x] 12D. [IPv6 destinations](../CHG-NOTES/phase-12d-ipv6-destinations.md) for IP, hostname, app and category rules, with per-family DNS status and diagnostics.
+- [ ] Verify a real IPv6 rule, unrelated traffic, DNS rotation, stale allows, recovery and reboot on Ubuntu.
 - [ ] Verify IPv6 source and destination blocks, DHCPv6 renewal, return traffic, counters and reboot on a routed Ubuntu network.
 - [ ] Verify Geo-Blocking against a real WAN and port forward on Ubuntu, including established replies, SSH, VLAN reservations, standby WAN and reboot.
 - [ ] Verify real inbound and outbound samples, firewall audit, chain cleanup, API permissions and history after reboot on Ubuntu.

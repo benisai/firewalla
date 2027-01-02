@@ -35,7 +35,7 @@ function resolve(p,cache,query,now) {
     const answers=query(names);
     return Object.fromEntries(names.map(name=>[name,(answers[name]||[]).filter(ip=>publicAddress(ip,{}))]));
   });
-  const result=refresh({items},cache,safeQuery,now);
+  const result=refresh({items},cache,safeQuery,now,undefined,undefined,false);
   for (const entry of Object.values(result)) {
     entry.ips=entry.ips.filter(ip=>publicAddress(ip,{}));
     if (!entry.ips.length) entry.stale=true;

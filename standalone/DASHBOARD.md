@@ -662,18 +662,18 @@ On a confirmed router, upgrade with `sudo bash install-firewalla-ubuntu.sh --rul
 Open **Rules → New rule**, choose a device or group, then select Block or Allow.
 Save applies enabled rules immediately. The JSON preview below the live table remains a draft.
 
-- **IPv4** accepts a single address or a network such as `192.0.2.0/24`. Use the network address.
+- **IP** accepts an IPv4 or IPv6 host or a prefix such as `192.0.2.0/24` or `2001:db8::/48`. Use the network address.
 - **Port** accepts one destination port or an inclusive range such as `8000-8080`. Any protocol with
   a port matches TCP and UDP. A port may also narrow an IP or hostname rule.
 - **Exact hostname** accepts a DNS name such as `www.example.com`. Enter each subdomain separately.
-  The router checks A records every minute. Shared IPs can affect unrelated sites, including when
+  The router checks A and AAAA records every minute. Shared IPs can affect unrelated sites, including when
   using Allow. Clients receiving different answers can miss the rule. Check the addresses and
   status in the table. Awaiting DNS means no current match. Using saved IPs means a stale block.
 
 Manual pauses, schedules, quarantine, DNS protections and administrator rules retain priority.
 Within the live list, device rules precede group rules. At the same scope level an allow wins.
 Group membership updates apply automatically. A deleted group's rules stay inactive until
-reassigned or deleted. The rules cover routed outbound IPv4 traffic, excluding access to the
+reassigned or deleted. The rules cover routed outbound IPv4 and IPv6 traffic, excluding access to the
 router itself and direct traffic between clients on the same LAN.
 
 ### Application and category blocking
@@ -685,9 +685,15 @@ all ports. Disable or delete it from the live table to restore the previous poli
 
 The local catalog covers only the listed apps. The router resolves the bundled hostnames and
 checks recent Zeek flows for additional matching names every minute. The table shows the
-number of resolved names and distinct blocked IPv4 addresses. **Partial DNS** means some names
+number of resolved names and distinct blocked IPv4 and IPv6 addresses. **Partial DNS** means some names
 did not resolve. **Using saved IPs** indicates cached addresses. **Awaiting DNS** means no
-addresses are currently blocked by that rule.
+specific addresses are currently blocked by that rule.
+
+**IPv6 restricted pending DNS** means a blocked name could not be checked
+and has no usable saved AAAA answer. The affected devices temporarily stay
+on IPv4. A successful lookup with no IPv6 addresses clears this restriction.
+During a DNS failure, saved block addresses remain in effect and stale allow
+addresses become inactive. The two address families refresh independently.
 
 These are IP-based controls. Apps may still work over alternate endpoints, tunnels or
 different DNS answers. Shared CDN addresses can interrupt unrelated sites. Test with one
@@ -889,8 +895,8 @@ the default. Upgrading alone leaves IPv6 forwarding off.
    match and saved rules can resume if the old prefix returns.
 
 Device pauses, schedules, enforced quota blocks and compatible service rules
-apply to IPv6. Clients with Family Protect, SafeSearch, domain or app
-blocks use IPv4 to retain filtering. Inter-LAN grants on the VLAN page also
+apply to IPv6. Family Protect and SafeSearch can keep clients on IPv4. Domain and app
+blocks target individual IPv6 destinations when DNS data is available. Inter-LAN grants on the VLAN page also
 apply to participating IPv6 networks. WAN failover, WAN preferences and
 IPv4 threat address lists remain IPv4-specific.
 

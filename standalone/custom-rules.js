@@ -4,10 +4,11 @@ const fs=require('node:fs');
 const geo=require('./geo');
 const apps=require('./apps');
 const {execFileSync}=require('node:child_process');
-const {isIPv4}=require('node:net');
-const {Address4}=require('ip-address');
+const {isIPv4,isIPv6}=require('node:net');
+const {Address4,Address6}=require('ip-address');
+const ipv6=require('../firerouter/core/ipv6');
 const {isLocalDomainSuffixValid,isReservedLocalHostname}=require('../util/domainRules');
-const {resolve4WithTimeout}=require('../net2/DomainLookup');
+const {resolve4WithTimeout,resolve6WithTimeout}=require('../net2/DomainLookup');
 const Policy=require('../alarm/PolicyCore');
 const {Rule}=require('../net2/Iptables');
 const empty={revision:0,items:[]};
@@ -40,8 +41,8 @@ function validate(v) {
   } else if (v.type==='port') {
     if (!v.port || t!=='') throw Error('Expected port');
   } else if (v.type==='ip') {
-    if (!isIPv4(t) && !(/^[0-9.]+\/(?:[0-9]|[12]\d|3[0-2])$/.test(t) && isIPv4(t.split('/')[0]) &&
-        new Address4(t).startAddress().correctForm()===t.split('/')[0])) throw Error('Invalid IPv4 address or subnet');
+    if (!ipv6.destination(t) && !isIPv4(t) && !(/^[0-9.]+\/(?:[0-9]|[12]\d|3[0-2])$/.test(t) && isIPv4(t.split('/')[0]) &&
+        new Address4(t).startAddress().correctForm()===t.split('/')[0])) throw Error('Invalid IPv4 or IPv6 address or subnet');
   } else if (v.type!=='domain' || !isLocalDomainSuffixValid(t) || isReservedLocalHostname(t) ||
       !/^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(t) || /(^|\.)-|-(\.|$)|\.(local|lan|arpa|localhost)$/.test(t))
     throw Error('Expected a hostname');
@@ -109,25 +110,31 @@ function change(state,edit,groups,known,validMac) {
 
 // Resolve in parallel through the router's unfiltered upstream path, including
 // its configured DoH provider. Never fall back to an external bootstrap DNS.
-async function resolve(names,gateway) {
+async function resolve(names,gateway,dual) {
   if (!isIPv4(gateway)) throw Error('Expected router IPv4 address');
   const resolver=new (require('node:dns').promises.Resolver)({timeout:1500,tries:1});
   resolver.setServers([gateway+':1053']);
-  const entries=await Promise.all(names.map(async name=>[name,await resolve4WithTimeout(
-    d=>resolver.resolve4(d+'.'),name,3000)]));
+  const entries=await Promise.all(names.map(async name=>{
+    const [ips,ips6]=await Promise.all([
+      resolve4WithTimeout(d=>resolver.resolve4(d+'.'),name,3000),
+      dual && resolve6WithTimeout(d=>resolver.resolve6(d+'.'),name,3000)
+    ]);
+    return [name,dual?{ips,ips6}:ips];
+  }));
   resolver.cancel();
   return Object.fromEntries(entries);
 }
-function lookup(names) {
-  const input=JSON.stringify(names);
+function lookup(names,dual=false) {
+  const input=JSON.stringify({names,dual});
   return JSON.parse(execFileSync(process.execPath,['--no-addons',__filename],{input,timeout:5000,encoding:'utf8'}));
 }
 if (require.main===module) {
   const gateway=JSON.parse(fs.readFileSync('/run/firewalla-dns-policy/owner.json','utf8')).gateway;
-  resolve(JSON.parse(fs.readFileSync(0,'utf8')),gateway).then(result=>process.stdout.write(JSON.stringify(result)));
+  const {names,dual}=JSON.parse(fs.readFileSync(0,'utf8'));
+  resolve(names,gateway,dual).then(result=>process.stdout.write(JSON.stringify(result)));
 }
 
-function refresh(state,cache,query,now,groups={items:[]},rows=[]) {
+function refresh(state,cache,query,now,groups={items:[]},rows=[],dual=true) {
   const names=[...new Set(state.items.filter(r=>!r.disabled&&r.type==='domain').map(r=>r.target))];
   if (names.length>32) throw Error('Too many hostnames');
   const enabled=state.items.filter(r=>apps.managed(r)&&!r.disabled);
@@ -139,14 +146,22 @@ function refresh(state,cache,query,now,groups={items:[]},rows=[]) {
   for (const name of [...seeds,...learned]) if (!names.includes(name)) names.push(name);
   let answers={};
   if (query && names.length) {
-    try { answers=query(names); } catch { console.error('Custom DNS lookup unavailable'); }
+    try { answers=query(names,dual); } catch { console.error('Custom DNS lookup unavailable'); }
   }
   const next={};
   for (const name of names) {
-    const ips=[...new Set(answers[name]||[])].filter(isIPv4).sort();
+    const answer=answers[name];
+    const ips=[...new Set(Array.isArray(answer)?answer:answer?.ips||[])].filter(isIPv4).sort();
     const previous=cache[name]||{ips:[],at:null};
     next[name]=ips.length && ips.length<=16 ? {ips,at:now,stale:false} :
       query?{...previous,stale:true}:{...previous};
+    if (dual && query) {
+      const list=Array.isArray(answer)?answer.filter(isIPv6):answer?.ips6;
+      const ok=Array.isArray(list)&&list.length<=16&&list.every(ip=>isIPv6(ip)&&ipv6.destination(ip));
+      // Never let a fresh A response erase the last working AAAA block.
+      next[name].ips6=ok&&list.length?[...new Set(list.map(ip=>new Address6(ip).correctForm()))].sort():previous.ips6||[];
+      next[name].stale6=!ok||(!list.length&&next[name].ips6.length>0);
+    }
     if (seen[name]) next[name].seen=seen[name].seen;
     else delete next[name].seen;
   }
@@ -177,25 +192,27 @@ function orderedRules(state,groups,validMac) {
   return ordered.sort((a,b)=>a.priorityCompare(b));
 }
 
-function destinations(r,cache) {
-  if (apps.managed(r)) return apps.targets(r,cache);
+function destinations(r,cache,six=false) {
+  if (apps.managed(r)) return apps.targets(r,cache,six);
+  if (r.type==='ip' && r.target.includes(':')!==six) return [];
   if (r.type!=='domain') return [r.target];
   const record=cache[r.target];
-  return !record || (record.stale&&!r.isBlockAction())?[]:record.ips;
+  if (!record || ((six?record.stale6:record.stale)&&!r.isBlockAction())) return [];
+  return (six?record.ips6:record.ips)||[];
 }
 
-function expand(state,groups,cache,validMac,tag=false,geoVersion) {
+function expand(state,groups,cache,validMac,tag=false,geoVersion,six=false) {
   const lines=[];
   const ids=tag && new Map(state.items.map(r=>[r.uid,require('./rule-stats').identity(r)]));
   for (const r of orderedRules(state,groups,validMac)) {
     if (direction(r)==='inbound') continue;
-    const targets=destinations(r,cache);
+    const targets=destinations(r,cache,six);
     const protocols=r.protocol!=='any'?[r.protocol]:r.port?['tcp','udp']:[null];
     for (const mac of r.members) for (const target of targets) for (const proto of protocols) {
-      const rule=new Rule().chn('FIREWALLA_POLICY');
+      const rule=new Rule().fam(six?6:4).chn(six?'FW6_POLICY':'FIREWALLA_POLICY');
       if (mac!==null) rule.mdl('mac','--mac-source '+mac);
-      if (r.type==='domain' && !isIPv4(target)) throw Error('Invalid mapping');
-      if (geo.managed(r)) rule.set(geo.setName(r,geoVersion),'dst');
+      if (r.type==='domain' && !(six?isIPv6(target)&&ipv6.destination(target):isIPv4(target))) throw Error('Invalid mapping');
+      if (geo.managed(r)) rule.set(geo.setName(r,geoVersion,six),'dst');
       else if (target) rule.dst(target);
       if (proto) rule.pro(proto);
       if (r.port) rule.dport(r.port.replace('-',':'));

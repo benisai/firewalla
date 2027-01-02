@@ -105,4 +105,13 @@ function active(plan,s,addresses,online) {
 function matches(p,host) {
   return !!p&&host!==p.gateway&&new Address6(host).isInSubnet(new Address6(p.network))&&host!==p.network.split('/')[0];
 }
-module.exports={empty,check,networks,files,active,matches};
+// Destination rules can cover any aligned prefix, including the default
+// route. Keep the stricter delegation and WAN address checks separate.
+function destination(value) {
+  if (typeof value!=='string'||!/^([0-9a-f:]+)(?:\/(?:0|[1-9]\d{0,2}))?$/i.test(value)) return false;
+  const [ip,len='128']=value.split('/');
+  if (!isIPv6(ip)||Number(len)>128) return false;
+  const address=new Address6(value);
+  return address.startAddress().correctForm()===address.correctForm();
+}
+module.exports={empty,check,networks,files,active,matches,destination};

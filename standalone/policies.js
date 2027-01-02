@@ -292,7 +292,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const rows=action==='tick' && custom.items.some(r=>!r.disabled && customCore.apps.managed(r))?
     customCore.apps.observations(now):[];
   const addresses=customCore.refresh(custom,cache,query,now,groups,rows);
-  if (action==='init') for (const entry of Object.values(addresses)) entry.stale=true;
+  if (action==='init') for (const entry of Object.values(addresses)) entry.stale=entry.stale6=true;
   const threatMaps=intel.resolve(protect,previousMaps,protecting?lookup:query,now);
   if (action==='init') for (const record of Object.values(threatMaps)) record.stale=true;
   const ipsum=changingIsolation?current.ipsum:intel.feed(config,now);
@@ -303,7 +303,9 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     catch { console.error('Rule statistics unavailable. Keeping the last saved totals.'); }
   }
   const geoContext=changingIsolation?current.geoContext:incoming.context(custom,groups,config,validMac);
-  const same=action==='tick' && JSON.stringify(current.geoContext||null)===JSON.stringify(geoContext) && current.geoData?.digest6===customCore.geo.info().digest6 && current.geoVersion===customCore.geo.info().digest && current.statVersion===2 && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
+  // A-only snapshots and DNS timestamps must not hide AAAA-only changes.
+  const dns6=records=>JSON.stringify(Object.entries(records).map(([name,r])=>[name,r.ips6,r.stale6,r.seen]));
+  const same=dns6(cache)===dns6(addresses) && action==='tick' && JSON.stringify(current.geoContext||null)===JSON.stringify(geoContext) && current.geoData?.digest6===customCore.geo.info().digest6 && current.geoVersion===customCore.geo.info().digest && current.statVersion===2 && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
     JSON.stringify(oldLines)===JSON.stringify(lines);
   if (same && JSON.stringify(current.ipsum)===JSON.stringify(ipsum) && JSON.stringify(previousMaps)===JSON.stringify(threatMaps) && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
       JSON.stringify(cache)===JSON.stringify(addresses)) {
@@ -463,6 +465,15 @@ function main(action, arg) {
       scope:'tag:1',action:'block',disabled:false};
     const lines=customCore.expand({items:[example]},
       {items:[{uid:'1',members:['02:00:00:00:00:02']}]},{},validMac,true);
+    // Verify the actual IPv6 compiler, group expansion and /128 host matches
+    // inside the installer's isolated network namespace.
+    const test6={items:[{...example,target:'2001:db8::/64'},
+      {...example,uid:'2',type:'domain',target:'host.example',protocol:'tcp',port:'443'}]};
+    const rules6=customCore.expand(test6,{items:[{uid:'1',members:['02:00:00:00:00:02']}]},
+      {'host.example':{ips6:['2001:db8:1::1']}},validMac,true,undefined,true);
+    if (rules6.length!==3) throw Error('IPv6 rule expansion failed');
+    require('./ipv6').restore('*filter\n-N FW6_POLICY\n'+rules6.join('\n')+'\nCOMMIT\n');
+    for (const line of rules6) execFileSync('/usr/sbin/ip6tables',['-C',...line.slice(3).split(' ')]);
     apply(combined([],[],{},lines));
     if (stats.counters(execFileSync('/usr/sbin/iptables',['-nvxL','FIREWALLA_POLICY'],{encoding:'utf8'})).size!==1)
       throw Error('Rule counter self-test failed');

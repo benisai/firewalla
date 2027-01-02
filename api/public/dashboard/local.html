@@ -186,7 +186,7 @@
     <div class="bar"><h2>IPv6 routing</h2><button id="v6Refresh">Refresh</button></div>
     <p id="v6Status" role="status"></p>
     <div id="v6Networks"></div>
-    <p>Use a delegated prefix from the primary WAN or a separate prefix routed to this firewall. Each LAN gets a /64. DNS uses IPv4 by default. Optional IPv6 DNS uses the LAN resolver without per-device ad blocking overrides. Devices with family, SafeSearch, domain or app blocks stay on IPv4.</p>
+    <p>Use a delegated prefix from the primary WAN or a separate prefix routed to this firewall. Each LAN gets a /64. DNS uses IPv4 by default. Optional IPv6 DNS uses the LAN resolver without per-device ad blocking overrides. Family and SafeSearch protections can restrict IPv6. Domain and application blocks use IPv6 destinations once DNS is ready.</p>
     <form id="ipv6Form">
       <div class="bar">
         <label>Mode <select id="v6Mode"><option value="off">Off</option><option value="auto">DHCPv6 prefix delegation</option><option value="static">Static routed prefix</option></select></label>
@@ -1197,12 +1197,12 @@
       </div>
       <label>Applies to<select id="ruleScope" required></select></label>
       <label>Action<select id="ruleAction"><option value="block">Block</option><option value="allow">Allow</option></select></label>
-      <label>Match<select id="ruleType"><option value="app">Application</option><option value="category">Category</option><option value="country">Country or territory</option><option value="region">Region</option><option value="domain">Exact hostname</option><option value="ip">IPv4 address or subnet</option><option value="port">Port on any destination</option></select></label>
+      <label>Match<select id="ruleType"><option value="app">Application</option><option value="category">Category</option><option value="country">Country or territory</option><option value="region">Region</option><option value="domain">Exact hostname</option><option value="ip">IPv4 or IPv6 address or subnet</option><option value="port">Port on any destination</option></select></label>
       <label id="ruleDirectionLabel" hidden>Direction<select id="ruleDirection"><option value="outbound">Outbound</option><option value="inbound">Inbound</option><option value="bidirection">Both directions</option></select></label>
       <label id="catalogLabel" hidden><span id="catalogType">Application</span><select id="catalogTarget"></select></label>
       <p id="catalogHelp" hidden></p>
       <label id="targetLabel">Destination<input id="ruleTarget" maxlength="253" autocomplete="off"></label>
-      <p id="domainHelp">Matches resolved IPv4 addresses, refreshed every minute. Shared IPs may affect other sites. Enter each subdomain separately.</p>
+      <p id="domainHelp">Matches IPv4 and IPv6 answers, refreshed every minute. If AAAA lookup fails without saved addresses, a block temporarily restricts IPv6 for the selected devices. Shared IPs may affect other sites. Enter each subdomain separately.</p>
       <label>Protocol<select id="ruleProtocol"><option value="any">Any (TCP + UDP for ports)</option><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
       <label>Destination port or range<input id="rulePort" placeholder="443 or 8000-8080" maxlength="11"></label>
       <label><input type="checkbox" id="ruleEnabled"> Enabled</label>

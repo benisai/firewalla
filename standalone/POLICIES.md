@@ -130,12 +130,21 @@ decision. Renew DHCP or reconnect Wi-Fi if needed. Manual quarantine and
 internet blocks remain independent. If all 512 pending slots are occupied,
 review the queue first. Traffic switched entirely within the AP bypasses the router.
 
+## Custom IPv6 destinations
+
+Use the existing device or group rule endpoint and `type=ip` for an IPv6
+literal or an aligned prefix such as `2001:db8:10::/48`. Leave out brackets,
+zone IDs and host bits in network prefixes. Host rules compile as /128.
+Exact names use independent A and AAAA caches. Both address families share
+the original rule ID, packet counters, port restrictions and exception order.
+The administrator JSON draft stays IPv4-only for IP and network destinations.
+
 ## Application and category targets
 
 The live editor accepts `app` and `category` rules using IDs from the authenticated
 dashboard catalog. These require `action=block`, `protocol=any` and an empty port.
 The shared rule compiler uses Firewalla's app_block action and expands group membership
-before installing MAC-scoped IPv4 drops. Existing device and group exception ordering
+before installing MAC-scoped IPv4 and routed IPv6 drops. Existing device and group exception ordering
 still applies. See [coverage and limitations](DASHBOARD.md#application-and-category-blocking).
 
 ## Smart Queue

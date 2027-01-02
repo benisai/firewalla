@@ -254,7 +254,8 @@ case ${1:-} in
   --regions) [[ $# == 1 ]] || die "Usage: --regions"; regions=1; set -- --device-controls ;;
   --alerts) [[ $# == 1 ]] || die "Usage: --alerts"; set -- --device-controls ;;
   --qos) [[ $# == 1 ]] || die "Usage: --qos"; check_qos=1; set -- --device-controls ;;
-  --apps|--rules|--groups|--schedules) [[ $# == 1 ]] || die "Usage: $1"; set -- --device-controls ;;
+  --rules|--apps) [[ $# == 1 ]] || die "Usage: $1"; destination_rules=1; set -- --device-controls ;;
+  --groups|--schedules) [[ $# == 1 ]] || die "Usage: $1"; set -- --device-controls ;;
   --device-controls) [[ $# == 1 ]] || die "Usage: --device-controls" ;;
   --harden|--confirm-hardening)
     [[ $# == 2 && -n $2 ]] || die 'Pass "$SSH_CONNECTION" from a WAN IPv4 SSH session' ;;
@@ -692,7 +693,7 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       --device-details) panel=deviceDetail; endpoint=v1/app-usage/24/all; feature='Device details' ;;
       --security-timeline) panel=securityTimeline; endpoint=v1/security-events; feature='Security Timeline' ;;
     esac
-    changes=(standalone/geo-inbound.js standalone/blocked.js sensor/aclRecord.js sensor/RuleStat.js standalone/rule-stats.js sensor/retentionCore.js standalone/alerts.js standalone/system-log.js standalone/apps.js standalone/app-domains.json standalone/custom-rules.js standalone/diagnostics.js standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
+    changes=(net2/DomainLookup.js firerouter/core/ipv6.js firerouter/plugins/interface/sub_prefix.js standalone/geo-inbound.js standalone/blocked.js sensor/aclRecord.js sensor/RuleStat.js standalone/rule-stats.js sensor/retentionCore.js standalone/alerts.js standalone/system-log.js standalone/apps.js standalone/app-domains.json standalone/custom-rules.js standalone/diagnostics.js standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
     if [[ $1 == --storage && -f $app/standalone/ipv6.js ]]; then changes+=(standalone/ipv6.js); fi
     if [[ $report_upgrade == --admins || ( $report_upgrade == --dashboard && $1 == --storage ) ]]; then changes+=(standalone/security.js standalone/policies.js); fi
     if [[ $report_upgrade == --updates ]]; then
@@ -1057,6 +1058,8 @@ if [[ ${1:-} == --device-controls ]]; then
       echo 'Device identification ready. Sign back in and open Devices > Identity.'
     elif [[ ${quotas:-0} == 1 ]]; then
       echo 'Data quotas ready. Sign back in and open Quotas. Use Zeek on the LAN for accounting.'
+    elif [[ ${destination_rules:-0} == 1 ]]; then
+      echo 'IPv4 and IPv6 destination rules installed. Open Rules after the next DNS refresh. IPv6 routing unchanged.'
     elif [[ ${geo_blocking:-0} == 1 ]]; then
       echo "IPv4 and IPv6 Geo-Blocking installed. Allow one policy refresh. Inbound IPv6 uses Firewall scope. IPv6 routing unchanged."
     elif [[ ${blocked_traffic:-0} == 1 ]]; then

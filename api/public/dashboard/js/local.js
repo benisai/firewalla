@@ -2116,8 +2116,10 @@ function renderRules() {
     let status=disabled?'Disabled':missing?'Group deleted':
       group&&!groupState().items.find(g=>'tag:'+g.uid===scope)?.members.length?'Empty group':'Active';
     if (status==='Active' && type==='domain') {
-      if (!mapping?.ips.length) status='Awaiting DNS';
-      else if (mapping.stale) status=action==='block'?'Using saved IPs':'Awaiting DNS';
+      const fresh=(!mapping?.stale && mapping?.ips?.length)||(!mapping?.stale6 && mapping?.ips6?.length);
+      const saved=(mapping?.stale && mapping?.ips?.length)||(mapping?.stale6 && mapping?.ips6?.length);
+      if (!fresh) status=saved&&action==='block'?'Using saved IPs':'Awaiting DNS';
+      else if (saved) status='Partial DNS';
     }
     if (data.policies?.geoContext?.pending?.[uid]) status='Missing reservation';
     const match=data.appMatches?.[uid];
@@ -2132,14 +2134,18 @@ function renderRules() {
     if (filter==='disabled'?!disabled:filter!=='all'&&filter!==action) continue;
     const geographic=type==='country'||type==='region';
     const way=geographic?directionName[geoWay(value)]:'';
-    if (![uid,'#'+uid,way,action,scope,scopes.get(scope),type,target,label,status,proto,port,...(mapping?.ips||[])].join(' ').toLowerCase().includes(search)) continue;
+    if (![uid,'#'+uid,way,action,scope,scopes.get(scope),type,target,label,status,proto,port,...(mapping?.ips||[]),...(mapping?.ips6||[])].join(' ').toLowerCase().includes(search)) continue;
     visibleRules.push(uid);
     const tr=row('ruleRows',[action==='block'?'Block':'Allow',scopes.get(scope)||scope,label||'All destinations',status]);
-    if (match) adLabel(tr.cells[3],match.resolved+'/'+match.total+' hosts · '+match.addresses+' IPs');
+    if (match) adLabel(tr.cells[3],match.resolved+'/'+match.total+' hosts · '+(match.v4??match.addresses)+' IPv4 · '+(match.v6??0)+' IPv6');
+    if (!disabled && action==='block' && (match?.pending6 || type==='domain' && !mapping?.ips6?.length && mapping?.stale6!==false))
+      adLabel(tr.cells[3],'IPv6 restricted pending DNS');
     if (geographic) adLabel(tr.cells[2],way+' · '+(type==='region'?'Region':'Country · '+target));
     if (type==='category'||type==='app') adLabel(tr.cells[2],type==='category'?'Category':'Application');
     adLabel(tr.cells[2],proto+(port?' · '+port:''));
-    if (mapping?.ips.length) adLabel(tr.cells[2],mapping.ips.join(', '));
+    if (mapping) for (const [family,ips,stale] of [['IPv4',mapping.ips,mapping.stale],['IPv6',mapping.ips6,mapping.stale6]]) {
+      if (ips?.length) adLabel(tr.cells[2],family+(stale?(action==='block'?' (saved)':' (inactive)'):'')+' · '+ips.join(', '));
+    }
     adLabel(tr.cells[0],'#'+uid);
     hitBadge(tr.cells[3],uid);
     const check=document.createElement('input');
@@ -2180,7 +2186,7 @@ function describeCatalog() {
   }
   const names=data.catalog.apps.filter(a=>el('ruleType').value==='category'?a.category===id:a.id===id);
   el('catalogHelp').textContent=names.map(a=>a.name).join(', ')+
-    '. Blocks resolved IPv4 addresses across all ports. Shared hosting can affect other services. Some app traffic may still work.';
+    '. Blocks resolved public IPv4 and IPv6 addresses across all ports. An unresolved AAAA lookup can temporarily restrict IPv6. Shared hosting can affect other services. Some app traffic may still work.';
 }
 el('catalogTarget').onchange=describeCatalog;
 el('ruleDirection').onchange=el('ruleScope').onchange=()=>{if (!el('ruleDirectionLabel').hidden) describeCatalog();};
@@ -2230,7 +2236,7 @@ function ruleFields(selected) {
     describeCatalog();
     target.value='';
   }
-  target.placeholder=type==='ip'?'192.0.2.1 or 192.0.2.0/24':'www.example.com';
+  target.placeholder=type==='ip'?'192.0.2.1 or 2001:db8::/48':'www.example.com';
   el('rulePort').required=type==='port';
   el('domainHelp').hidden=type!=='domain';
 }
