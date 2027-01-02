@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const {spawn,execFileSync}=require('node:child_process');
 const run=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:12000,stdio:'pipe'}).trim();
-const services={iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
+const services={guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
 const file=id=>'/etc/firewalla/service-'+id+'.json';
 const dir=id=>'/run/firewalla-extra-'+id+'/';
 const unit=id=>'firewalla-extra@'+id+'.service';
@@ -38,7 +38,10 @@ function handle(input) {
       return {error:'A system Avahi instance already owns mDNS. Check its service and socket.'};
     if (enabled&&svc.binary&&!fs.existsSync(svc.binary)) return {error:svc.missing};
   } catch(e) {return {error:e.message};}
-  const apply=s=>run('/usr/bin/systemctl',s.enabled?'restart':'stop',unit(id));
+  const apply=s=>{
+    run('/usr/bin/systemctl',s.enabled?'restart':'stop',unit(id));
+    if (!s.enabled) svc.remove?.();
+  };
   save(file(id),next);
   try {apply(next);}
   catch {

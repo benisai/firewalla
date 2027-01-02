@@ -79,6 +79,7 @@ function prepare(p,v,parent) {
   guards();
   if (fs.existsSync(p.root+'.active')) throw Error('Prior LAN cleanup incomplete');
   const index=owned(v,parent);
+  require('./guest').beforeAddress(p,p.wan);
   if (JSON.parse(ip('-j','-4','address','show','dev',p.lan)).some(i=>i.addr_info?.length))
     throw Error('VLAN already numbered');
   fs.writeFileSync(p.root+'.conf',require('./addressing').prepare(p),{mode:0o600});

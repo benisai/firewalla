@@ -13,6 +13,8 @@ Use `sudo bash install-firewalla-ubuntu.sh --phase14` on a confirmed Phase 13 ro
 - [ ] 14C — Verify discovery across the pair, isolation of a third VLAN and denied service connections until explicitly allowed.
 - [x] 14D — [IGMP proxy and multicast routing for IPTV](../CHG-NOTES/phase-14d.md)
 - [ ] 14D — Verify actual IPTV joins and leaves, source filtering, third-network isolation, audit and reboot.
+- [x] 14E — [Guest captive portal with expiring access](../CHG-NOTES/phase-14e.md)
+- [ ] 14E — Verify HTTP sign-in, timed disconnect, MAC mismatch, guest isolation, worker outage and cold boot before admitting guests.
 
 ## Phase 13 — Device insights, alerts and family controls
 

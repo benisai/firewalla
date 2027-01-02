@@ -36,3 +36,18 @@ test('IPTV restricts provider, multicast prefix, downstream and control messages
   for (const invalid of [{source:'10.30.0.0/24'},{source:'0.0.0.0/0'},{groups:'224.0.0.0/4'},
     {groups:'239.7.0.2/16'},{wan:'lan0'},{lan:'wan0'}]) assert.throws(()=>proxy.validate({...s,...invalid},ctx));
 });
+test('guest pilot restricts both directions and expires grants at the earlier of lease or time limit',()=>{
+  const guest=require('./guest');
+  const s=guest.validate({lan:'fwv30',minutes:'15'},ctx);
+  const rules=guest.guard(ctx.links[1],ctx.wan);
+  assert.match(rules,/ether saddr \. ip saddr @guests return/);
+  assert.match(rules,/oifname "fwv30" drop/);
+  assert.match(rules,/tcp dport 80 redirect to :8890/);
+  assert.doesNotMatch(rules,/443/);
+  assert.throws(()=>guest.validate({lan:'lan0',minutes:'10'},ctx));
+  const mac='02:00:00:00:00:01',ip='10.30.0.5',lease='1500 '+mac+' '+ip+' test *';
+  assert.match(guest.grant(ip,mac,lease,s,1000000),/timeout 500s/);
+  assert.match(guest.grant(ip,mac,lease,s,100000),/timeout 900s/);
+  assert.throws(()=>guest.grant(ip,mac,lease,s,1500000));
+  assert.throws(()=>guest.grant(ip,'02:00:00:00:00:02',lease,s,1000000));
+});

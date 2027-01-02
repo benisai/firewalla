@@ -31,6 +31,6 @@ mv /etc/unbound/openwalla.{new,conf}
 install -m 0644 standalone/firewalla-unbound.service "$units/"
 install -m 0644 standalone/firewalla-extra@.service "$units/"
 systemctl daemon-reload
-for service in time iptv mdns; do
+for service in time guest iptv mdns; do
   systemctl add-wants firewalla-network.service "firewalla-extra@$service.service"
 done

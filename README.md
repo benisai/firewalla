@@ -191,7 +191,7 @@ Phase 12 is in progress. Phases 13–15 are proposed work. The Phase 11 release 
 - [x] 14B — [Local network time service and optional LAN time synchronization enforcement](CHG-NOTES/phase-14b.md)
 - [x] 14C — [Selective mDNS discovery across VLANs with separate access rules](CHG-NOTES/phase-14c.md)
 - [x] 14D — [IGMP proxy and multicast routing for IPTV](CHG-NOTES/phase-14d.md)
-- [ ] 14E — Guest captive portal with expiring access
+- [x] 14E — [Guest captive portal with expiring access](CHG-NOTES/phase-14e.md)
 - [ ] 14F — Optional local RADIUS authentication and device group assignment
 
 ### Phase 15 — WAN, interfaces and VPN routing
