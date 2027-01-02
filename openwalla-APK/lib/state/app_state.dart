@@ -6004,7 +6004,10 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
             prefs.primaryThroughputInterface != null) {
           final interfaceId = prefs.primaryThroughputInterface!;
           final match = RegExp(r'\(([^)]+)\)').firstMatch(interfaceId);
-          specificInterface = match?.group(1) ?? interfaceId;
+          final candidate = match?.group(1) ?? interfaceId;
+          if (networkData.containsKey(candidate)) {
+            specificInterface = candidate;
+          }
         }
         _throughputService?.updateThroughput(
           networkData,
@@ -8045,6 +8048,26 @@ done | sort -nr | head -n ''' +
           uploadBytes: 5000000 + (now * 4000),
         ),
       ];
+    }
+
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final clients = await fetchClientsForSelectedRouter();
+      return clients
+          .map(
+            (client) => LiveDeviceTrafficCounter(
+              ip: client.ipAddress == 'N/A' ? '' : client.ipAddress,
+              mac: _normalizeMacAddress(client.macAddress),
+              downloadBytes: client.totalDownloadBytes,
+              uploadBytes: client.totalUploadBytes,
+            ),
+          )
+          .where(
+            (counter) =>
+                counter.downloadBytes > 0 ||
+                counter.uploadBytes > 0 ||
+                counter.mac.isNotEmpty,
+          )
+          .toList();
     }
 
     final router = _routerService?.selectedRouter;

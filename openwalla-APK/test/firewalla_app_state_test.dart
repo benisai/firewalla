@@ -2463,6 +2463,23 @@ void main() {
     expect(usage.devices.first.uploadedBytes, 56110000);
   });
 
+  test('Firewalla live device traffic counters use snapshot totals', () async {
+    await login();
+    final counters = await state.fetchLiveDeviceTrafficCounters();
+    expect(counters, hasLength(4));
+    final pixel = counters.firstWhere(
+      (counter) => counter.mac == '12:0B:E6:DE:42:35',
+    );
+    expect(pixel.ip, '192.168.1.188');
+    expect(pixel.downloadBytes, 84410000);
+    expect(pixel.uploadBytes, 1460000);
+    final bensAir = counters.firstWhere(
+      (counter) => counter.mac == 'A8:8F:D9:54:3A:2E',
+    );
+    expect(bensAir.downloadBytes, 239380000);
+    expect(bensAir.uploadBytes, 56110000);
+  });
+
   test('Firewalla logout clears session and dashboard', () async {
     await login();
     await state.logout();

@@ -31,3 +31,5 @@ The roadmap lives at [`../roadmap.md`](../roadmap.md).
 - [Phase 17 — Final verification of APK phases 12–16](phase-17-verification.md)
 
 - [Fix — Firewalla system resources](fix-system-resources.md)
+
+- [Fix — Firewalla live traffic counters and interface traffic](fix-live-traffic.md)
