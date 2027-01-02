@@ -45,7 +45,7 @@ hardware, stability, recovery and release checks open.
 | [14C ✓](phase-14c.md) | Reflect discovery only between selected networks. Discovery must not grant access to the advertised services. | [FireRouter mDNS reflector](../firerouter/plugins/mdns_reflector/) |
 | [14D ✓](phase-14d.md) | Configure multicast sources and downstream interfaces explicitly. Check VLAN isolation. | [IGMP proxy](../firerouter/plugins/igmp_proxy/), [multicast routes](../firerouter/plugins/mroute/) |
 | [14E ✓](phase-14e.md) | Pilot a guest VLAN with timed access on Ubuntu. Identify which upstream functions require the Firewalla AP controller before porting them. | [Captive portal](../sensor/CaptivePortalPlugin.js), [portal services](../extension/captiveportal/) |
-| 14F | Connect compatible switches or access points to local authentication and map authorized clients to existing groups. | [FreeRadiusSensor](../sensor/FreeRadiusSensor.js), [FreeRADIUS](../extension/freeradius/) |
+| [14F ✓](phase-14f.md) | Connect compatible switches or access points to local authentication and map authorized clients to existing groups. | [FreeRadiusSensor](../sensor/FreeRadiusSensor.js), [FreeRADIUS](../extension/freeradius/) |
 
 ## Phase 15 — WAN and VPN
 

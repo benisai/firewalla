@@ -51,3 +51,33 @@ test('guest pilot restricts both directions and expires grants at the earlier of
   assert.throws(()=>guest.grant(ip,mac,lease,s,1500000));
   assert.throws(()=>guest.grant(ip,'02:00:00:00:00:02',lease,s,1000000));
 });
+const radius=require('./radius-local');
+const mac='02:00:00:00:00:AA', settings={lan:'lan0',nas:'10.0.0.2',user:'staff',stations:mac,group:'1'};
+const groups={revision:2,items:[{uid:'1',name:'Staff',members:[],blocked:true,schedule:null}]};
+const context={...ctx,groups:groups.items};
+test('RADIUS binds one LAN and NAS, requires PAP with authenticated messages and hides credentials',()=>{
+  const credentials={secret:'a'.repeat(48),password:'b'.repeat(48)};
+  const conf=radius.render(settings,context,credentials);
+  assert.match(conf,/require_message_authenticator = yes/);
+  assert.match(conf,/ipaddr = 10\.0\.0\.1\n +port = 1812/);
+  assert.match(conf,/Auth-Type PAP/);
+  assert.match(conf,/post-auth \{\s+enroll/);
+  assert.ok(!JSON.stringify(radius.form(context)).includes(credentials.secret));
+  assert.deepEqual(radius.rules(settings,context),[['filter','FIREWALLA_IN','-i','lan0','-s','10.0.0.2','-d','10.0.0.1','-p','udp','--dport','1812','-j','RETURN']]);
+  for (const invalid of [{lan:'wan0'},{nas:'10.30.0.2'},{nas:'10.0.0.1'},{stations:'*'},{user:'"\naccept'},{group:'2'}])
+    assert.throws(()=>radius.render({...settings,...invalid},context,credentials));
+});
+test('RADIUS enrollment preserves group policy, is idempotent and rejects unknown stations and policy failure',()=>{
+  const s={...settings,enabled:true};
+  let next;
+  assert.ok(radius.enroll(s,mac,groups,({group})=>{
+    next=require('./groups').change(groups,group);
+    return {groups:next};
+  }).assigned);
+  assert.equal(next.items[0].blocked,true);
+  assert.deepEqual(next.items[0].members,[mac]);
+  assert.ok(radius.enroll(s,mac,next,()=>assert.fail()).assigned);
+  assert.throws(()=>radius.enroll(s,mac,groups,()=>({error:'failed'})));
+  assert.throws(()=>radius.enroll(s,'02:00:00:00:00:01',groups,()=>({groups:next})));
+  assert.throws(()=>radius.enroll(settings,mac,groups,()=>({groups:next})));
+});

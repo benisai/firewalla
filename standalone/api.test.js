@@ -101,6 +101,10 @@ async function fixture(t,options={}) {
       return {settings:serverState,publicKey:serverState.revision?Buffer.alloc(32,1).toString('base64'):null,
         running:serverState.enabled,stats:{},lan:'10.0.0.0/24',dns:'10.0.0.1'};
     },
+    lanServices:()=>({links:[{lan:'lan0',label:'Main LAN'}],services:[{
+      ...require('./radius-local').form({groups:[{uid:'1',name:'Staff'}]}),
+      id:'radius',state:{revision:0,enabled:false},status:'Off'
+    }]}),
     localDns:input=>{
       if (input!=='list') {
         try { localState=localDns.change(localState,input,['10.0.0.1']); }
@@ -867,7 +871,12 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.equal(await page.locator('#speedDown').textContent(),'312.5');
   assert.match(await page.locator('#speedRows').textContent(),/312.5/);
   await visit('Network');
-  assert.equal(await page.locator('#pageSections button').count(),6);
+  assert.equal(await page.locator('#pageSections button').count(),7);
+  await page.click('#pageSections button:text-is("LAN services")');
+  await page.click('#lanServices summary:text("Local RADIUS")');
+  assert.equal(await page.inputValue('#lanServices select[name=group]'),'1');
+  assert.equal(await page.inputValue('#lanServices select[name=lan]'),'lan0');
+  await page.click('#pageSections button:text-is("Failover")');
   assert.ok(await page.locator('#pageSections').evaluate(n=>n.scrollWidth<=n.clientWidth));
   assert.ok(await page.locator('[data-section="Failover"] .featureIcon svg').isVisible());
   await page.waitForSelector('#standbyApply:enabled');

@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const {spawn,execFileSync}=require('node:child_process');
 const run=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:12000,stdio:'pipe'}).trim();
-const services={guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
+const services={radius:require('./radius-local'),guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
 const file=id=>'/etc/firewalla/service-'+id+'.json';
 const dir=id=>'/run/firewalla-extra-'+id+'/';
 const unit=id=>'firewalla-extra@'+id+'.service';
@@ -10,7 +10,7 @@ const read=(path,fallback)=>fs.existsSync(path)?JSON.parse(fs.readFileSync(path)
 const save=(path,value)=>require('./addressing').save(path,JSON.stringify(value));
 function context() {
   const all=require('./addressing').links();
-  return {links:all.filter(l=>!l.wanOnly),wan:all.find(l=>l.label==='Primary WAN')?.lan};
+  return {groups:read('/etc/firewalla/device-groups.json',{items:[]}).items,links:all.filter(l=>!l.wanOnly),wan:all.find(l=>l.label==='Primary WAN')?.lan};
 }
 function link(ctx,name) {
   const l=ctx.links.find(l=>l.lan===name);

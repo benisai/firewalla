@@ -15,6 +15,8 @@ Use `sudo bash install-firewalla-ubuntu.sh --phase14` on a confirmed Phase 13 ro
 - [ ] 14D — Verify actual IPTV joins and leaves, source filtering, third-network isolation, audit and reboot.
 - [x] 14E — [Guest captive portal with expiring access](../CHG-NOTES/phase-14e.md)
 - [ ] 14E — Verify HTTP sign-in, timed disconnect, MAC mismatch, guest isolation, worker outage and cold boot before admitting guests.
+- [x] 14F — [Optional local RADIUS authentication and device group assignment](../CHG-NOTES/phase-14f.md)
+- [ ] 14F — Verify FreeRADIUS configuration validation, login and group enforcement from a real NAS, wrong credentials, unknown MAC, unavailable policy socket and reboot on Ubuntu.
 
 ## Phase 13 — Device insights, alerts and family controls
 

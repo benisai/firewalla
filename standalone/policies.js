@@ -277,6 +277,10 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     custom=customCore.change(custom,request.rule,groups,null,validMac,nets);
   } else if (grouping) {
     if (Object.keys(request).length!==1) throw Error('Invalid group request');
+    if (request.group.value===null && fs.existsSync(config+'service-radius.json')) {
+      const radius=read(config+'service-radius.json');
+      if (radius.enabled&&radius.group===request.group.uid) throw Error('Disable RADIUS or change its assigned group first');
+    }
     groups=groupsCore.change(priorGroups,request.group,null,now);
     timeCore.check(budgets,groups);
     if (request.group.value===null && require('./policy-routing').referenced('tag:'+request.group.uid,config))
@@ -594,6 +598,14 @@ function main(action, arg) {
   }
   if (message?.wake && Object.keys(message).length===1)
     return require('./discovery').wake(message.wake).then(result=>fs.writeSync(1,JSON.stringify(result)));
+  if (message?.radiusStation && Object.keys(message).length===1) {
+    const {revision,mac}=message.radiusStation;
+    const radius=JSON.parse(fs.readFileSync('/etc/firewalla/service-radius.json'));
+    if (radius.revision!==revision) throw Error('RADIUS settings changed');
+    const groups=JSON.parse(fs.readFileSync('/etc/firewalla/device-groups.json'));
+    const result=require('./radius-local').enroll(radius,mac,groups,request=>update(action,request));
+    return fs.writeSync(1,JSON.stringify(result));
+  }
   const state = Object.hasOwn(message||{},'lanServices') && Object.keys(message).length===1 ?
     require('./services').handle(message.lanServices) :
     Object.hasOwn(message||{},'vpnRoutes') && Object.keys(message).length===1 ?
