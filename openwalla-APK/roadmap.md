@@ -413,6 +413,15 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 - [ ] Remaining unused OpenWrt statistics helpers (vnstat/nlbw shell parsers)
       stay in place for the dual-backend setup.
 
+### Phase 15 — Welcome flow, flow settings and flow usage
+
+- [x] Skip the OpenWrt welcome-deployment flow on Firewalla profiles so login
+      lands directly in the reused app screens.
+- [x] Reuse Flows Settings dialog with a Firewalla-local preference store
+      (enabled, poll seconds, retention hours, local collector mode).
+- [x] Reuse Flow Usage sheet with snapshot client totals
+      (`downloadedBytes`, `uploadedBytes`, per-device usage sorted by total).
+
 ---
 
 ## Firewalla endpoint map

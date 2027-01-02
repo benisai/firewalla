@@ -2570,6 +2570,9 @@ class AppState extends ChangeNotifier {
 
   Future<bool> shouldShowWelcomeSetup() async {
     if (_reviewerModeEnabled) return false;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return false;
+    }
     final routerId = _routerService?.selectedRouter?.id;
     if (routerId == null || routerId.isEmpty) return false;
     final locallySeen =
@@ -3712,6 +3715,33 @@ class AppState extends ChangeNotifier {
         retentionHours: 24,
       );
     }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      final saved = await secureRead('firewalla_flow_stats_settings');
+      if (saved != null && saved.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(saved);
+          if (decoded is Map) {
+            final retention =
+                int.tryParse('${decoded['retentionHours']}') ?? 24;
+            return FlowStatsSettings(
+              enabled: decoded['enabled'] != false,
+              pollSeconds:
+                  (int.tryParse('${decoded['pollSeconds']}') ?? 5).clamp(2, 10),
+              retentionHours: const {24, 48, 72, 96, 120}.contains(retention)
+                  ? retention
+                  : 24,
+              collectorMode: NetifyCollectorMode.local,
+            );
+          }
+        } catch (_) {}
+      }
+      return const FlowStatsSettings(
+        enabled: true,
+        pollSeconds: 5,
+        retentionHours: 24,
+        collectorMode: NetifyCollectorMode.local,
+      );
+    }
     final routerId = _routerService?.selectedRouter?.id ?? 'app';
     final serverSettings = OpenwallaServerSettingsStore(
       storage: _secureStorageService,
@@ -3770,6 +3800,22 @@ class AppState extends ChangeNotifier {
     bool allowSshFallback = false,
   }) async {
     if (_reviewerModeEnabled) return;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      final retention =
+          const {24, 48, 72, 96, 120}.contains(settings.retentionHours)
+          ? settings.retentionHours
+          : 24;
+      await secureWrite(
+        'firewalla_flow_stats_settings',
+        jsonEncode({
+          'enabled': settings.enabled,
+          'pollSeconds': settings.pollSeconds.clamp(2, 10),
+          'retentionHours': retention,
+        }),
+      );
+      notifyListeners();
+      return;
+    }
     try {
       await _saveFlowStatsSettingsViaRpc(settings, context: context);
     } catch (error, stack) {
@@ -3947,6 +3993,41 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
   Future<FlowStatsUsageSummary> fetchFlowStatsUsage({
     BuildContext? context,
   }) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      var clients = _clients;
+      if (clients.isEmpty && isFirewallaSelected) {
+        try {
+          clients = await fetchClientsForSelectedRouter();
+        } catch (_) {}
+      }
+      var downloaded = 0;
+      var uploaded = 0;
+      final devices = <FlowStatsDeviceUsage>[];
+      for (final client in clients) {
+        final rx = client.totalDownloadBytes;
+        final tx = client.totalUploadBytes;
+        if (rx == 0 && tx == 0) continue;
+        downloaded += rx;
+        uploaded += tx;
+        devices.add(
+          FlowStatsDeviceUsage(
+            device: client.macAddress,
+            downloadedBytes: rx,
+            uploadedBytes: tx,
+          ),
+        );
+      }
+      devices.sort(
+        (a, b) => (b.downloadedBytes + b.uploadedBytes).compareTo(
+          a.downloadedBytes + a.uploadedBytes,
+        ),
+      );
+      return FlowStatsUsageSummary(
+        downloadedBytes: downloaded,
+        uploadedBytes: uploaded,
+        devices: devices,
+      );
+    }
     if (_reviewerModeEnabled) {
       return const FlowStatsUsageSummary(
         downloadedBytes: 734003200,

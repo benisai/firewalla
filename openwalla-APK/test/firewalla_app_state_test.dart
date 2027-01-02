@@ -2312,6 +2312,38 @@ void main() {
     expect(protocols.first.uploadBytes, 100);
   });
 
+  test('Firewalla welcome, flow settings and flow usage mapping', () async {
+    await login();
+
+    expect(await state.shouldShowWelcomeSetup(), isFalse);
+
+    var flowSettings = await state.fetchFlowStatsSettings();
+    expect(flowSettings.enabled, isTrue);
+    expect(flowSettings.pollSeconds, 5);
+    expect(flowSettings.retentionHours, 24);
+    expect(flowSettings.collectorMode, NetifyCollectorMode.local);
+
+    await state.saveFlowStatsSettings(
+      const FlowStatsSettings(
+        enabled: false,
+        pollSeconds: 8,
+        retentionHours: 72,
+      ),
+    );
+    flowSettings = await state.fetchFlowStatsSettings();
+    expect(flowSettings.enabled, isFalse);
+    expect(flowSettings.pollSeconds, 8);
+    expect(flowSettings.retentionHours, 72);
+
+    final usage = await state.fetchFlowStatsUsage();
+    expect(usage.downloadedBytes, 323790000);
+    expect(usage.uploadedBytes, 57570000);
+    expect(usage.devices, hasLength(2));
+    expect(usage.devices.first.device, 'A8:8F:D9:54:3A:2E');
+    expect(usage.devices.first.downloadedBytes, 239380000);
+    expect(usage.devices.first.uploadedBytes, 56110000);
+  });
+
   test('Firewalla logout clears session and dashboard', () async {
     await login();
     await state.logout();
