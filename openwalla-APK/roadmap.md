@@ -309,6 +309,12 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 
 ### Phase 10 — Remove OpenWrt-only code and finish offline/UX
 
+> **Status: ON HOLD.** Keep the dual OpenWrt/Firewalla setup in the APK for
+> now while additional real-router testing is done. Do not delete the
+> OpenWrt/LuCI/UCI/SSH code, `openwrt-setup/` helpers, or OpenWrt-only screens
+> until testing confirms the Firewalla paths and the user explicitly resumes
+> this cleanup.
+
 - [ ] Delete dead LuCI/UCI/ubus/SSH services, OpenWrt setup helpers,
       `openwrt-setup/`, OpenWrt-only tests and unused models after domains are
       ported. **Deferred:** shared screens still keep an OpenWrt fallback path

@@ -2,6 +2,10 @@
 
 **Branch:** `deekseekv4.1-Flash-1214`
 
+> **Status: ON HOLD** — dual OpenWrt/Firewalla setup stays in the APK while
+> additional real-router testing is performed. OpenWrt cleanup/deletion is
+> intentionally deferred.
+
 ## Goal
 
 Finish offline/session-expiry UX around the reused screens and make OpenWrt-only
