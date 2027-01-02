@@ -163,7 +163,7 @@ el('bottomNav').onclick = event=>{
 };
 function goBack() {
   if (navIndex > 0) history.back();
-  else location.hash = '#/dashboard';
+  else location.hash = page==='alert-settings'?'#/alerts':'#/dashboard';
 }
 el('pageBack').onclick = event => {
   if (event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -257,11 +257,12 @@ function route() {
   }
   clearDetail();
   detailMac=/^#\/devices\/((?:[0-9a-f]{2}:){5}[0-9a-f]{2})$/i.exec(location.hash)?.[1].toUpperCase();
-  const link = navLinks.find(a=>a.hash === (detailMac?'#/devices':location.hash)) || navLinks[0];
+  const preferences=location.hash==='#/alert-settings';
+  const link = navLinks.find(a=>a.hash === (preferences?'#/alerts':detailMac?'#/devices':location.hash)) || navLinks[0];
   const previous = page;
   if (previous === 'geo' && link.hash!=='#/geo') resetGeo();
   if (previous === 'devices') deviceScroll = window.scrollY;
-  page = detailMac?'device':link.hash.slice(2);
+  page = preferences?'alert-settings':detailMac?'device':link.hash.slice(2);
   if (page==='vpn-routing') vpnState=null;
   if (page==='openvpn') ovState=null;
   if (page==='site-to-site') siteState=null;
@@ -278,7 +279,8 @@ function route() {
     el('alertBanner').hidden=true;
     loadEvents();
   }
-  if (page==='alerts') { el('alertBanner').hidden=true; drawAlerts(); if (el('noticePreferences').open) loadNotices(); }
+  if (page==='alerts') { el('alertBanner').hidden=true; drawAlerts(); }
+  if (preferences) { el('alertBanner').hidden=true; if (data) loadNotices(); }
   for (const a of navLinks) {
     if (a === link) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
@@ -297,9 +299,9 @@ function route() {
   closeAlertFilterMenu();
   if (previous === 'devices' && page !== 'devices') closeDeviceDetails();
   if (page === 'settings' || page === 'devices') el('alertBanner').hidden = true;
-  el('refresh').hidden = page === 'settings' || page === 'devices';
-  el('status').hidden = page === 'settings' || page === 'devices';
-  const title = detailMac?'Device details':link.getAttribute('aria-label');
+  el('refresh').hidden = page === 'settings' || page === 'devices' || page === 'alerts' || page === 'alert-settings';
+  el('status').hidden = page === 'settings' || page === 'devices' || page === 'alerts' || page === 'alert-settings';
+  const title = preferences?'Notification settings':detailMac?'Device details':link.getAttribute('aria-label');
   el('pageTitle').textContent = title;
   document.title = title+' · Openwalla';
   menu();
@@ -311,7 +313,6 @@ window.addEventListener('hashchange',route);
 function session(active) {
   if (!active) {
     el('lanServices').replaceChildren();
-    el('noticePreferences').open=false;
     for (const id of ['muteList','muteMac','muteType','noticeMac','timeScope','timeRows','timeRequests']) el(id).replaceChildren();
   }
   const entering = active && el('dashboard').hidden;
@@ -1651,7 +1652,7 @@ function render() {
   el('pendingCount').textContent = pending;
   const cards = [
     {label:'Devices', value:data.devices.length, target:'devices', resetDevices:true, id:'cardDevicesValue'},
-    {label:'Notifications', value:Array.isArray(alerts) ? alerts.length : '—', target:'alerts', id:'cardNotificationsValue'},
+    {label:'Notifications', value:activeAlerts().length, target:'alerts', id:'cardNotificationsValue'},
     {label:'Rules', value:data.policies?.rules ?? '—', target:'rules', id:'cardRulesValue'},
   ];
   const cardIcons = {
@@ -1723,8 +1724,10 @@ async function refresh() {
     }
     const snapshot = await res.json();
     if (request !== generation) return;
+    const firstSnapshot=!data;
     data = snapshot;
     render();
+    if (firstSnapshot && page==='alert-settings') loadNotices();
   } catch {
     if (request !== generation) return;
     session(true);
@@ -3822,13 +3825,7 @@ el('eventOlder').onclick=()=>eventPage(true);
 
 // The inbox belongs to the firewall. Dismissing a banner is local to this tab.
 let alerts=[], alertSeq=0, newest=null, alertsShowArchived=false, alertFilters=new Set();
-const ALERT_ICONS = {
-  wifi: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11.5a11 11 0 0 1 15 0"/><path d="M7.8 14.8a6.5 6.5 0 0 1 8.4 0"/><path d="M10.8 18a1.8 1.8 0 0 1 2.4 0"/></svg>',
-  wifiOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11.5a11 11 0 0 1 15 0"/><path d="M7.8 14.8a6.5 6.5 0 0 1 8.4 0"/><path d="M10.8 18a1.8 1.8 0 0 1 2.4 0"/><path d="m3 3 18 18"/></svg>',
-  shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>',
-  device: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
-  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z"/><path d="M10 20q2 2.5 4 0"/></svg>'
-};
+const alertBell = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z"/><path d="M10 20q2 2.5 4 0"/></svg>';
 function closeAlertMenu() {
   el('alertMenu').hidden = true;
   el('alertMenuToggle').setAttribute('aria-expanded', 'false');
@@ -3838,7 +3835,7 @@ function closeAlertFilterMenu() {
   el('alertFilterToggle').setAttribute('aria-expanded', 'false');
 }
 function syncAlertFilterControls() {
-  const active = alertFilters.size;
+  const active = alertFilters.size + Number(Boolean(el('alertSearch').value.trim()));
   el('alertFilterBadge').hidden = !active;
   el('alertFilterBadge').textContent = active ? String(active) : '';
   el('alertFilterToggle').classList.toggle('active', active > 0);
@@ -3853,31 +3850,31 @@ function clearAlerts() {
   newest=null;
   alertsShowArchived=false;
   alertFilters=new Set();
+  el('alertSearch').value='';
   syncAlertFilterControls();
   el('alertBanner').hidden=el('alertCount').hidden=true;
-  el('alertSearch').value='';
   closeAlertMenu();
   closeAlertFilterMenu();
   el('alertArchivedSection').hidden=true;
-  for (const id of ['alertRows','alertArchivedRows','alertMessage','alertCount','alertStatus','alertArchivedCount','alertListCount']) el(id).replaceChildren();
+  for (const id of ['alertRows','alertArchivedRows','alertMessage','alertCount','alertStatus','alertArchivedCount']) el(id).replaceChildren();
 }
 function describeAlert(a) {
   const mac=a['p.device.mac'];
   return mac ? [a.title,a.device===mac?null:a.device,a['p.device.ip'],mac].filter(Boolean).join(' · ') : a.title;
 }
-function alertMeta(a) {
+function alertTone(a) {
   const type=String(a.type||''), title=String(a.title||'');
   const text=(type+' '+title).toLowerCase();
-  if (/quota|data plan|over_data/.test(text)) return {tone:'warn',category:'DATA USAGE',icon:'bell'};
-  if (/intrusion|scan|threat|protect/.test(text)) return {tone:'bad',category:'SECURITY',icon:'shield'};
+  if (/quota|data plan|over_data/.test(text)) return 'warn';
+  if (/intrusion|scan|threat|protect/.test(text)) return 'bad';
   if (/new device/.test(text) || type==='ALARM_NEW_DEVICE' || type==='LOCAL_RELEASE')
-    return {tone:'info',category:'DEVICE',icon:'device'};
+    return 'good';
   if (/restored|recovered|unblocked|released|approved/.test(text) || type==='LOCAL_RECOVERY')
-    return {tone:'good',category:'NETWORK MONITOR',icon:'wifi'};
-  if (/latency|slow|high/.test(text)) return {tone:'warn',category:'NETWORK MONITOR',icon:'wifiOff'};
+    return 'good';
+  if (/latency|slow|high/.test(text)) return 'warn';
   if (/outage|lost|unavailable|blocked|quarantin|failed|down/.test(text) || type==='LOCAL_INTERNET' || type==='LOCAL_OUTAGE')
-    return {tone:'bad',category:'NETWORK MONITOR',icon:'wifiOff'};
-  return {tone:'info',category:'LOCAL FIREWALL',icon:'bell'};
+    return 'bad';
+  return 'info';
 }
 function alertDescription(a) {
   if (typeof a.description==='string' && a.description.trim()) return a.description;
@@ -3902,13 +3899,12 @@ function formatAlertTime(timestamp) {
   return date.toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
 }
 function renderAlertCard(a, archived) {
-  const meta=alertMeta(a);
   const card=document.createElement('article');
   card.className='alertCard'+(archived?' archived':'');
   const icon=document.createElement('div');
-  icon.className='alertIcon tone-'+meta.tone;
+  icon.className='alertIcon tone-'+alertTone(a);
   icon.setAttribute('aria-hidden','true');
-  icon.innerHTML=ALERT_ICONS[meta.icon] || ALERT_ICONS.bell;
+  icon.innerHTML=alertBell;
   const body=document.createElement('div');
   body.className='alertBody';
   const top=document.createElement('div');
@@ -3925,8 +3921,8 @@ function renderAlertCard(a, archived) {
     const dismiss=document.createElement('button');
     dismiss.type='button';
     dismiss.className='alertDismiss';
-    dismiss.setAttribute('aria-label','Dismiss notification');
-    dismiss.title='Mark as read';
+    dismiss.setAttribute('aria-label','Archive '+title.textContent);
+    dismiss.title='Archive notification';
     dismiss.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
     dismiss.onclick=()=>refreshAlerts({id:a.aid,through:false});
     top.append(dismiss);
@@ -3939,10 +3935,7 @@ function renderAlertCard(a, archived) {
   const time=document.createElement('span');
   time.className='alertTime';
   time.textContent=formatAlertTime(a.timestamp);
-  const category=document.createElement('span');
-  category.className='alertCategory tone-'+meta.tone;
-  category.textContent=meta.category;
-  footer.append(time, category);
+  footer.append(time);
   if (!archived) {
     const snooze=document.createElement('button');
     snooze.textContent='Snooze 1h';
@@ -3972,8 +3965,10 @@ function alertEmptyState(text, className='alertEmpty') {
   empty.textContent=text;
   return empty;
 }
+function activeAlerts() { return alerts.filter(a=>!a.read); }
 function drawAlerts() {
-  const unread=alerts.filter(a=>!a.read);
+  const unread=activeAlerts();
+  if (el('cardNotificationsValue')) el('cardNotificationsValue').textContent=unread.length;
   el('alertCount').hidden=!unread.length;
   el('alertCount').textContent=unread.length || '';
   el('markAll').disabled=!unread.length;
@@ -3988,16 +3983,13 @@ function drawAlerts() {
       .filter(Boolean).join(' ').toLowerCase().includes(q);
   };
   syncAlertFilterControls();
-  const recent=alerts.filter(a=>!a.read && matches(a));
+  const recent=unread.filter(matches);
   const archived=alerts.filter(a=>a.read && matches(a));
-  el('alertStatus').textContent=unread.length?unread.length+' unread':alerts.length?'All caught up.':'No alerts yet.';
-  el('alertListHeading').textContent='Recent Events';
-  el('alertListCount').textContent=String(recent.length);
+  el('alertStatus').textContent=recent.length?'':q||alertFilters.size?'No active notifications match your filters.':
+    alerts.length?'All caught up.':'No notifications yet.';
   const rows=el('alertRows');
   rows.replaceChildren();
   if (recent.length) for (const a of recent) rows.append(renderAlertCard(a, false));
-  else rows.append(alertEmptyState(q ? 'No recent events match your search.' :
-    alerts.length ? 'No recent events.' : 'No alerts yet.'));
   el('alertArchivedSection').hidden=!alertsShowArchived;
   if (alertsShowArchived) {
     el('alertArchivedCount').textContent=String(archived.length);
@@ -4019,13 +4011,12 @@ async function refreshAlerts(change) {
     alerts=list;
     const latest=list.find(a=>!a.read);
     if (!latest) el('alertBanner').hidden=true;
-    else if (page!=='alerts' && page!=='security-timeline' && page!=='settings' && page!=='devices' && (newest===null || latest.aid>newest)) {
+    else if (page!=='alerts' && page!=='alert-settings' && page!=='security-timeline' && page!=='settings' && page!=='devices' && (newest===null || latest.aid>newest)) {
       el('alertMessage').textContent=describeAlert(latest)+' · View notifications';
       el('alertBanner').hidden=false;
     }
     newest=list[0]?.aid || 0;
     drawAlerts();
-    if (el('cardNotificationsValue')) el('cardNotificationsValue').textContent = list.length;
   } catch {
     if (seq===alertSeq) el('alertStatus').textContent='Notifications unavailable. Retrying automatically.';
   }
@@ -4063,6 +4054,7 @@ for (const box of document.querySelectorAll('#alertFilterMenu input[type=checkbo
   };
 }
 el('alertFilterClear').onclick=()=>{
+  el('alertSearch').value='';
   alertFilters=new Set();
   syncAlertFilterControls();
   drawAlerts();
@@ -5910,7 +5902,7 @@ async function loadNotices(body) {
     const reply=await api('/v1/notifications',body);
     if (!reply.ok) throw Error();
     const p=await reply.json();
-    if (page!=='alerts'||!data||el('dashboard').hidden) return;
+    if (page!=='alert-settings'||!data||el('dashboard').hidden) return true;
     const names=new Map([...data.devices,...(data.offlineDevices||[])].map(d=>[d.mac,d.name+' · '+d.mac]));
     for (const mac of Object.keys(p.devices)) if (!names.has(mac)) names.set(mac,mac);
     insightOptions('noticeMac',names);
@@ -5928,7 +5920,6 @@ async function loadNotices(body) {
     return true;
   } catch { status.textContent='Unable to load or save notification settings.'; return false; }
 }
-el('noticePreferences').ontoggle=()=>{ if (el('noticePreferences').open) loadNotices(); };
 el('noticeForm').onsubmit=e=>{
   e.preventDefault();
   loadNotices({device:{mac:el('noticeMac').value,offline:+el('noticeOffline').value,online:+el('noticeOnline').value,

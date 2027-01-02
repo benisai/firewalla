@@ -102,14 +102,19 @@
       <button type="button" id="qualitySettingsToggle" class="titleIcon qualitySettingsButton" aria-label="Monitoring settings" aria-haspopup="dialog" aria-controls="qualitySettingsDialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.98 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.62 15 1.7 1.7 0 0 0 3.06 14H3v-4h.06A1.7 1.7 0 0 0 4.62 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.62 1.7 1.7 0 0 0 10 3.06V3h4v.06A1.7 1.7 0 0 0 15 4.62a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.36 9 1.7 1.7 0 0 0 20.94 10H21v4h-.06A1.7 1.7 0 0 0 19.4 15Z"/></svg></button>
     </div>
     <div class="alertTitleActions">
+      <button type="button" id="markAll">Archive All</button>
       <button type="button" id="alertFilterToggle" class="titleIcon alertMenuButton alertFilterButton" aria-label="Filter notifications" aria-haspopup="true" aria-expanded="false" aria-controls="alertFilterMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span id="alertFilterBadge" hidden></span></button>
-      <button type="button" id="alertMenuToggle" class="titleIcon alertMenuButton" aria-label="Notification options" aria-haspopup="menu" aria-expanded="false" aria-controls="alertMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+      <button type="button" id="alertMenuToggle" class="titleIcon qualitySettingsButton" aria-label="Notification settings" aria-haspopup="menu" aria-expanded="false" aria-controls="alertMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.98 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.62 15 1.7 1.7 0 0 0 3.06 14H3v-4h.06A1.7 1.7 0 0 0 4.62 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.62 1.7 1.7 0 0 0 10 3.06V3h4v.06A1.7 1.7 0 0 0 15 4.62a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.36 9 1.7 1.7 0 0 0 20.94 10H21v4h-.06A1.7 1.7 0 0 0 19.4 15Z"/></svg></button>
     </div>
     <div id="alertMenu" class="alertMenu" role="menu" hidden>
-      <button type="button" id="markAll" role="menuitem">Mark all as read</button>
+      <a role="menuitem" href="#/alert-settings">Device alerts and exceptions</a>
       <button type="button" id="alertShowArchived" role="menuitemcheckbox" aria-checked="false">Show archived notifications</button>
     </div>
     <div id="alertFilterMenu" class="alertFilterMenu" role="group" aria-label="Filter notifications" hidden>
+    <label class="alertSearch">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input type="search" id="alertSearch" placeholder="Search events" aria-label="Search notifications">
+    </label>
       <label class="alertFilterOption"><input type="checkbox" value="new_device"> New device</label>
       <label class="alertFilterOption"><input type="checkbox" value="latency"> Latency</label>
       <label class="alertFilterOption"><input type="checkbox" value="internet"> Internet connection</label>
@@ -169,9 +174,9 @@
     <div class="bar"><button id="eventNewer" disabled>Newer</button><button id="eventOlder" disabled>Older</button></div>
     <small>Up to 10,000 observed events over 30 days. A detection alone doesn’t confirm a block. Viewing events leaves your inbox unchanged.</small>
   </section>
-  <section class="alertsPage" data-pages="alerts" hidden id="alertsPage">
-    <details class="panel qCard" id="noticePreferences">
-      <summary>Device alerts and exceptions</summary>
+  <section data-pages="alert-settings" hidden>
+    <div class="panel qCard" id="noticePreferences">
+      <h2>Device alerts and exceptions</h2>
       <p>Choose a device. Use zero to disable offline alerts or either traffic threshold. A zero return delay alerts immediately after an offline event.</p>
       <form id="noticeForm" class="bar">
         <label>Device<select id="noticeMac" required></select></label>
@@ -191,17 +196,10 @@
         <button>Mute</button>
       </form>
       <div id="muteList"></div><p role="status" id="noticeStatus"></p>
-    </details>
-    <label class="alertSearch">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-      <input type="search" id="alertSearch" placeholder="Search events" aria-label="Search notifications">
-    </label>
-    <div class="alertsHeader">
-      <h2 id="alertListHeading">Recent Events</h2>
-      <span id="alertListCount">0</span>
     </div>
+  </section>
+  <section class="alertsPage" data-pages="alerts" hidden id="alertsPage">
     <p id="alertStatus" role="status"></p>
-    <a class="timelineLink" href="#/security-timeline">Security Timeline →</a>
     <div id="alertRows" class="alertList"></div>
     <div id="alertArchivedSection" class="alertsArchived" hidden>
       <div class="alertsHeader">
@@ -210,7 +208,7 @@
       </div>
       <div id="alertArchivedRows" class="alertList"></div>
     </div>
-    <p class="alertsFootnote">Latest 500 events on this firewall. Notifications appear here while you’re signed in.</p>
+
   </section>
   <section class="panel" data-pages="ipv6" data-section="Routing" data-icon="ipv6" hidden>
     <div class="bar"><h2>IPv6 routing</h2><button id="v6Refresh">Refresh</button></div>

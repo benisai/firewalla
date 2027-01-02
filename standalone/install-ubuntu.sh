@@ -146,12 +146,12 @@ check_dashboard() {
       die "Dashboard $file differs from this installer or is unavailable (HTTP $code)"
   done
   for route in dashboard/json/stats.json v1/system/status v1/system/resources v1/traffic/24/interface/lan0 \
-      v1/app-usage/24/all v1/security-events v1/flows/self v1/system/diagnostics v1/budgets v1/notifications; do
+      v1/app-usage/24/all v1/security-events v1/flows/self v1/system/diagnostics v1/budgets v1/notifications v1/alerts; do
     code=$("${client[@]}" -o /dev/null -w '%{http_code}' "$url/$route") ||
       die "Cannot check $route"
     [[ $code == 401 ]] || die "Expected login protection on $route, received HTTP $code"
   done
-  echo 'Openwalla assets match this installer. Ten local data requests required authentication.'
+  echo 'Openwalla assets match this installer. All checked local data requests required authentication.'
 }
 interactive=0
 if [[ $# == 0 && -n $payload ]]; then set -- --interactive; fi

@@ -322,7 +322,7 @@ test('installed dashboard verification checks matching assets and authentication
     .replace('http://127.0.0.1:8838',url);
   const audit=body=>run('bash',['-c','set -euo pipefail\nwork=$1\ndie() { echo "$*" >&2; exit 1; }\n'+
     body+'\ncheck_dashboard api/public/dashboard','audit',dir]);
-  assert.match((await audit(check)).stdout,/Ten local data requests/);
+  assert.match((await audit(check)).stdout,/All checked local data requests/);
   await assert.rejects(audit(check.replace('v1/system/diagnostics','dashboard/')),/received HTTP 200/);
   await assert.rejects(audit(check.replace('route=; fi','route=js/local.js; fi')),/local.html differs/);
 });
@@ -484,12 +484,15 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.equal(await page.getAttribute('#bottomNav a[href="#/devices"]','aria-current'),'page');
   await page.click('#bottomNav a[href="#/alerts"]');
   await page.waitForSelector('#pageTitle:text("Notifications")');
-  await page.click('#noticePreferences summary');
+  await page.click('#alertMenuToggle');
+  await page.click('#alertMenu a');
+  await page.waitForSelector('#pageTitle:text("Notification settings")');
   await page.waitForSelector('#noticeMac option',{state:'attached'});
   await page.fill('#noticeOffline','5');
   await page.click('#noticeForm button');
   await page.waitForSelector('#noticeStatus:text("saved")');
-  await page.click('#noticePreferences summary');
+  await page.click('#pageBack');
+  await page.waitForSelector('#alertsPage:visible');
   await page.click('#bottomNav a[href="#/dashboard"]');
   await page.waitForSelector('#linkSummary strong');
   assert.ok(!await page.isVisible('#mytable'));
@@ -729,13 +732,38 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await visit('Notifications');
   assert.match(await page.textContent('#alertRows'),/<b>Phone<\/b>/);
   assert.equal(await page.locator('#alertRows b').count(),0);
-  await page.click('#alertMenuToggle');
+  const active=Number(await page.textContent('#cardNotificationsValue'));
+  assert.ok(active>0);
+  for (const width of [320,1280,390]) {
+    await page.setViewportSize({width,height:844});
+    assert.ok(await page.evaluate(()=>{
+      const boxes=['pageBack','pageTitle','markAll','alertFilterToggle','alertMenuToggle'].map(id=>{
+        const node=document.getElementById(id);
+        if (id!=='pageTitle') return node.getBoundingClientRect();
+        const text=document.createRange();
+        text.selectNodeContents(node);
+        return text.getBoundingClientRect();
+      });
+      return boxes.every((b,i)=>b.width>0 && b.right<=innerWidth+1 && (!i || b.left>=boxes[i-1].right-1));
+    }), 'Separate notification actions at '+width);
+  }
+  await page.click('#alertFilterToggle');
+  await page.fill('#alertSearch','unmatched-notification-query');
+  assert.equal(await page.locator('#alertRows article').count(),0);
+  assert.equal(Number(await page.textContent('#cardNotificationsValue')),active);
+  await page.click('#alertFilterClear');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#alertsPage a[href="#/security-timeline"]').count(),0);
   await page.click('#markAll');
   await page.waitForSelector('#alertStatus:text("All caught up")');
   await page.click('#alertMenuToggle');
   await page.click('#alertShowArchived');
   await page.waitForSelector('#alertArchivedSection:not([hidden])');
   assert.match(await page.textContent('#alertArchivedRows'),/<b>Phone<\/b>/);
+  assert.equal(await page.textContent('#cardNotificationsValue'),'0');
+  await page.click('#bottomNav a[href="#/dashboard"]');
+  await page.waitForSelector('#cardNotificationsValue:visible');
+  assert.equal(await page.textContent('#cardNotificationsValue'),'0');
   await visit('Blocked Traffic');
   await page.waitForSelector('#dropRows summary');
   assert.match(await page.textContent('#dropRows'),/192.0.2.1:443/);
