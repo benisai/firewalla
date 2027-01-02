@@ -19,8 +19,57 @@ const exact=(o,keys)=>o && Object.getPrototypeOf(o)===Object.prototype &&
 // Pre-12B custom rules have no direction and must remain outbound.
 const direction=r=>r.direction===undefined?'outbound':r.direction;
 const directions=['outbound','inbound','bidirection'];
+const scheduler=require('../alarm/ScheduleCore');
+const isNetwork=id=>typeof id==='string'&&/^intf:(0|[1-9]\d{0,3})$/.test(id)&&Number(id.slice(5))<=4094;
+
+// Scope IDs come from the dashboard. Only FireRouter supplies kernel names.
+function networks(config) {
+  const read=name=>JSON.parse(fs.readFileSync(config+name+'.json'));
+  if (!fs.existsSync(config+'network.json')) return {};
+  const main=require('../firerouter/core/ubuntu').render(read('network'));
+  const out={'intf:0':{label:'Main LAN',lan:main.lan,network:main.network}};
+  if (fs.existsSync(config+'vlans.json')) {
+    const state=read('vlans');
+    if (state.parent!==main.lan) return out;
+    for (const v of state.items) if (v.enabled&&v.ipv4) {
+      const {lan,network}=require('../firerouter/core/vlan_lan').plan(v,main.wan);
+      out[Policy.INTF_PREFIX+v.vid]={label:'VLAN '+v.vid+' · '+v.name,lan,network};
+    }
+  }
+  return out;
+}
+
+// Freeze the minute and interface bindings once per transaction. Readers and
+// rollback use the applied snapshot, even if a window changed in the meantime.
+function context(state,nets,now) {
+  const inactive={};
+  for (const {uid,...r} of state.items) {
+    validate(r);
+    if (r.expiresAt!==undefined && now>=r.expiresAt) inactive[uid]='Expired';
+    else if (isNetwork(r.scope)&&!nets[r.scope]) inactive[uid]='Network unavailable';
+    else if (r.schedule && scheduler.reason(r.schedule,now)) inactive[uid]='Outside schedule';
+  }
+  return {networks:nets,inactive};
+}
+function effective(state,ctx) {
+  if (!ctx) return state;
+  return {...state,networks:ctx.networks,items:state.items.filter(r=>!ctx.inactive[r.uid])};
+}
+
 function validate(v) {
   const keys=['scope','action','type','target','protocol','port','disabled'];
+  if (Object.hasOwn(v,'schedule')) {
+    keys.push('schedule');
+    scheduler.validate(v.schedule);
+    if (v.schedule.windows.some(w=>w.mode!=='access')) throw Error('Expected active rule windows');
+  }
+  if (Object.hasOwn(v,'expiresAt')) {
+    keys.push('expiresAt');
+    if (!Number.isSafeInteger(v.expiresAt)||v.expiresAt<=0||v.expiresAt>253402300799999)
+      throw Error('Invalid rule expiration');
+  }
+  if (typeof v.scope==='string'&&v.scope.startsWith(Policy.INTF_PREFIX)&&!isNetwork(v.scope))
+    throw Error('Invalid network scope');
   if (geo.managed(v)&&Object.hasOwn(v,'direction')) keys.push('direction');
   if (!exact(v,keys) || !directions.includes(direction(v)) ||
       typeof v.scope!=='string'||!['block','allow'].includes(v.action)||typeof v.disabled!=='boolean'||
@@ -47,7 +96,7 @@ function validate(v) {
       !/^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(t) || /(^|\.)-|-(\.|$)|\.(local|lan|arpa|localhost)$/.test(t))
     throw Error('Expected a hostname');
 }
-function change(state,edit,groups,known,validMac) {
+function change(state,edit,groups,known,validMac,nets={}) {
   // Replace one geographic list through the same validator and policy transaction
   // as Rules. Keep existing IDs and never touch a different scope or rule type.
   const listKeys=['revision','scope','geography','targets'];
@@ -60,11 +109,12 @@ function change(state,edit,groups,known,validMac) {
     const remaining=new Set(targets);
     let next=state;
     const write=(uid,value)=>{
-      next=change(next,{revision:next.revision,uid,value},groups,known,validMac);
+      next=change(next,{revision:next.revision,uid,value},groups,known,validMac,nets);
     };
     for (const {uid,...rule} of state.items) {
       if (rule.scope!==scope || rule.type!==type || direction(rule)!==direction(edit)) continue;
-      if (!remaining.delete(rule.target)) write(uid,null);
+      remaining.delete(rule.target);
+      if (!targets.includes(rule.target)) write(uid,null);
       else if (rule.disabled) write(uid,{...rule,disabled:false});
     }
     for (const target of remaining)
@@ -83,7 +133,7 @@ function change(state,edit,groups,known,validMac) {
       if (!item) throw Error('Unknown rule');
       const {uid:_,...v}=item;
       const value=operation==='delete'?null:{...v,disabled:operation==='disable'};
-      next=change(next,{revision:next.revision,uid,value},groups,known,validMac);
+      next=change(next,{revision:next.revision,uid,value},groups,known,validMac,nets);
     }
     return {revision:revision+1,items:next.items};
   }
@@ -95,12 +145,13 @@ function change(state,edit,groups,known,validMac) {
   const revision=state.revision+1;
   if (value!==null) {
     validate(value);
-    if (value.scope==='firewall') {
-      if (!geo.managed(value)) throw Error('Expected a geographic block');
+    if (isNetwork(value.scope)) {
+      if (!Object.hasOwn(nets,value.scope) && !(old?.scope===value.scope&&value.disabled))
+        throw Error('Unknown routed network');
     } else if (value.scope.startsWith(Policy.TAG_PREFIX)) {
       if (!groups.items.some(g=>Policy.TAG_PREFIX+g.uid===value.scope)) throw Error('Unknown group');
-    } else if (!validMac(value.scope)||value.scope!==value.scope.toUpperCase()||
-      (known && !known.has(value.scope) && old?.scope!==value.scope)) throw Error('Unknown device');
+    } else if (value.scope!=='firewall' && (!validMac(value.scope)||value.scope!==value.scope.toUpperCase()||
+      (known && !known.has(value.scope) && old?.scope!==value.scope))) throw Error('Unknown device');
     if (items.length>=128) throw Error('Rule limit reached');
     items.push({...value,uid:uid??String(revision)});
     items.sort((a,b)=>Number(a.uid)-Number(b.uid));
@@ -139,7 +190,7 @@ function refresh(state,cache,query,now,groups={items:[]},rows=[],dual=true) {
   if (names.length>32) throw Error('Too many hostnames');
   const enabled=state.items.filter(r=>apps.managed(r)&&!r.disabled);
   const seeds=new Set(enabled.flatMap(r=>apps.hosts(r,{})));
-  const seen=apps.discover(enabled,groups,cache,rows,now);
+  const seen=apps.discover(enabled,groups,cache,rows,now,state.networks);
   for (const name of seeds) delete seen[name];
   const learned=[...new Set(enabled.flatMap(r=>apps.hosts(r,seen)))].filter(n=>seen[n])
     .sort((a,b)=>seen[b].seen-seen[a].seen).slice(0,32);
@@ -174,12 +225,13 @@ function orderedRules(state,groups,validMac) {
   for (const {uid,...v} of state.items) {
     validate(v);
     const group=v.scope.startsWith(Policy.TAG_PREFIX);
-    // Firewalla orders rules without a scope or tag after device and group
-    // exceptions. Like manual global rules, emit one match without a MAC.
-    const global=v.scope==='firewall' && geo.managed(v);
-    const members=global?[null]:group?groups.items.find(g=>Policy.TAG_PREFIX+g.uid===v.scope)?.members||[]:[v.scope];
-    if (!global && !members.every(validMac)) throw Error('Invalid rule MAC');
-    const rule=Object.assign(new Policy(),{uid,...v,scope:global||group?undefined:members,tag:group?[v.scope]:undefined,members});
+    const network=isNetwork(v.scope),global=v.scope==='firewall';
+    const lan=network?state.networks?.[v.scope]?.lan:undefined;
+    if (network&&lan&&!/^[a-zA-Z][a-zA-Z0-9_-]{0,14}$/.test(lan)) throw Error('Invalid LAN interface');
+    const members=global||network?[null]:group?groups.items.find(g=>Policy.TAG_PREFIX+g.uid===v.scope)?.members||[]:[v.scope];
+    if (!global && !network && !members.every(validMac)) throw Error('Invalid rule MAC');
+    const rule=Object.assign(new Policy(),{uid,...v,scope:global||group||network?undefined:members,
+      tag:group||network?[v.scope]:undefined,members,lan});
     if (rule.isDisabled()) continue;
     if (apps.managed(v)) {
       rule.action='app_block';
@@ -187,7 +239,7 @@ function orderedRules(state,groups,validMac) {
       if (appCost>65536) throw Error('Too many expanded application matches');
     } else cost+=members.length*(v.type==='domain'?16:1)*(v.protocol==='any'&&v.port?2:1);
     if (cost>16384) throw Error('Too many expanded rules');
-    ordered.push(rule);
+    if (!network||lan) ordered.push(rule);
   }
   return ordered.sort((a,b)=>a.priorityCompare(b));
 }
@@ -210,6 +262,7 @@ function expand(state,groups,cache,validMac,tag=false,geoVersion,six=false) {
     const protocols=r.protocol!=='any'?[r.protocol]:r.port?['tcp','udp']:[null];
     for (const mac of r.members) for (const target of targets) for (const proto of protocols) {
       const rule=new Rule().fam(six?6:4).chn(six?'FW6_POLICY':'FIREWALLA_POLICY');
+      if (r.lan) rule.iif(r.lan);
       if (mac!==null) rule.mdl('mac','--mac-source '+mac);
       if (r.type==='domain' && !(six?isIPv6(target)&&ipv6.destination(target):isIPv4(target))) throw Error('Invalid mapping');
       if (geo.managed(r)) rule.set(geo.setName(r,geoVersion,six),'dst');
@@ -222,4 +275,4 @@ function expand(state,groups,cache,validMac,tag=false,geoVersion,six=false) {
   }
   return lines;
 }
-module.exports={direction,empty,change,orderedRules,destinations,expand,refresh,lookup,apps,geo};
+module.exports={context,effective,isNetwork,networks,direction,empty,change,orderedRules,destinations,expand,refresh,lookup,apps,geo};

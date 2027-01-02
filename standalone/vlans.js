@@ -165,6 +165,10 @@ function handle(request,locked=false) {
   let next;
   try {
     next=change(current,request);
+    if (request.original && !next.items.some(v=>v.vid===request.original && routing.routed(v)) &&
+        fs.existsSync('/etc/firewalla/custom-rules.json') &&
+        read('/etc/firewalla/custom-rules.json').custom.items.some(r=>r.scope==='intf:'+request.original))
+      throw Error('Remove network rules for this VLAN first');
     if (request.original && require('./ipv6').referenced(request.original) &&
         !next.items.some(v=>v.vid===request.original && routing.routed(v)))
       throw Error('Remove the IPv6 subnet and reboot before changing this VLAN');

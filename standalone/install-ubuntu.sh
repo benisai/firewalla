@@ -693,7 +693,8 @@ if [[ ${1:-} == --vlans || ${1:-} == --storage || ${1:-} == --foundation || ${1:
       --device-details) panel=deviceDetail; endpoint=v1/app-usage/24/all; feature='Device details' ;;
       --security-timeline) panel=securityTimeline; endpoint=v1/security-events; feature='Security Timeline' ;;
     esac
-    changes=(net2/DomainLookup.js firerouter/core/ipv6.js firerouter/plugins/interface/sub_prefix.js standalone/geo-inbound.js standalone/blocked.js sensor/aclRecord.js sensor/RuleStat.js standalone/rule-stats.js sensor/retentionCore.js standalone/alerts.js standalone/system-log.js standalone/apps.js standalone/app-domains.json standalone/custom-rules.js standalone/diagnostics.js standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
+    changes=(alarm/ScheduleCore.js net2/DomainLookup.js standalone/geo-inbound.js standalone/blocked.js sensor/aclRecord.js sensor/RuleStat.js standalone/rule-stats.js sensor/retentionCore.js standalone/alerts.js standalone/system-log.js standalone/apps.js standalone/app-domains.json standalone/custom-rules.js standalone/diagnostics.js standalone/zeek/history.js api/local-server.js api/public/dashboard/{js/local.js,local.html,css/local.css})
+    if [[ $1 == --storage ]]; then changes+=(firerouter/core/ipv6.js firerouter/plugins/interface/sub_prefix.js); fi
     if [[ $1 == --storage && -f $app/standalone/ipv6.js ]]; then changes+=(standalone/ipv6.js); fi
     if [[ $report_upgrade == --admins || ( $report_upgrade == --dashboard && $1 == --storage ) ]]; then changes+=(standalone/security.js standalone/policies.js); fi
     if [[ $report_upgrade == --updates ]]; then
@@ -1059,9 +1060,10 @@ if [[ ${1:-} == --device-controls ]]; then
     elif [[ ${quotas:-0} == 1 ]]; then
       echo 'Data quotas ready. Sign back in and open Quotas. Use Zeek on the LAN for accounting.'
     elif [[ ${destination_rules:-0} == 1 ]]; then
-      echo 'IPv4 and IPv6 destination rules installed. Open Rules after the next DNS refresh. IPv6 routing unchanged.'
+      "$app/bin/node" --no-addons "$app/standalone/policies.js" tick
+      echo 'Rules ready. Sign back in to manage firewall, network, group and device rules, weekly hours and expiration.'
     elif [[ ${geo_blocking:-0} == 1 ]]; then
-      echo "IPv4 and IPv6 Geo-Blocking installed. Allow one policy refresh. Inbound IPv6 uses Firewall scope. IPv6 routing unchanged."
+      echo "IPv4 and IPv6 Geo-Blocking installed. Allow one policy refresh. Inbound IPv6 supports firewall and network scopes. IPv6 routing unchanged."
     elif [[ ${blocked_traffic:-0} == 1 ]]; then
       echo "Blocked Traffic installed. Sign back in and allow a minute for the first samples."
     elif [[ ${geoip:-0} == 1 ]]; then

@@ -41,6 +41,7 @@ function render(state,groups,ctx,config,validMac,digest) {
     const targets=r.members.includes(null)?[null]:bindings.filter(b=>r.members.includes(b.mac));
     for (const wan of wans) for (const dst of targets) {
       const rule=new Rule().chn(chain).iif(wan);
+      if (r.lan) rule.oif(r.lan);
       if (dst) rule.oif(dst.lan).dst(dst.ip);
       rule.set(custom.geo.setName(r,digest),'src').mdl('comment','--comment ow_'+ids.get(r.uid));
       lines.push('-A '+rule.jmp('DROP').essential());
@@ -65,10 +66,11 @@ function cleanup(runtime='/run/firewalla-network/') {
   execFileSync('/usr/sbin/iptables-restore',['--wait','5','--noflush'],{input:transaction([],[true]),timeout:10000});
 }
 function audit(state,run) {
-  const ctx=context(state.custom,state.groups,'/etc/firewalla/',require('./policies').validMac);
+  const activeRules=custom.effective(state.custom,state.ruleContext);
+  const ctx=context(activeRules,state.groups,'/etc/firewalla/',require('./policies').validMac);
   if (!ctx) return;
   if (JSON.stringify(state.geoContext)!==JSON.stringify(ctx)) throw Error('Inbound GeoIP bindings pending');
-  const expected=render(state.custom,state.groups,ctx,'/etc/firewalla/',require('./policies').validMac,state.geoVersion);
+  const expected=render(activeRules,state.groups,ctx,'/etc/firewalla/',require('./policies').validMac,state.geoVersion);
   if (!!expected.length!==state.geoIncoming) throw Error('Inbound GeoIP state mismatch');
   if (!expected.length) return;
   const ipt=(...args)=>run('iptables','-w','5','-t','mangle',...args);

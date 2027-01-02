@@ -171,7 +171,7 @@ commands are exposed by this API.
 ## Geo-Blocking
 
 Open **Geo-Blocking** from the Dashboard menu. Under **Apply to**, choose
-**Firewall · All devices**, a LAN device or a group. Choose **Outbound**,
+**Firewall · All devices**, the main LAN, a routed VLAN, a device or a group. Choose **Outbound**,
 **Inbound** or **Both directions**, then **Country or
 territory** or **Region**. Turn protection
 on, choose entries by name or code, then select **Done → Apply changes**.
@@ -192,6 +192,7 @@ counter. A **Both directions** badge combines packets from both paths.
   The router’s own requests stay outside this filter.
 - **Inbound** matches the source of new WAN IPv4 connections, including port
   forwards. Firewall scope covers the router and all forwarded destinations.
+  Network scope covers forwarded traffic to that LAN or VLAN only.
   Device and group scopes cover only reserved addresses on the matching LAN
   or VLAN. Under **Addressing**, reserve an IP and confirm the device uses it.
   Check for missing reservations in **Geo-Blocking**.
@@ -203,6 +204,7 @@ counter. A **Both directions** badge combines packets from both paths.
 
 With **IPv6** routing active, firewall-wide inbound lists also match new
 primary WAN IPv6 sources before host and forwarded service exceptions.
+Network lists match forwarded IPv6 traffic to the selected interface only.
 Device and group inbound rules remain IPv4-only because DHCPv4 reservations
 do not identify IPv6 privacy addresses. Choosing **Both directions** for
 a device or group adds outbound IPv6 coverage only. Use **Rules → Check
@@ -659,8 +661,24 @@ Ad Block, Family DNS and quarantine remain separate controls.
 ### Live outbound rules
 
 On a confirmed router, upgrade with `sudo bash install-firewalla-ubuntu.sh --rules`.
-Open **Rules → New rule**, choose a device or group, then select Block or Allow.
-Save applies enabled rules immediately. The JSON preview below the live table remains a draft.
+Open **Rules → New rule**, choose **Applies to**, then select Block or Allow.
+Choose the firewall for all routed clients, the main LAN or a routed VLAN for one
+network, or a device or group. A missing network leaves its rules inactive.
+Remove or reassign its rules before deleting a VLAN.
+
+Expand **Schedule and expiration** to limit when the rule applies. Choose a weekly
+time zone and **Add active hours**. Select the days each window starts. A Monday
+22:00–06:00 window continues through early Tuesday. Both Allow and Block apply
+only inside the selected windows. Leave hours empty for continuous coverage.
+**Expires** uses the browser’s displayed time zone and overrides all windows.
+Expired rules remain editable with their counters. Clear the date to reuse a rule.
+
+Save applies the current selection immediately. The router checks time changes
+each minute. If the timer fails, the last applied policy stays in effect.
+An unresolved hostname or app block without saved IPv6 addresses can restrict
+IPv6 across the entire selected scope. Check DNS before choosing the firewall.
+
+The JSON preview below the live table remains a draft.
 
 - **IP** accepts an IPv4 or IPv6 host or a prefix such as `192.0.2.0/24` or `2001:db8::/48`. Use the network address.
 - **Port** accepts one destination port or an inclusive range such as `8000-8080`. Any protocol with
@@ -671,7 +689,7 @@ Save applies enabled rules immediately. The JSON preview below the live table re
   status in the table. Awaiting DNS means no current match. Using saved IPs means a stale block.
 
 Manual pauses, schedules, quarantine, DNS protections and administrator rules retain priority.
-Within the live list, device rules precede group rules. At the same scope level an allow wins.
+Within the live list, priority runs from device to group to network to firewall. At the same scope level an allow wins.
 Group membership updates apply automatically. A deleted group's rules stay inactive until
 reassigned or deleted. The rules cover routed outbound IPv4 and IPv6 traffic, excluding access to the
 router itself and direct traffic between clients on the same LAN.
@@ -834,7 +852,7 @@ or port. Filter by action or disabled status. The header checkbox selects the
 visible rows. Changing the filter clears the selection. Review the selected
 count before confirming a bulk change. Deletion is permanent.
 
-In **Rules → Check a connection**, choose a device and enter the destination
+In **Rules → Check a connection**, choose a device and its source network, then enter the destination
 IPv4 or IPv6 address, TCP or UDP, and destination port from a flow. The result shows
 which rule wins and which others also match. An allow returns control to
 FireRouter. A missing match leaves the decision to the rest of the firewall.

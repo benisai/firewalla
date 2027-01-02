@@ -83,10 +83,13 @@ function observations(now) {
   finally { if (fd!==undefined) fs.closeSync(fd); }
   return [];
 }
-function discover(rules,groups,cache,rows,now) {
+function discover(rules,groups,cache,rows,now,networks={}) {
+  const {Address4}=require('ip-address');
+  const {isIPv4}=require('node:net');
   const seen={};
   const active=rules.filter(r=>managed(r)&&!r.disabled).map(r=>({
-    list:selected(r),members:new Set(r.scope.startsWith('tag:')?
+    list:selected(r),global:r.scope==='firewall',subnet:networks[r.scope]?new Address4(networks[r.scope].network):null,
+    members:new Set(r.scope.startsWith('tag:')?
       groups.items.find(g=>'tag:'+g.uid===r.scope)?.members||[]:[r.scope])
   }));
   for (const [host,record] of Object.entries(cache)) {
@@ -98,7 +101,9 @@ function discover(rules,groups,cache,rows,now) {
     const host=row.host.toLowerCase().replace(/\.$/,'');
     const at=(row?.ts+row?.du)*1000;
     if (!Number.isFinite(at)||at>now+60000||at<now-1800000||!isLocalDomainSuffixValid(host)||
-        !/^[a-z0-9.-]+$/.test(host)||!active.some(r=>r.members.has(row.smac)&&r.list.some(a=>matches(a,host)))) continue;
+        !/^[a-z0-9.-]+$/.test(host)||!active.some(r=>
+          (r.members.has(row.smac)||r.global&&row.smac||r.subnet&&isIPv4(row.sh)&&new Address4(row.sh).isInSubnet(r.subnet))&&
+          r.list.some(a=>matches(a,host)))) continue;
     seen[host]={seen:Math.max(at,seen[host]?.seen||0)};
   }
   return seen;

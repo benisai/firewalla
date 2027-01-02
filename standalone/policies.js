@@ -218,7 +218,9 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   let containment=changingIsolation?priorHolds:ids.active(priorHolds,now);
   const applied=current||(action==='reload'&&fs.existsSync(status)?read(status):null);
   const previousGeo=applied?.geoVersion || customCore.geo.legacy;
-  const oldLines=ids.lines(priorHolds).concat(intel.lines(intel.effective(protect,current?.ipsum),previousMaps),customCore.expand(custom,priorGroups,cache,validMac,true,previousGeo));
+  const priorRules=customCore.effective(applied?.custom||custom,applied?.ruleContext);
+  const nets=customCore.networks(config);
+  const oldLines=ids.lines(priorHolds).concat(intel.lines(intel.effective(protect,current?.ipsum),previousMaps),customCore.expand(priorRules,priorGroups,cache,validMac,true,previousGeo));
   const previous=combined(base,saved,current?.scheduled,oldLines);
   const prior=configuring?priorIds:protecting?savedIntel:metering?priorQuotas:shaping?oldQos:editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
   let blocked = saved;
@@ -261,7 +263,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     qos=qosCore.change(oldQos,request.qos,groups);
   } else if (editing) {
     if (Object.keys(request).length!==1) throw Error('Invalid rule request');
-    custom=customCore.change(custom,request.rule,groups,null,validMac);
+    custom=customCore.change(custom,request.rule,groups,null,validMac,nets);
   } else if (grouping) {
     if (Object.keys(request).length!==1) throw Error('Invalid group request');
     groups=groupsCore.change(priorGroups,request.group,null,now);
@@ -288,24 +290,29 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const {scheduled,reasons}=changingIsolation?
     {scheduled:current.scheduled||{},reasons:current.groupReasons||{}}:groupsCore.evaluate(groups,schedules,now,validMac);
   if (!changingIsolation) quotaCore.enforce(quotas,groups,now,scheduled,reasons);
+  const ruleContext=changingIsolation?current.ruleContext:customCore.context(custom,nets,now);
+  const activeRules=customCore.effective(custom,ruleContext);
   const query=action==='tick'||action==='reload'||editing?lookup:null;
   const rows=action==='tick' && custom.items.some(r=>!r.disabled && customCore.apps.managed(r))?
     customCore.apps.observations(now):[];
-  const addresses=customCore.refresh(custom,cache,query,now,groups,rows);
+  // Warm scheduled names before their window opens, but retire expired names.
+  const warm={...custom,networks:nets,items:custom.items.filter(r=>!r.expiresAt||r.expiresAt>now)};
+  const addresses=customCore.refresh(warm,cache,query,now,groups,rows);
   if (action==='init') for (const entry of Object.values(addresses)) entry.stale=entry.stale6=true;
   const threatMaps=intel.resolve(protect,previousMaps,protecting?lookup:query,now);
   if (action==='init') for (const record of Object.values(threatMaps)) record.stale=true;
   const ipsum=changingIsolation?current.ipsum:intel.feed(config,now);
-  const lines=ids.lines(containment).concat(intel.lines(intel.effective(protect,ipsum),threatMaps),customCore.expand(custom,groups,addresses,validMac,true));
+  const lines=ids.lines(containment).concat(intel.lines(intel.effective(protect,ipsum),threatMaps),customCore.expand(activeRules,groups,addresses,validMac,true));
   const collecting=install===apply && (custom.items.length || disk.custom.items.length);
   function sample(state) {
     try { stats.collect(state); }
     catch { console.error('Rule statistics unavailable. Keeping the last saved totals.'); }
   }
-  const geoContext=changingIsolation?current.geoContext:incoming.context(custom,groups,config,validMac);
+  const geoContext=changingIsolation?current.geoContext:incoming.context(activeRules,groups,config,validMac);
   // A-only snapshots and DNS timestamps must not hide AAAA-only changes.
   const dns6=records=>JSON.stringify(Object.entries(records).map(([name,r])=>[name,r.ips6,r.stale6,r.seen]));
-  const same=dns6(cache)===dns6(addresses) && action==='tick' && JSON.stringify(current.geoContext||null)===JSON.stringify(geoContext) && current.geoData?.digest6===customCore.geo.info().digest6 && current.geoVersion===customCore.geo.info().digest && current.statVersion===2 && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
+  const same=action==='tick' && JSON.stringify(ruleContext)===JSON.stringify(current.ruleContext) &&
+    dns6(cache)===dns6(addresses) && JSON.stringify(current.geoContext||null)===JSON.stringify(geoContext) && current.geoData?.digest6===customCore.geo.info().digest6 && current.geoVersion===customCore.geo.info().digest && current.statVersion===2 && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
     JSON.stringify(oldLines)===JSON.stringify(lines);
   if (same && JSON.stringify(current.ipsum)===JSON.stringify(ipsum) && JSON.stringify(previousMaps)===JSON.stringify(threatMaps) && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
       JSON.stringify(cache)===JSON.stringify(addresses)) {
@@ -317,19 +324,19 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     JSON.stringify(qosCore.classes(qos,groups))!==JSON.stringify(qosCore.classes(oldQos,priorGroups)));
   const geoData=changingIsolation?current.geoData:customCore.geo.info();
   if (!changingIsolation) {
-    plan.ingress=previous.priorIngress=incoming.render(custom,groups,geoContext,config,validMac,geoData.digest);
-    previous.ingress=plan.priorIngress=incoming.render(disk.custom,priorGroups,applied?.geoContext,config,validMac,previousGeo);
+    plan.ingress=previous.priorIngress=incoming.render(activeRules,groups,geoContext,config,validMac,geoData.digest);
+    previous.ingress=plan.priorIngress=incoming.render(priorRules,priorGroups,applied?.geoContext,config,validMac,previousGeo);
   }
   const geoIncoming=changingIsolation?current.geoIncoming:!!plan.ingress.length;
-  const next = {geoContext,geoIncoming,geoData,geoVersion:geoData?.digest,statVersion:changingIsolation?current.statVersion:2,intrusion,containment,protect,ipsum,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
+  const next = {ruleContext,geoContext,geoIncoming,geoData,geoVersion:geoData?.digest,statVersion:changingIsolation?current.statVersion:2,intrusion,containment,protect,ipsum,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
   const changed = action === 'device' && !containing;
   const content=configuring?intrusion:protecting?{protect,threatMaps}:metering?quotas:shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
   if (changed) fs.writeFileSync(file+'.new',JSON.stringify(content),{mode:0o600});
   // Restore quarantine before replacing FireRouter's initial forwarding guard.
   if ((!changed && !containing && action!=='tick') || changingIsolation) isolate(quarantined,action,auto);
   const replaceFirewall=!changingIsolation && !same;
-  const wanted=customCore.geo.required(custom,groups,geoData?.digest,geoData?.digest6);
-  const priorSets=customCore.geo.required(disk.custom,priorGroups,previousGeo,applied?.geoData?.digest6);
+  const wanted=customCore.geo.required(activeRules,groups,geoData?.digest,geoData?.digest6);
+  const priorSets=customCore.geo.required(priorRules,priorGroups,previousGeo,applied?.geoData?.digest6);
   if (replaceFirewall) {
     try {
       geography.prepare(wanted);
@@ -463,6 +470,15 @@ function main(action, arg) {
     incoming.selftest(apply,validMac);
     const example={uid:'1',type:'ip',target:'192.0.2.0/24',port:'8000-8100',protocol:'any',
       scope:'tag:1',action:'block',disabled:false};
+    const timed={items:[{...example,uid:'9',scope:'intf:0',type:'port',target:'',protocol:'tcp',
+      schedule:{zone:'UTC',windows:[{mode:'access',days:[1],start:'22:00',end:'06:00'}]}}]};
+    const at=Date.UTC(2026,0,6,1),nets={'intf:0':{lan:'testlan'}};
+    const active=customCore.effective(timed,customCore.context(timed,nets,at));
+    if (active.items.length!==1||customCore.effective(timed,customCore.context(timed,nets,at+6*3600000)).items.length)
+      throw Error('Rule schedule self-test failed');
+    const trial=customCore.expand(active,{items:[]},{},validMac);
+    apply(combined([],[],{},trial));
+    execFileSync('/usr/sbin/iptables',['-C',...trial[0].slice(3).split(' ')]);
     const lines=customCore.expand({items:[example]},
       {items:[{uid:'1',members:['02:00:00:00:00:02']}]},{},validMac,true);
     // Verify the actual IPv6 compiler, group expansion and /128 host matches
@@ -471,7 +487,8 @@ function main(action, arg) {
       {...example,uid:'2',type:'domain',target:'host.example',protocol:'tcp',port:'443'}]};
     const rules6=customCore.expand(test6,{items:[{uid:'1',members:['02:00:00:00:00:02']}]},
       {'host.example':{ips6:['2001:db8:1::1']}},validMac,true,undefined,true);
-    if (rules6.length!==3) throw Error('IPv6 rule expansion failed');
+    rules6.push(...customCore.expand(active,{items:[]},{},validMac,true,undefined,true));
+    if (rules6.length!==4) throw Error('IPv6 rule expansion failed');
     require('./ipv6').restore('*filter\n-N FW6_POLICY\n'+rules6.join('\n')+'\nCOMMIT\n');
     for (const line of rules6) execFileSync('/usr/sbin/ip6tables',['-C',...line.slice(3).split(' ')]);
     apply(combined([],[],{},lines));
@@ -592,6 +609,7 @@ function main(action, arg) {
       automatic(message) : update(action,message);
   // The socket already holds the policy lock. Reconcile newly assigned
   // addresses or a changed WAN before the next periodic policy refresh.
+  if (!state?.error && typeof message?.vlan==='object') update('tick');
   if (!state?.error && (message?.addressing?.kind==='reservations'||typeof message?.standby==='object') &&
       JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json')).geoContext) update('tick');
   const response = Buffer.from(JSON.stringify(state));

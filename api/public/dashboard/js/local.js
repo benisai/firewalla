@@ -428,7 +428,7 @@ function session(active) {
     el('ruleFilter').value='all';
     selectedRules.clear();
     clearTrace();
-    for (const id of ['traceMac','ruleTotal','ruleRows','ruleScope','ruleResult','ruleError']) el(id).replaceChildren();
+    for (const id of ['traceMac','traceNetwork','ruleWindows','ruleZone','ruleTotal','ruleRows','ruleScope','ruleResult','ruleError']) el(id).replaceChildren();
     groupEdit=null;
     for (const id of ['groupResult','groupList','groupMembers']) el(id).replaceChildren();
     el('groupName').value=el('groupSearch').value='';
@@ -511,7 +511,8 @@ el('deviceDialog').addEventListener('close',()=>{ openDeviceMac = null; });
 const editor=el('scheduleEditor');
 const windowsList=el('scheduleWindows');
 const zoneSelect=el('scheduleZone');
-function addWindow(w={mode:'bedtime',days:[0,1,2,3,4,5,6],start:'21:00',end:'07:00'}) {
+function addWindow(w={mode:'bedtime',days:[0,1,2,3,4,5,6],start:'21:00',end:'07:00'},list=windowsList) {
+  const rule=list!==windowsList,button=el(rule?'addRuleWindow':'addWindow');
   const field=el('windowTemplate').content.firstElementChild.cloneNode(true);
   for (const key of ['mode','start','end']) field.querySelector('[name='+key+']').value=w[key];
   for (const day of [1,2,3,4,5,6,0]) {
@@ -523,9 +524,14 @@ function addWindow(w={mode:'bedtime',days:[0,1,2,3,4,5,6],start:'21:00',end:'07:
     label.append(check,['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][day]);
     field.querySelector('.weekdays').append(label);
   }
-  field.querySelector('button').onclick=()=>{field.remove(); el('addWindow').disabled=false;};
-  windowsList.append(field);
-  el('addWindow').disabled=windowsList.children.length>=8;
+  if (rule) {
+    const mode=field.querySelector('select');
+    mode.replaceChildren(new Option('Active hours','access'));
+    mode.disabled=true;
+  }
+  field.querySelector('button').onclick=()=>{field.remove();button.disabled=false;};
+  list.append(field);
+  button.disabled=list.children.length>=8;
 }
 let groupEdit=null,groupSaving=false;
 function groupState() { return data?.policies?.groups||{revision:0,items:[]}; }
@@ -640,15 +646,24 @@ function openSchedule(device) {
   el('scheduleName').textContent=device.name+' · '+device.mac;
   showWindows(saved,true);
 }
+function fillZones(select,zone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC') {
+  select.replaceChildren();
+  for (const z of new Set([zone,'UTC',...(Intl.supportedValuesOf?.('timeZone')||[])]))
+    select.add(new Option(z,z));
+}
+function readWindows(list) {
+  return Array.from(list.children,field=>({
+    mode:field.querySelector('select').value,
+    days:Array.from(field.querySelectorAll('input:checked'),c=>Number(c.value)),
+    start:field.querySelector('[name=start]').value,end:field.querySelector('[name=end]').value
+  }));
+}
 function showWindows(saved,initialWindow) {
   el('saveHours').textContent=groupEdit?'Save group':'Save schedule';
   el('scheduleError').textContent='';
-  const zone=saved?.zone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
-  zoneSelect.replaceChildren();
-  for (const z of new Set([zone,'UTC',...(Intl.supportedValuesOf?.('timeZone')||[])]))
-    zoneSelect.add(new Option(z,z));
+  fillZones(zoneSelect,saved?.zone);
   windowsList.replaceChildren();
-  if (saved) saved.windows.forEach(addWindow);
+  if (saved) saved.windows.forEach(w=>addWindow(w));
   else if (initialWindow) addWindow();
   editor.showModal();
 }
@@ -657,11 +672,7 @@ el('cancelSchedule').onclick=()=>editor.close();
 el('scheduleForm').onsubmit=async e=>{
   e.preventDefault();
   const mac=editor.dataset.mac;
-  const windows=Array.from(windowsList.children,field=>({
-    mode:field.querySelector('select').value,
-    days:Array.from(field.querySelectorAll(':checked')).filter(c=>c.type==='checkbox').map(c=>Number(c.value)),
-    start:field.querySelector('[name=start]').value,end:field.querySelector('[name=end]').value
-  }));
+  const windows=readWindows(windowsList);
   const error=el('scheduleError');
   if (windows.some(w=>!w.days.length||w.start===w.end)) {
     error.textContent='Select a start day and two different times for each window.';
@@ -1757,6 +1768,20 @@ function ruleScopes() {
 // Edit only one scope and one geographic rule type at a time. Keep drafts
 // separate from the live status so polling cannot silently rebase an edit.
 const firewallLabel='Firewall · All devices';
+const ruleNetworks=()=>Object.entries(data?.policies?.ruleContext?.networks||{}).map(([id,n])=>[id,n.label+' · '+n.network]);
+const policyScopes=()=>new Map([['firewall',firewallLabel],...ruleNetworks(),...ruleScopes()]);
+const inactiveRule=uid=>data?.policies?.ruleContext?.inactive?.[uid];
+function ruleTimingText(r) {
+  const parts=[];
+  if (r.schedule) {
+    const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    for (const w of r.schedule.windows)
+      parts.push((w.days.length===7?'Daily':w.days.map(i=>days[i]).join(', '))+' '+w.start+'–'+w.end);
+    parts.push(r.schedule.zone);
+  }
+  if (r.expiresAt) parts.push('Expires '+new Date(r.expiresAt).toLocaleString());
+  return parts.join(' · ');
+}
 let geoDraft, geoSelection;
 const geoDirection=el('geoDirection');
 const directionName={outbound:'Outbound',inbound:'Inbound',bidirection:'Both directions'};
@@ -1765,10 +1790,11 @@ function geoHelp(scope,direction) {
   const firewall=scope==='firewall';
   const help=[];
   if (direction!=='inbound') help.push(firewall?'Outbound IPv4 and routed IPv6 destinations for all LANs and VLANs.':
-    'Outbound IPv4 and routed IPv6 destinations for selected devices.');
-  if (direction!=='outbound') help.push(firewall?
+    scope.startsWith('intf:')?'Outbound IPv4 and routed IPv6 from the selected network.':'Outbound IPv4 and routed IPv6 destinations for selected devices.');
+  if (direction!=='outbound') help.push(scope.startsWith('intf:')?
+    'New forwarded WAN connections to this network, including routed IPv6. Router services are excluded.':firewall?
     'New IPv4 WAN connections including port forwards, plus new primary WAN IPv6 sources to the router and forwarded clients when IPv6 routing is active. The approved administrator retains SSH and web access.':
-    'New IPv4 connections from WAN sources to reserved LAN addresses, including port forwards. Each device needs an IPv4 DHCP reservation under Addressing. For inbound IPv6 choose Firewall.');
+    'New IPv4 connections from WAN sources to reserved LAN addresses, including port forwards. Each device needs an IPv4 DHCP reservation under Addressing. For inbound IPv6 choose Firewall or a network.');
   if (direction!=='outbound') help.push('Existing replies and LAN traffic are unaffected by the inbound block.');
   return help.join(' ');
 }
@@ -1796,7 +1822,7 @@ function unmapped(code) {
 }
 function renderGeo() {
   el('geoRelease').textContent=geoRelease();
-  const {revision,items}=ruleState(), scopes=new Map([['firewall',firewallLabel],...ruleScopes()]);
+  const {revision,items}=ruleState(), scopes=policyScopes();
   const scope=geoDraft?.scope||geoScope.value, type=geoType.value;
   const available=!!(data.blocks && data.catalog && scopes.size);
   if (!geoDraft?.dirty && !geoSelection) {
@@ -1818,7 +1844,8 @@ function renderGeo() {
   if (available) for (const rule of rows) {
     const line=document.createElement('div');
     line.className='bar';
-    line.append(geoLabel(rule.target)+(rule.disabled?' · Paused':pending[rule.uid]?' · '+pending[rule.uid]+' unreserved':''));
+    line.append(geoLabel(rule.target)+(rule.disabled?' · Paused':inactiveRule(rule.uid)?' · '+inactiveRule(rule.uid):pending[rule.uid]?' · '+pending[rule.uid]+' unreserved':''));
+    if (rule.schedule||rule.expiresAt) adLabel(line,ruleTimingText(rule));
     hitBadge(line,rule.uid);
     el('geoHits').append(line);
   }
@@ -1921,7 +1948,7 @@ el('geoApply').onclick=()=>{
   const {scope,type,enabled,targets}=geoDraft;
   const change=!enabled?'Pause all saved '+type+' rules':!targets.size?'Delete all saved '+type+' rules':
     'Replace the '+type+' list and enable '+Array.from(targets,geoLabel).join(', ');
-  el('geoSummary').textContent=directionName[geoDraft.direction]+' · '+change+' for '+(scope==='firewall'?firewallLabel:ruleScopes().get(scope))+'? '+el('geoCoverage').textContent;
+  el('geoSummary').textContent=directionName[geoDraft.direction]+' · '+change+' for '+policyScopes().get(scope)+'? '+el('geoCoverage').textContent;
   el('geoConfirm').showModal();
 };
 el('geoBack').onclick=()=>el('geoConfirm').close();
@@ -2034,7 +2061,7 @@ function showHits(uid) {
   const rule=items.find(r=>r.uid===uid),stat=data.ruleStats?.rows[uid];
   if (!rule||!stat) return;
   el('hitTitle').textContent='Rule #'+uid+' · '+(rule.action==='block'?'Block':'Allow');
-  const label=rule.scope==='firewall'?firewallLabel:ruleScopes().get(rule.scope)||rule.scope;
+  const label=policyScopes().get(rule.scope)||rule.scope;
   const target=rule.type==='country'||rule.type==='region'?
     (rule.type==='country'?data.catalog.countries:data.catalog.regions)[rule.target]:rule.target;
   el('hitTarget').textContent=[label,['country','region'].includes(rule.type)?directionName[geoWay(rule)]:'',rule.type+' '+target,rule.protocol==='any'?'All protocols':rule.protocol.toUpperCase(),rule.port].filter(Boolean).join(' · ');
@@ -2099,7 +2126,13 @@ function renderRules() {
   if (clients.has(prior)) select.value=prior;
   if (prior!==select.value) clearTrace();
   el('traceRun').disabled=!data.blocks||!clients.size;
-  if (items.some(r=>r.scope==='firewall')) scopes.set('firewall',firewallLabel);
+  scopes.set('firewall',firewallLabel);
+  const nets=ruleNetworks(),picker=el('traceNetwork'),prev=picker.value;
+  picker.replaceChildren(new Option('Main LAN / router input',''),...nets.map(([id,name])=>new Option(name,id)));
+  if (nets.some(([id])=>id===prev)) picker.value=prev;
+  if (prev!==picker.value) clearTrace();
+  el('traceNetworkLabel').hidden=!nets.length;
+  for (const [id,name] of nets) scopes.set(id,name);
   const search=el('ruleSearch').value.trim().toLowerCase(),filter=el('ruleFilter').value;
   visibleRules=[];
   el('newRule').disabled=!data.blocks||!scopes.size||ruleSaving||items.length>=128;
@@ -2115,13 +2148,14 @@ function renderRules() {
     const proto=protocol==='any'?(port?'TCP + UDP':'All protocols'):protocol.toUpperCase();
     let status=disabled?'Disabled':missing?'Group deleted':
       group&&!groupState().items.find(g=>'tag:'+g.uid===scope)?.members.length?'Empty group':'Active';
+    if (!disabled&&inactiveRule(uid)) status=inactiveRule(uid);
     if (status==='Active' && type==='domain') {
       const fresh=(!mapping?.stale && mapping?.ips?.length)||(!mapping?.stale6 && mapping?.ips6?.length);
       const saved=(mapping?.stale && mapping?.ips?.length)||(mapping?.stale6 && mapping?.ips6?.length);
       if (!fresh) status=saved&&action==='block'?'Using saved IPs':'Awaiting DNS';
       else if (saved) status='Partial DNS';
     }
-    if (data.policies?.geoContext?.pending?.[uid]) status='Missing reservation';
+    if (status==='Active'&&data.policies?.geoContext?.pending?.[uid]) status='Missing reservation';
     const match=data.appMatches?.[uid];
     if (status==='Active' && match) {
       if (!match.addresses) status='Awaiting DNS';
@@ -2138,7 +2172,8 @@ function renderRules() {
     visibleRules.push(uid);
     const tr=row('ruleRows',[action==='block'?'Block':'Allow',scopes.get(scope)||scope,label||'All destinations',status]);
     if (match) adLabel(tr.cells[3],match.resolved+'/'+match.total+' hosts · '+(match.v4??match.addresses)+' IPv4 · '+(match.v6??0)+' IPv6');
-    if (!disabled && action==='block' && (match?.pending6 || type==='domain' && !mapping?.ips6?.length && mapping?.stale6!==false))
+    if (value.schedule||value.expiresAt) adLabel(tr.cells[3],ruleTimingText(value));
+    if (!disabled && !inactiveRule(uid) && action==='block' && (match?.pending6 || type==='domain' && !mapping?.ips6?.length && mapping?.stale6!==false))
       adLabel(tr.cells[3],'IPv6 restricted pending DNS');
     if (geographic) adLabel(tr.cells[2],way+' · '+(type==='region'?'Region':'Country · '+target));
     if (type==='category'||type==='app') adLabel(tr.cells[2],type==='category'?'Category':'Application');
@@ -2194,14 +2229,6 @@ function ruleFields(selected) {
   const type=el('ruleType').value;
   const target=el('ruleTarget');
   el('ruleDirectionLabel').hidden=type!=='country'&&type!=='region';
-  const scopes=el('ruleScope');
-  const global=scopes.querySelector('option[value="firewall"]');
-  if (type==='country'||type==='region') {
-    if (!global) scopes.add(new Option(firewallLabel,'firewall'));
-  } else if (global) {
-    if (scopes.value==='firewall') scopes.value='';
-    global.remove();
-  }
   const preset=['app','category','country','region'].includes(type);
   el('targetLabel').hidden=target.disabled=preset||type==='port';
   target.required=!target.disabled;
@@ -2244,19 +2271,27 @@ function openRule(uid=null,value={type:'domain',action:'block',protocol:'any'}) 
   ruleEdit={uid,revision:ruleState().revision};
   el('ruleHeading').textContent=uid?'Edit rule':'New rule';
   el('ruleError').textContent='';
-  const options=ruleScopes();
-  if (value.scope==='firewall') options.set('firewall',firewallLabel);
+  const options=policyScopes();
   if (value.scope&&!options.has(value.scope)&&!value.scope.startsWith('tag:')) options.set(value.scope,value.scope);
   const select=el('ruleScope');
-  select.replaceChildren(new Option('Select a device or group',''));
+  select.replaceChildren(new Option('Choose a scope',''));
   for (const [key,name] of options) select.add(new Option(name,key));
   select.value=value.scope||'';
   for (const id of ['Type','Action','Target','Protocol','Port']) el('rule'+id).value=value[id.toLowerCase()]||'';
   el('ruleEnabled').checked=!value.disabled;
   el('ruleDirection').value=geoWay(value);
+  el('ruleTiming').open=!!(value.schedule||value.expiresAt);
+  fillZones(el('ruleZone'),value.schedule?.zone);
+  el('ruleWindows').replaceChildren();
+  el('addRuleWindow').disabled=false;
+  for (const w of value.schedule?.windows||[]) addWindow(w,el('ruleWindows'));
+  const date=value.expiresAt?new Date(value.expiresAt):null;
+  el('ruleLocalZone').textContent='('+Intl.DateTimeFormat().resolvedOptions().timeZone+')';
+  el('ruleExpires').value=date?new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16):'';
   ruleFields(value.target);
   ruleDialog.showModal();
 }
+el('addRuleWindow').onclick=()=>addWindow(undefined,el('ruleWindows'));
 el('newRule').onclick=()=>openRule();
 el('cancelRule').onclick=()=>ruleDialog.close();
 el('ruleType').onchange=()=>ruleFields();
@@ -2267,6 +2302,14 @@ el('ruleForm').onsubmit=e=>{
     target:['app','category','country','region'].includes(type)?el('catalogTarget').value:type==='port'?'':el('ruleTarget').value.trim().toLowerCase().replace(/\.$/,''),
     protocol:el('ruleProtocol').value,port:el('rulePort').value.trim(),disabled:!el('ruleEnabled').checked};
   if (type==='country'||type==='region') value.direction=el('ruleDirection').value;
+  const windows=readWindows(el('ruleWindows'));
+  if (windows.some(w=>!w.days.length||w.start===w.end)) {
+    el('ruleTiming').open=true;
+    el('ruleError').textContent='Choose start days and two different times per window.';
+    return;
+  }
+  if (windows.length) value.schedule={zone:el('ruleZone').value,windows};
+  if (el('ruleExpires').value) value.expiresAt=new Date(el('ruleExpires').value).getTime();
   saveRule({...ruleEdit,value},true);
 };
 async function saveRule(edit,modal=false,geo=false) {
@@ -2284,7 +2327,7 @@ async function saveRule(edit,modal=false,geo=false) {
       if (geo) resetGeo();
       el(geo?'geoResult':'ruleResult').textContent='Rules changed. Check the current list before editing.';
     } else if (!res.ok) {
-      result.textContent=res.status===400?'Check the device, destination, ports and rule limits.':'Could not apply the change. Check the policy service.';
+      result.textContent=res.status===400?'Check the scope, destination, ports, schedule and rule limits.':'Could not apply the change. Check the policy service.';
       return;
     } else {
       ruleDialog.close();
@@ -4288,6 +4331,7 @@ el('traceForm').onsubmit=async event=>{
   out.textContent='Checking…';
   try {
     const query={mac:el('traceMac').value,ip:el('traceIp').value.trim()};
+    if (el('traceNetwork').value) query.network=el('traceNetwork').value;
     if (query.mac!=='firewall') {
       query.protocol=el('traceProto').value;
       query.port=Number(el('tracePort').value);

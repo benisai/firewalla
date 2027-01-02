@@ -32,6 +32,8 @@ async function fixture(t,options={}) {
   let groups=groupsCore.empty;
   const customCore=require(process.cwd()+'/standalone/custom-rules');
   let custom=customCore.empty;
+  const nets={'intf:0':{label:'Main LAN',lan:'lan0',network:'10.0.0.0/24'},
+    'intf:20':{label:'VLAN 20 · Guest',lan:'fwv20',network:'10.20.0.0/24'}};
   const stats=require('./rule-stats');
   const resetIds=new Set();
   const schedules={};
@@ -182,7 +184,7 @@ async function fixture(t,options={}) {
       if (action==='list') return {entries:lists[list],matched:lists[list].length};
       return {ok:true};
     },
-    state:()=>({rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,intrusion,containment,protect,quotas,qos,qosActive:qos.enabled}),
+    state:()=>({ruleContext:customCore.context(custom,nets,now),rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,intrusion,containment,protect,quotas,qos,qosActive:qos.enabled}),
     diagnose:q=>require(process.cwd()+'/standalone/diagnostics').trace(q,{...deviceControl.state(),appliedAt:now},[],now),
     intrusion:value=>{
       intrusion={...value,revision:value.revision+1};
@@ -211,7 +213,7 @@ async function fixture(t,options={}) {
       return {ok:true};
     },
     rule:edit=>{
-      custom=customCore.change(custom,edit,groups,null,()=>true);
+      custom=customCore.change(custom,edit,groups,null,()=>true,nets);
       return deviceControl.state();
     },
     group:edit=>{
@@ -1116,6 +1118,26 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#ruleRows button:text-is("Edit")');
   assert.equal(await page.inputValue('#rulePort'),'8080-8090');
   await page.click('#cancelRule');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#ruleRows button:text-is("Delete")');
+  await page.waitForSelector('#ruleRows td:text("No live custom rules")');
+  await page.click('#newRule');
+  await page.selectOption('#ruleScope','intf:20');
+  await page.selectOption('#ruleType','port');
+  await page.fill('#rulePort','8443');
+  await page.click('#ruleTiming summary');
+  await page.click('#addRuleWindow');
+  await page.selectOption('#ruleZone','UTC');
+  await page.fill('#ruleExpires','2099-01-01T12:00');
+  await page.click('#ruleForm button.primary');
+  await page.waitForSelector('#ruleRows td:text("VLAN 20")');
+  await page.click('#ruleRows button:text-is("Edit")');
+  assert.equal(await page.inputValue('#ruleZone'),'UTC');
+  assert.equal(await page.inputValue('#ruleExpires'),'2099-01-01T12:00');
+  assert.equal(await page.locator('#ruleWindows fieldset').count(),1);
+  await page.selectOption('#ruleScope','firewall');
+  await page.click('#ruleForm button.primary');
+  await page.waitForSelector('#ruleRows td:text("Firewall")');
   page.once('dialog',dialog=>dialog.accept());
   await page.click('#ruleRows button:text-is("Delete")');
   await page.waitForSelector('#ruleRows td:text("No live custom rules")');

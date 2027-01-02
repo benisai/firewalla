@@ -146,7 +146,7 @@ function required(custom,groups,digest,digest6) {
     (!r.scope.startsWith('tag:') || groups.items.some(g=>'tag:'+g.uid===r.scope && g.members.length)));
   const names=new Set(active.map(r=>setName(r,digest)));
   if (digest6) for (const r of active)
-    if (r.scope==='firewall'||r.direction!=='inbound') names.add(setName(r,digest6,true));
+    if (r.scope==='firewall'||r.scope.startsWith('intf:')||r.direction!=='inbound') names.add(setName(r,digest6,true));
   return names;
 }
 module.exports={legacy,info,country,catalog,managed,setName,networks,required,manager};

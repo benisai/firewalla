@@ -1148,13 +1148,14 @@
 
   <section data-pages="rules" data-section="Live rules" data-icon="rules" class="panel" id="liveRules">
     <div class="bar"><h2>Live rules</h2><button class="primary" id="newRule">New rule</button></div>
-    <p>Device rules take priority over group rules. At the same level, allow wins. Pauses, quarantine, DNS protections and administrator rules still apply.</p>
+    <p>Rules apply in order from device to group to network to firewall. At the same level, allow wins. Times are checked every minute. Pauses, quarantine, DNS protections and administrator rules still apply.</p>
     <p><a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a></p>
     <details id="connectionCheck">
       <summary>Check a connection</summary>
-      <p>Check an outbound destination for a device, or choose Firewall to check an inbound IPv6 source against global Geo-Blocking. This sends no traffic. DNS filtering, routing and other firewall chains can still affect access.</p>
+      <p>Check an outbound destination for a device, or choose Firewall to check an inbound IPv6 source against Geo-Blocking for the router or selected network. This sends no traffic. DNS filtering, routing and other firewall chains can still affect access.</p>
       <form id="traceForm" class="bar">
         <label>Check for<select id="traceMac" required></select></label>
+        <label id="traceNetworkLabel">Network<select id="traceNetwork"></select></label>
         <label>IPv4 or IPv6 address<input id="traceIp" required maxlength="39" placeholder="192.0.2.10"></label>
         <label>Protocol<select id="traceProto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
         <label>Port<input type="number" min="1" max="65535" id="tracePort" value="443" required></label>
@@ -1205,6 +1206,15 @@
       <p id="domainHelp">Matches IPv4 and IPv6 answers, refreshed every minute. If AAAA lookup fails without saved addresses, a block temporarily restricts IPv6 for the selected devices. Shared IPs may affect other sites. Enter each subdomain separately.</p>
       <label>Protocol<select id="ruleProtocol"><option value="any">Any (TCP + UDP for ports)</option><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
       <label>Destination port or range<input id="rulePort" placeholder="443 or 8000-8080" maxlength="11"></label>
+      <details id="ruleTiming">
+        <summary>Schedule and expiration</summary>
+        <p>Leave empty for always. Choose the days each window starts. Overnight windows end the next day.</p>
+        <label>Weekly time zone<select id="ruleZone"></select></label>
+        <div id="ruleWindows"></div>
+        <button type="button" id="addRuleWindow">Add active hours</button>
+        <label>Expires <span id="ruleLocalZone"></span><input type="datetime-local" id="ruleExpires"></label>
+        <p>Expiration overrides weekly hours. Clear the date to remove expiration.</p>
+      </details>
       <label><input type="checkbox" id="ruleEnabled"> Enabled</label>
       <p id="ruleError" role="alert"></p>
       <div class="bar"><button type="button" id="cancelRule">Cancel</button><button class="primary" type="submit">Save rule</button></div>

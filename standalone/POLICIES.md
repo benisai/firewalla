@@ -130,9 +130,28 @@ decision. Renew DHCP or reconnect Wi-Fi if needed. Manual quarantine and
 internet blocks remain independent. If all 512 pending slots are occupied,
 review the queue first. Traffic switched entirely within the AP bypasses the router.
 
+## Custom rule scope and timing
+
+Use a device MAC, a group tag such as `tag:1`, `intf:0` for the main LAN,
+`intf:20` for routed VLAN 20, or `firewall` for all routed clients.
+FireRouter supplies interface names. Unknown network IDs cannot create a
+rule. Device matches take priority over groups, then networks, then firewall.
+Allow wins at equal priority. Quarantine and device pauses remain independent.
+
+Optional fields on a rule can be combined or omitted.
+
+```json
+{"schedule":{"zone":"America/New_York","windows":[{"mode":"access","days":[1,2,3,4,5],"start":"22:00","end":"06:00"}]},"expiresAt":1893456000000}
+```
+
+Use one to eight active windows. Sunday is 0. The start day determines
+overnight coverage. Expiration is an absolute Unix timestamp in milliseconds.
+The applied snapshot records inactive reasons and network bindings for
+diagnostics and rollback. The existing minute timer reconciles transitions.
+
 ## Custom IPv6 destinations
 
-Use the existing device or group rule endpoint and `type=ip` for an IPv6
+Use the existing custom rule endpoint and `type=ip` for an IPv6
 literal or an aligned prefix such as `2001:db8:10::/48`. Leave out brackets,
 zone IDs and host bits in network prefixes. Host rules compile as /128.
 Exact names use independent A and AAAA caches. Both address families share
@@ -157,12 +176,12 @@ a block. Device overrides take precedence over group membership for queue select
 
 The existing authenticated rule endpoint accepts `type` values `country` and
 `region`. Use a catalog key such as `CA` or `northAmerica` for `target` and
-a device MAC, group tag or `firewall` for `scope`. These rules require `block`,
+a device MAC, group tag, network ID or `firewall` for `scope`. These rules require `block`,
 protocol `any` and an empty port. Regular device and group ordering still applies.
 
 The compiler matches IPv4 and routed IPv6 destinations using separate shared
 hash:net sets. Use `direction` values `outbound` (default), `inbound` or
-`bidirection`. Inbound IPv6 source matching requires firewall scope.
+`bidirection`. Inbound IPv6 matches the firewall or a forwarded destination network.
 Only enabled rules with members need a set. The policy lock covers set creation,
 iptables validation, publication and cleanup. Country and region IDs persist
 in custom rules and encrypted backups. Kernel sets are rebuilt at startup.
@@ -187,7 +206,9 @@ reconciles every 15 seconds. The schedule timer also releases expired pauses.
 
 Authenticated `POST /v1/policy/diagnose` accepts a single new outbound IPv4 or IPv6
 connection description. The destination must be a literal IP and the port
-must be an integer from 1 to 65535.
+must be an integer from 1 to 65535. Optional `network` selects the source
+network (default main LAN). For inbound IPv6 Geo-Blocking checks it selects
+the forwarded destination network. Omit it to check the router itself.
 
 ```json
 {"mac":"02:00:00:00:00:01","ip":"192.0.2.10","protocol":"tcp","port":443}

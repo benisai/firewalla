@@ -75,28 +75,30 @@ function policies(input,status={}) {
     require('./policies').validMac,true,digest,true));
 }
 // Inbound traffic carries the upstream MAC. IPv4 reservations cannot
-// identify SLAAC clients. Apply only explicit firewall-wide source blocks.
+// identify SLAAC clients. Network rules match the routed output interface.
 function incoming(wan,status) {
   const digest=status.geoData?.digest6;
   if (!digest) return [];
   const custom=require('./custom-rules'),stats=require('./rule-stats');
-  const items=status.custom.items.filter(r=>r.scope==='firewall'&&custom.geo.managed(r)&&custom.direction(r)!=='outbound');
+  const items=status.custom.items.filter(r=>(r.scope==='firewall'||custom.isNetwork(r.scope))&&custom.geo.managed(r)&&custom.direction(r)!=='outbound');
   const rows=[];
-  for (const r of custom.orderedRules({items},{items:[]},()=>false)) {
-    const id=stats.identity({...r,scope:'firewall'});
-    for (const chain of ['FW6_HOST','FW6_ROUTE']) {
+  const ids=new Map(items.map(r=>[r.uid,stats.identity(r)]));
+  for (const r of custom.orderedRules({items,networks:status.custom.networks},{items:[]},()=>false)) {
+    const id=ids.get(r.uid);
+    for (const chain of r.lan?['FW6_ROUTE']:['FW6_HOST','FW6_ROUTE']) {
       const rule=new Rule().fam(6).chn(chain).iif(wan).mdl('conntrack','--ctdir ORIGINAL --ctstate NEW')
         .set(custom.geo.setName(r,digest,true),'src').mdl('comment','--comment ow_'+id);
+      if (r.lan) rule.oif(r.lan);
       rows.push('-A '+rule.jmp('DROP').essential());
     }
   }
   // Leave DHCPv6 and ICMPv6 control checks to the existing host guard.
-  if (rows.length) rows.unshift('-A FW6_HOST -i '+wan+' -p udp --sport 547 --dport 546 -j RETURN',
+  if (rows.some(line=>line.startsWith('-A FW6_HOST '))) rows.unshift('-A FW6_HOST -i '+wan+' -p udp --sport 547 --dport 546 -j RETURN',
     '-A FW6_HOST -i '+wan+' -p ipv6-icmp -j RETURN');
   return rows;
 }
 function restricted({geoData,addresses={},custom={items:[]},groups={items:[]}}) {
-  const macs=new Set();
+  const macs=new Set(),guards=new Set();
   for (const r of custom.items) {
     if (r.disabled||r.action!=='block'||['ip','port'].includes(r.type)) continue;
     // Preserve the old device guard until the first dual-stack policy commit.
@@ -104,13 +106,20 @@ function restricted({geoData,addresses={},custom={items:[]},groups={items:[]}}) 
     // Only guard a blocked name with neither a verified negative answer
     // nor usable saved AAAA data. Never widen an allow after DNS failure.
     if (geoData?.digest6 && !require('./apps').pending6(r,addresses)) continue;
+    if (r.scope==='firewall') { guards.add('-A FW6_POLICY -j DROP'); continue; }
+    if (require('./custom-rules').isNetwork(r.scope)) {
+      const lan=custom.networks?.[r.scope]?.lan;
+      if (lan && /^[a-zA-Z][a-zA-Z0-9_-]{0,14}$/.test(lan)) guards.add('-A FW6_POLICY -i '+lan+' -j DROP');
+      continue;
+    }
     const members=r.scope.startsWith('tag:')?groups.items.find(g=>'tag:'+g.uid===r.scope)?.members||[]:[r.scope];
     for (const mac of members) macs.add(mac);
   }
   require('./quarantine').validate([...macs],4096);
-  return [...macs].map(mac=>'-A FW6_POLICY -m mac --mac-source '+mac+' -j DROP');
+  return [...macs].map(mac=>'-A FW6_POLICY -m mac --mac-source '+mac+' -j DROP').concat([...guards]);
 }
 function firewall(plan,s,nets,access,policy,dns,upstream,status={}) {
+  if (status.ruleContext) status={...status,custom:require('./custom-rules').effective(status.custom,status.ruleContext)};
   const lines=restricted(status).concat(policies(policy,status),incoming(plan.wan,status));
   const route=spec=>lines.push('-A FW6_ROUTE '+spec);
   const host=spec=>lines.push('-A FW6_HOST '+spec);

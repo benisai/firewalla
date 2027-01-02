@@ -853,9 +853,13 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
     const known=new Set([...auto.approved,...devices.filter(d=>
       interfaces.some(i=>i.type==='lan' && i.uuid===d.intf)).map(d=>d.mac)]);
     try {
-      const next=customCore.change(state,req.body,groups,known,validMac);
+      // A dashboard-only upgrade can still have a pre-12E policy worker.
+      const rule=req.body?.value;
+      if (!policies.ruleContext && rule && (rule.schedule || rule.expiresAt ||
+          (rule.scope==='firewall' && !['country','region'].includes(rule.type)))) return res.sendStatus(503);
+      const next=customCore.change(state,req.body,groups,known,validMac,policies.ruleContext?.networks);
       customCore.refresh(next,{},null,now());
-      customCore.expand(next,groups,{},validMac);
+      customCore.expand({...next,networks:policies.ruleContext?.networks},groups,{},validMac);
     } catch { return res.sendStatus(400); }
     try { res.json((await deviceControl.rule(req.body)).custom); }
     catch { res.sendStatus(503); }

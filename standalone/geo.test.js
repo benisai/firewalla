@@ -127,7 +127,7 @@ test('firewall geography covers unknown clients after specific exceptions withou
   const allow={...rule,action:'allow',target:'8.8.8.8',type:'ip'};
   const both={items:[...state.items,{...allow,scope:'tag:1'},allow]};
   assert.deepEqual(custom.expand(both,groups,{},validMac).map(l=>l.split(' ').at(-1)),['RETURN','RETURN','DROP']);
-  assert.throws(()=>custom.change(custom.empty,{revision:0,uid:null,value:{...allow,scope:'firewall'}},groups,null,validMac));
+  assert.equal(custom.change(custom.empty,{revision:0,uid:null,value:{...allow,scope:'firewall'}},groups,null,validMac).items[0].scope,'firewall');
   const paused=custom.change(state,{revision:1,uids:['1'],operation:'disable'},groups,null,validMac);
   assert.deepEqual(custom.expand(paused,groups,{},validMac),[]);
 });
