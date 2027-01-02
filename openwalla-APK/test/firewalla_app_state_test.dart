@@ -821,7 +821,7 @@ void main() {
         final target = Uri.decodeComponent(flowsMatch.group(1)!).toUpperCase();
         final page = int.tryParse(flowsMatch.group(2) ?? '0') ?? 0;
         flowRequests.add('$target:$page');
-        final rows = flowsByTarget[target];
+        final rows = flowsByTarget[target == 'SELF' ? 'self' : target];
         if (rows == null) {
           request.response.statusCode = 404;
           await request.response.close();
@@ -845,7 +845,9 @@ void main() {
                 'start': hour,
                 'upload': 1,
                 'download': 2,
-                'connections': flowConnectionsByTarget[target] ?? rows.length,
+                'connections':
+                  flowConnectionsByTarget[target == 'SELF' ? 'self' : target] ??
+                  rows.length,
               },
             ],
             'daily': <dynamic>[],
@@ -1165,6 +1167,13 @@ void main() {
     expect(data['rulesCount'], 2);
     expect(data['notificationCount'], 3);
     expect(data['deviceCount'], 1);
+    expect(data['flowProvider'], OpenwallaFlowProvider.netify);
+    expect(
+      (data['flowSummary'] as OpenwallaFlowSummary).provider,
+      OpenwallaFlowProvider.netify,
+    );
+    expect((data['flowSummary'] as OpenwallaFlowSummary).count, 1);
+    expect(data['netifyFlowCount'], 1);
     expect(data['quarantinedMacs'], contains('20:6D:31:31:56:D4'));
     expect(data['pingSamples'], hasLength(48));
     final sysInfo = data['sysInfo'] as Map;

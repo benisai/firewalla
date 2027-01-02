@@ -325,15 +325,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   Widget _buildDashboardFlowsCard(AppState appState) {
     final colorScheme = Theme.of(context).colorScheme;
     const flowColor = Color(0xFF8B5CF6);
+    final isFirewalla =
+        appState.selectedRouter?.backendType == model.RouterBackendType.firewalla;
     final flowSummary = appState.dashboardData?['flowSummary'];
-    final flowMode = appState.dashboardPreferences.flowMode;
-    final provider = flowSummary is OpenwallaFlowSummary
+    final flowMode = isFirewalla
+        ? DashboardFlowMode.detailed
+        : appState.dashboardPreferences.flowMode;
+    final provider = isFirewalla
+        ? OpenwallaFlowProvider.netify
+        : flowSummary is OpenwallaFlowSummary
         ? flowSummary.provider
         : appState.dashboardData?['flowProvider'];
     final isDetailedFlow = flowMode == DashboardFlowMode.detailed;
     final isMissingDetailedFlow =
-        isDetailedFlow && provider == OpenwallaFlowProvider.none;
-    if (provider == OpenwallaFlowProvider.none && !isMissingDetailedFlow) {
+        !isFirewalla &&
+        isDetailedFlow &&
+        provider == OpenwallaFlowProvider.none;
+    if (!isFirewalla &&
+        provider == OpenwallaFlowProvider.none &&
+        !isMissingDetailedFlow) {
       return const SizedBox.shrink();
     }
     final flowCount = flowSummary is OpenwallaFlowSummary
@@ -342,7 +352,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     final title = flowMode == DashboardFlowMode.simple
         ? 'Simple Flow'
         : 'Detailed Flow';
-    final sourceLabel = isMissingDetailedFlow
+    final sourceLabel = isFirewalla
+        ? 'Firewalla'
+        : isMissingDetailedFlow
         ? 'Netify not installed'
         : flowMode == DashboardFlowMode.simple
         ? 'Conntrack'
@@ -434,6 +446,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   }
 
   bool _hasDashboardFlowsCard(AppState appState) {
+    // Firewalla always exposes Flow history; the card is not optional there.
+    if (appState.selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return true;
+    }
     if (appState.dashboardPreferences.flowMode == DashboardFlowMode.detailed) {
       return true;
     }
@@ -442,6 +458,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
         ? flowSummary.provider
         : appState.dashboardData?['flowProvider'];
     return provider != OpenwallaFlowProvider.none;
+  }
+
+  bool _shouldShowDashboardFlowsCard(AppState appState) {
+    if (appState.selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return true;
+    }
+    return appState.dashboardPreferences.showFlowsCard &&
+        _hasDashboardFlowsCard(appState);
   }
 
   String _formatTimelineHour(DateTime time) {
@@ -1972,8 +1996,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           // Split layout handling to avoid Expanded widget conflicts with staggered animations
           if (isLandscape) {
             final preferences = appState.dashboardPreferences;
-            final hasFlowsCard =
-                preferences.showFlowsCard && _hasDashboardFlowsCard(appState);
+            final hasFlowsCard = _shouldShowDashboardFlowsCard(appState);
             final landscapeContent = [
               const SizedBox(height: 16),
               _buildDashboardSummaryCards(appState),
@@ -2027,9 +2050,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
             return LayoutBuilder(
               builder: (context, constraints) {
                 final preferences = appState.dashboardPreferences;
-                final hasFlowsCard =
-                    preferences.showFlowsCard &&
-                    _hasDashboardFlowsCard(appState);
+                final hasFlowsCard = _shouldShowDashboardFlowsCard(appState);
                 return RefreshIndicator(
                   onRefresh: () => _loadDashboardAndWarmStatistics(force: true),
                   child: SingleChildScrollView(

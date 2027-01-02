@@ -5948,6 +5948,12 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       } catch (error) {
         Logger.warning('Firewalla alerts fetch failed: $error');
       }
+      var firewallaFlowCount = 0;
+      try {
+        firewallaFlowCount = await fetchNetifyFlowCount(hoursBack: 24);
+      } catch (error) {
+        Logger.debug('Firewalla dashboard flow count failed: $error');
+      }
       if (generation != _dashboardGeneration ||
           selectedRouter?.id != router.id) {
         return;
@@ -6081,9 +6087,12 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
         'conntrack': <String, int>{'count': 0, 'max': 0},
         'pingSamples': pingSamples,
         'pingThresholdMs': NetworkMonitorSettings.defaultThresholdMs,
-        'flowProvider': OpenwallaFlowProvider.none,
-        'flowSummary': OpenwallaFlowSummary.none,
-        'netifyFlowCount': 0,
+        'flowProvider': OpenwallaFlowProvider.netify,
+        'flowSummary': OpenwallaFlowSummary(
+          provider: OpenwallaFlowProvider.netify,
+          count: firewallaFlowCount,
+        ),
+        'netifyFlowCount': firewallaFlowCount,
         'notificationCount': unreadAlerts,
         'deviceCount': clients.where((client) => client.isListedOnline).length,
         'rulesCount': snapshot.rulesCount,

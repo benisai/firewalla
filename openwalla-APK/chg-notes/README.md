@@ -33,3 +33,5 @@ The roadmap lives at [`../roadmap.md`](../roadmap.md).
 - [Fix — Firewalla system resources](fix-system-resources.md)
 
 - [Fix — Firewalla live traffic counters and interface traffic](fix-live-traffic.md)
+
+- [Fix — Always show Dashboard Flows card on Firewalla](fix-firewalla-flows-card.md)
