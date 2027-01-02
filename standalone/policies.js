@@ -434,6 +434,8 @@ function setWanWeb(enable, marker='/etc/firewalla/wan-web.enabled', run=execFile
     run('/usr/bin/systemctl',['stop',unit]);
     return;
   }
+  if (fs.existsSync('/etc/systemd/system/firewalla-lan-web.service.d/management.conf'))
+    throw Error('WAN HTTP disabled in HTTPS mode');
   const existing = fs.existsSync(marker);
   if (!existing) fs.writeFileSync(marker,'enabled\n',{flag:'wx',mode:0o600,flush:true});
   try {

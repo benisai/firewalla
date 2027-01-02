@@ -210,12 +210,12 @@ Phases 12–15 have initial implementations. The [deployment findings](CHG-NOTES
 
 ### Phase 16 — Enforcement and recovery
 
-Start with the [deployment findings and closure tests](CHG-NOTES/upstream-audit-15.md#findings-that-affect-deployment). Keep an isolated console and the previous installer available for live testing.
+Start with the [deployment findings and closure tests](CHG-NOTES/upstream-audit-15.md#findings-that-affect-deployment). Keep an isolated console and the previous installer available for live testing. Checkmarks track implementation. [Live verification](standalone/README.md#phase-16--enforcement-and-recovery) remains open for all four items.
 
 - [x] 16A — [Compare live firewall rules, routes, DNS paths and kill switches against configured policy on the primary LAN, VLANs, guest, bridge, bond and VPN. Test both IP families and reconnects.](CHG-NOTES/phase-16a.md)
-- [x] 16B — [Add versioned network and optional service backup, restore preview, interface remapping and a separate secret recovery procedure. Complete the 11D replacement-router drill.](CHG-NOTES/phase-16b.md)
+- [x] 16B — [Add versioned network and optional service backup, restore preview, interface remapping and a separate secret recovery procedure. Prepare for the 11D replacement-router drill.](CHG-NOTES/phase-16b.md)
 - [x] 16C — [Verify optional service health, startup order, upgrade and rollback. Include package and unit changes, dependency provenance and the pinned legacy bundle review.](CHG-NOTES/phase-16c.md)
-- [ ] 16D — Add optional local HTTPS, management source restrictions, secure session handling and a tested recovery path. Keep HTTP available for existing lab setups.
+- [x] 16D — [Add optional local HTTPS, management source restrictions, secure session handling and a tested recovery path. Keep HTTP available for existing lab setups.](CHG-NOTES/phase-16d.md)
 
 ### Phase 17 — Local policy, DNS and visibility
 

@@ -102,18 +102,18 @@ function firewall(text,settings,lan,wan,exec=run,vlans=[],access=[],backup=null,
   exec('iptables','-w','5','-t','nat','-C','POSTROUTING',...plan.nat);
 }
 
-function listeners(output,allowed) {
+function listeners(output,allowed,webPort=80) {
   const found = new Set();
   for (const line of output.trim().split('\n')) {
     const local = line.trim().split(/\s+/)[3] || '';
     const port = local.slice(local.lastIndexOf(':')+1);
     const addr = local.slice(0,local.lastIndexOf(':'));
-    if (port==='80') requireState(allowed.includes(addr),'Unexpected HTTP listener '+local);
+    if (port==='80'||port==='443') requireState(+port===webPort && allowed.includes(addr),'Unexpected HTTP listener '+local);
     else if (['6379','8837','8838'].includes(port))
       requireState(['127.0.0.1','[::1]'].includes(addr),'Expected loopback listener on '+port);
     found.add(local);
   }
-  for (const socket of ['127.0.0.1:6379','127.0.0.1:8837','127.0.0.1:8838',...allowed.map(a=>a+':80')])
+  for (const socket of ['127.0.0.1:6379','127.0.0.1:8837','127.0.0.1:8838',...allowed.map(a=>a+':'+webPort)])
     requireState(found.has(socket),'Missing listener '+socket);
 }
 
@@ -145,7 +145,7 @@ function main() {
   require('./vpn-routing').audit();
   require('./path-audit').audit();
   require('./local-dns').audit();
-  listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
+  listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])],lan.port);
   requireState(run('redis-cli','-h','127.0.0.1','--raw','CONFIG','GET','protected-mode')==='protected-mode\nyes',
     'Redis protected mode unavailable');
   for (const worker of ['router','main','api','monitor','speed']) {

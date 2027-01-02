@@ -70,3 +70,62 @@ test('16C upgrade snapshots before package changes and restores before worker re
   assert.ok(sh.indexOf('service-upgrade.sh" restore')<start);
   require('node:child_process').execFileSync('bash',['-n','standalone/service-upgrade.sh']);
 });
+
+const web=require('./lan-web'), management=require('./management');
+const plan={lan:'testlan',network:'127.0.0.0/8',gateway:'127.0.0.1'};
+test('16D limits management to a canonical LAN subset and audits the correct port',()=>{
+  for(const src of ['127.0.0.1/24','127.0.0.0/7','10.0.0.1/32','0.0.0.0/0','127.0.0.0/8\n','127.0.0.1/33'])
+    assert.throws(()=>web.restricted(plan,src));
+  const scoped=web.restricted(plan,'127.0.0.2/32');
+  assert.match(web.rule(scoped).join(' '),/-s 127.0.0.2\/32 .*--dport 443/);
+  assert.throws(()=>web.listener(scoped));
+  const {listeners}=require('./security');
+  const rows=[6379,8837,8838,443].map(p=>'LISTEN 0 128 127.0.0.1:'+p+' *:*').join('\n');
+  listeners(rows,[plan.gateway],443);
+  assert.throws(()=>listeners(rows+'\nLISTEN 0 128 127.0.0.1:80 *:*',[plan.gateway],443));
+});
+test('16D verifies TLS, isolated sessions, origin, rollback and HTTP recovery',async t=>{
+  const fs=require('node:fs'),https=require('node:https'),{once}=require('node:events');
+  const root=fs.mkdtempSync(require('node:os').tmpdir()+'/ow-');
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const dir=root+'/etc/firewalla',marker=dir+'/wan-web.enabled',calls=[];
+  fs.mkdirSync(dir,{recursive:true}); fs.writeFileSync(marker,'enabled');
+  const ctl=(...args)=>calls.push(args.join(' '));
+  const src='127.0.0.1/32';
+  assert.ok(management.transition(root,plan,src,ctl,(ip,p)=>assert.equal(p,443)));
+  assert.ok(!fs.existsSync(marker));
+  const key=fs.readFileSync(dir+'/management/dashboard.key'),cert=fs.readFileSync(dir+'/management/dashboard.crt');
+  const sid='a'.repeat(64);
+  const api=require('node:http').createServer((req,res)=>{
+    res.setHeader('Set-Cookie','firewalla_session='+sid+'; Path=/; HttpOnly; SameSite=Strict');
+    res.end(req.headers.cookie||'none');
+  });
+  async function bind(server){
+    server.listen(0,plan.gateway);
+    await once(server,'listening');
+    t.after(()=>{server.close();server.closeAllConnections();});
+    return server.address().port;
+  }
+  const backend=await bind(api);
+  const port=await bind(web.listener(web.restricted(plan,src),backend,{key,cert}));
+  const get=(headers={},portNumber=port)=>new Promise((resolve,reject)=>{
+    https.get({host:plan.gateway,port:portNumber,ca:cert,headers,agent:false},res=>{
+      let body='';
+      res.on('data',b=>body+=b).on('end',()=>resolve({body,status:res.statusCode,cookie:res.headers['set-cookie']?.[0]}));
+    }).on('error',reject);
+  });
+  const first=await get({cookie:'firewalla_lan_session='+sid});
+  assert.equal(first.body,'none');
+  assert.equal(first.cookie,'__Host-openwalla='+sid+'; Path=/; HttpOnly; SameSite=Strict; Secure');
+  assert.equal((await get({cookie:first.cookie.split(';')[0],origin:'https://127.0.0.1:'+port})).body,'firewalla_session='+sid);
+  assert.equal((await get({origin:'http://127.0.0.1:'+port})).status,403);
+  assert.equal((await get({host:'127.0.0.1:1'})).status,403);
+  const denied=await bind(web.listener(web.restricted(plan,'127.0.0.2/32'),backend,{key,cert}));
+  assert.equal((await get({},denied)).status,403);
+  assert.throws(()=>management.transition(root,plan,null,ctl,()=>{throw Error('busy');}),/busy/);
+  assert.deepEqual(fs.readFileSync(dir+'/management/dashboard.crt'),cert);
+  assert.equal(management.transition(root,plan,null,ctl,(ip,p)=>assert.equal(p,80)),null);
+  assert.ok(calls.includes('restart firewalla@api.service'));
+  assert.ok(!fs.existsSync(dir+'/management/dashboard.key')&&!fs.existsSync(marker));
+  assert.ok(!fs.existsSync(root+'/etc/systemd/system/firewalla-lan-web.service.d/management.conf'));
+});

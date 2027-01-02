@@ -178,6 +178,11 @@ let wanBusy = false;
 async function wanWeb(change) {
   if (wanBusy) return;
   const button = el('wanWeb'), status = el('wanWebStatus');
+  if (location.protocol === 'https:') {
+    button.disabled = true;
+    status.textContent = 'LAN HTTPS is active. WAN HTTP is disabled.';
+    return;
+  }
   wanBusy = true;
   button.disabled = true;
   try {
