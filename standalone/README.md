@@ -2,6 +2,12 @@
 
 **[Start here for a fresh two-NIC firewall](../INSTALL.md)**
 
+## Phase 16 — Enforcement and recovery
+
+Use `sudo bash install-firewalla-ubuntu.sh --phase16` on a confirmed Phase 15 router. Features start off.
+- [x] 16A — [Compare live firewall rules, routes, DNS paths and kill switches against configured policy on the primary LAN, VLANs, guest, bridge, bond and VPN. Test both IP families and reconnects.](../CHG-NOTES/phase-16a.md)
+- [ ] 16A — Verify primary LAN, VLAN, guest, bridge, bond, both VPN families, DNS resolution, reconnects and cold boot.
+
 ## Phase 15 — WAN, interfaces and VPN routing
 
 Use `sudo bash install-firewalla-ubuntu.sh --phase15` on a confirmed Phase 14 router. Features start off.

@@ -143,6 +143,7 @@ function main() {
   firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup,require('./addressing').audit(),require('./nat').audit(),require('./ipv6').audit(),[...require('./wireguard').audit(),...require('./openvpn').audit(),...require('./services').audit()]);
   require('./geo-inbound').audit(JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json')),run);
   require('./vpn-routing').audit();
+  require('./path-audit').audit();
   require('./local-dns').audit();
   listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
   requireState(run('redis-cli','-h','127.0.0.1','--raw','CONFIG','GET','protected-mode')==='protected-mode\nyes',

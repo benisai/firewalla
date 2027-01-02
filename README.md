@@ -24,9 +24,9 @@ hardware checks separately. **Phase 11 — production readiness in progress.** S
 [operations guide](standalone/OPERATIONS.md) and [release gates](standalone/README.md#phase-11-release-checklist).
 No stable release has been declared.
 
-**Next up: 16A.** Verify that firewall, DNS and VPN policies apply on each network path.
+**Phase 16 verification.** Verify that firewall, DNS and VPN policies apply on each network path.
 The [post-15 source audit](CHG-NOTES/upstream-audit-15.md) and [155-component inventory](CHG-NOTES/upstream-inventory-15.csv)
-compare both official repositories with the bundled Ubuntu installer. Phases 16–19 are proposals.
+compare both official repositories with the bundled Ubuntu installer. Phases 17–19 are proposals.
 The live checks for 7G, 11B, 11C, 11D and 11G remain open.
 
 ### Phase 1 — Repository audit
@@ -212,7 +212,7 @@ Phases 12–15 have initial implementations. The [deployment findings](CHG-NOTES
 
 Start with the [deployment findings and closure tests](CHG-NOTES/upstream-audit-15.md#findings-that-affect-deployment). Keep an isolated console and the previous installer available for live testing.
 
-- [ ] 16A — Compare live firewall rules, routes, DNS paths and kill switches against configured policy on the primary LAN, VLANs, guest, bridge, bond and VPN. Test both IP families and reconnects.
+- [x] 16A — [Compare live firewall rules, routes, DNS paths and kill switches against configured policy on the primary LAN, VLANs, guest, bridge, bond and VPN. Test both IP families and reconnects.](CHG-NOTES/phase-16a.md)
 - [ ] 16B — Add versioned network and optional service backup, restore preview, interface remapping and a separate secret recovery procedure. Complete the 11D replacement-router drill.
 - [ ] 16C — Verify optional service health, startup order, upgrade and rollback. Include package and unit changes, dependency provenance and the pinned legacy bundle review.
 - [ ] 16D — Add optional local HTTPS, management source restrictions, secure session handling and a tested recovery path. Keep HTTP available for existing lab setups.
