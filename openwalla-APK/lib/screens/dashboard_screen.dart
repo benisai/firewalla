@@ -38,6 +38,7 @@ import 'package:openwalla/screens/system_resources_screen.dart';
 import 'package:openwalla/screens/tor_screen.dart';
 import 'package:openwalla/screens/tailscale_screen.dart';
 import 'package:openwalla/screens/vpn_screen.dart';
+import 'package:openwalla/screens/firewalla_wireguard_server_screen.dart';
 import 'package:openwalla/models/router.dart' as model;
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -1213,7 +1214,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   }
 
   Widget _buildDashboardShortcutGrid() {
-    final preferences = ref.watch(appStateProvider).dashboardPreferences;
+    final appState = ref.watch(appStateProvider);
+    final preferences = appState.dashboardPreferences;
+    final isFirewalla =
+        appState.selectedRouter?.backendType == model.RouterBackendType.firewalla;
     final shortcuts =
         [
           _DashboardShortcutData(
@@ -1295,12 +1299,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           if (preferences.showVpnShortcut)
             _DashboardShortcutData(
               id: 'vpn',
-              label: 'VPN',
+              label: isFirewalla ? 'VPN Server' : 'VPN',
               icon: Icons.security_rounded,
               color: _shortcutDarkBlue,
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(builder: (context) => const VpnScreen()),
+                  MaterialPageRoute(
+                    builder: (context) => isFirewalla
+                        ? const FirewallaVpnServerScreen()
+                        : const VpnScreen(),
+                  ),
                 );
               },
             ),

@@ -732,11 +732,21 @@ void main() {
         Map<String, dynamic> settings,
         String? publicKey,
       ) {
+        final peers = settings['peers'];
+        final stats = role == 'server' && peers is List && peers.isNotEmpty
+            ? <String, dynamic>{
+                (peers.first as Map)['publicKey']: {
+                  'last': 1700000000,
+                  'rx': 2048,
+                  'tx': 4096,
+                },
+              }
+            : <String, dynamic>{};
         return {
           'settings': settings,
           'publicKey': publicKey,
           'running': settings['enabled'] == true,
-          'stats': <String, dynamic>{},
+          'stats': stats,
           'lan': '192.168.1.0/24',
           'dns': '192.168.1.1',
         };
@@ -2010,6 +2020,11 @@ void main() {
     expect(settings.listenPort, 51820);
     expect(settings.vpnAddress, '10.189.0.1/24');
     expect(settings.publicKey, isEmpty);
+    expect(settings.endpoint, isEmpty);
+    expect(settings.running, isFalse);
+    expect(settings.lanNetwork, '192.168.1.0/24');
+    expect(settings.dns, '192.168.1.1');
+    expect(await state.fetchFirewallaWanIpv4(), '192.0.2.10');
 
     await state.saveWireGuardServerSettings(
       const WireGuardServerSettings(
@@ -2021,13 +2036,16 @@ void main() {
         vpnAddress: '10.200.0.1/24',
         internalIpAddress: '',
         publicKey: '',
+        endpoint: 'vpn.example.com',
       ),
     );
+    expect(wgServer['endpoint'], 'vpn.example.com');
     settings = await state.fetchWireGuardServerSettings();
     expect(settings.configured, isTrue);
     expect(settings.enabled, isFalse, reason: 'needs a peer before enabling');
     expect(settings.listenPort, 51821);
     expect(settings.vpnAddress, '10.200.0.1/24');
+    expect(settings.endpoint, 'vpn.example.com');
     expect(settings.publicKey, isNotEmpty);
     final serverPublicKey = settings.publicKey;
 
@@ -2037,7 +2055,7 @@ void main() {
       address: '10.200.0.2/32',
       endpoint: 'vpn.example.com',
       dns: '10.200.0.1',
-      allowedIps: '0.0.0.0/0, ::/0',
+      allowedIps: '0.0.0.0/0',
     );
     expect(wgServer['peers'], hasLength(1));
     final peer = (wgServer['peers'] as List).single as Map;
@@ -2057,8 +2075,15 @@ void main() {
     expect(profile.privateKey, isNotEmpty);
     expect(profile.publicKey, peer['publicKey']);
     expect(profile.serverPublicKey, serverPublicKey);
+    expect(profile.internet, isTrue);
+    expect(profile.accessLabel, 'LAN + internet');
+    expect(profile.allowedIps, '0.0.0.0/0');
+    expect(profile.lastHandshake, 1700000000);
+    expect(profile.rxBytes, 2048);
+    expect(profile.txBytes, 4096);
     expect(profile.config, contains('PrivateKey = ${profile.privateKey}'));
     expect(profile.config, contains('PublicKey = $serverPublicKey'));
+    expect(profile.config, contains('Endpoint = vpn.example.com:51821'));
 
     await state.saveWireGuardServerSettings(
       WireGuardServerSettings(
@@ -2070,15 +2095,20 @@ void main() {
         vpnAddress: settings.vpnAddress,
         internalIpAddress: settings.internalIpAddress,
         publicKey: settings.publicKey,
+        endpoint: settings.endpoint,
       ),
     );
     settings = await state.fetchWireGuardServerSettings();
     expect(settings.enabled, isTrue);
 
+    final profileStorageKey =
+        'firewalla_wg_profile:${serverPublicKey}_${peer['publicKey']}';
+    expect(await state.secureRead(profileStorageKey), isNotNull);
     await state.deleteWireGuardServerProfile('firewalla:0');
     expect(wgServer['peers'], isEmpty);
     expect(wgServer['enabled'], isFalse);
     expect(await state.fetchWireGuardServerProfiles(), isEmpty);
+    expect(await state.secureRead(profileStorageKey), isNull);
   });
 
   test('Firewalla WireGuard client settings map to public API fields', () async {

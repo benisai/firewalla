@@ -1459,6 +1459,10 @@ class WireGuardServerSettings {
   final String vpnAddress;
   final String internalIpAddress;
   final String publicKey;
+  final String endpoint;
+  final bool running;
+  final String lanNetwork;
+  final String dns;
 
   const WireGuardServerSettings({
     required this.installed,
@@ -1469,6 +1473,10 @@ class WireGuardServerSettings {
     required this.vpnAddress,
     required this.internalIpAddress,
     required this.publicKey,
+    this.endpoint = '',
+    this.running = false,
+    this.lanNetwork = '',
+    this.dns = '',
   });
 
   static const defaults = WireGuardServerSettings(
@@ -1495,6 +1503,10 @@ class WireGuardServerProfile {
   final String presharedKey;
   final String serverPublicKey;
   final int listenPort;
+  final bool internet;
+  final int lastHandshake;
+  final int rxBytes;
+  final int txBytes;
 
   const WireGuardServerProfile({
     required this.section,
@@ -1508,9 +1520,15 @@ class WireGuardServerProfile {
     required this.presharedKey,
     required this.serverPublicKey,
     required this.listenPort,
+    this.internet = false,
+    this.lastHandshake = 0,
+    this.rxBytes = 0,
+    this.txBytes = 0,
   });
 
   bool get hasValidServerPublicKey => _isValidWireGuardKey(serverPublicKey);
+  bool get hasClientPrivateKey => privateKey.trim().isNotEmpty;
+  String get accessLabel => internet ? 'LAN + internet' : 'LAN';
 
   String get config {
     if (!hasValidServerPublicKey) {
@@ -1519,9 +1537,14 @@ class WireGuardServerProfile {
     final presharedKeyLine = presharedKey.isEmpty
         ? ''
         : 'PresharedKey = $presharedKey\n';
-    final endpointHost = endpoint.contains(':') && !endpoint.startsWith('[')
-        ? '[$endpoint]'
-        : endpoint;
+    final trimmedEndpoint = endpoint.trim();
+    final endpointHost = trimmedEndpoint.contains(':') &&
+            !trimmedEndpoint.startsWith('[')
+        ? '[$trimmedEndpoint]'
+        : trimmedEndpoint;
+    final endpointValue = endpointHost.isEmpty
+        ? '<WAN address>:$listenPort'
+        : '$endpointHost:$listenPort';
     return '''[Interface]
 PrivateKey = $privateKey
 Address = $address
@@ -1529,7 +1552,7 @@ DNS = $dns
 
 [Peer]
 PublicKey = $serverPublicKey
-${presharedKeyLine}Endpoint = $endpointHost:$listenPort
+${presharedKeyLine}Endpoint = $endpointValue
 AllowedIPs = $allowedIps
 PersistentKeepalive = 25
 ''';
@@ -16037,6 +16060,10 @@ done | sort -nr | head -n ''' +
           vpnAddress: settings['address']?.toString() ?? '10.189.0.1/24',
           internalIpAddress: '',
           publicKey: publicKey,
+          endpoint: settings['endpoint']?.toString() ?? '',
+          running: response['running'] == true,
+          lanNetwork: response['lan']?.toString() ?? '',
+          dns: response['dns']?.toString() ?? '',
         );
       } catch (error, stack) {
         Logger.warning('Firewalla WireGuard server fetch failed: $error');
@@ -16157,7 +16184,7 @@ done | sort -nr | head -n ''' +
         'value': {
           'address': address,
           'listenPort': port,
-          'endpoint': currentSettings['endpoint']?.toString() ?? '',
+          'endpoint': settings.endpoint.trim(),
         },
       });
       final afterSave = await readState();
@@ -16361,6 +16388,13 @@ done | sort -nr | head -n ''' +
         final serverPublicKey = response['publicKey']?.toString() ?? '';
         final listenPort =
             int.tryParse(settings['listenPort']?.toString() ?? '') ?? 51820;
+        final serverEndpoint = settings['endpoint']?.toString() ?? '';
+        final lanNetwork = response['lan']?.toString() ?? '';
+        final serverDns = response['dns']?.toString() ?? '';
+        final statsRaw = response['stats'];
+        final stats = statsRaw is Map
+            ? Map<String, dynamic>.from(statsRaw)
+            : <String, dynamic>{};
         final peers = settings['peers'] is List
             ? settings['peers'] as List
             : const [];
@@ -16381,6 +16415,22 @@ done | sort -nr | head -n ''' +
             } catch (_) {}
           }
           final ip = peer['ip']?.toString() ?? '';
+          final internet = peer['internet'] == true;
+          final statRaw = publicKey.isEmpty ? null : stats[publicKey];
+          final stat = statRaw is Map
+              ? Map<String, dynamic>.from(statRaw)
+              : <String, dynamic>{};
+          int statInt(dynamic value) {
+            if (value is num) return value.round();
+            return int.tryParse(value?.toString() ?? '') ?? 0;
+          }
+
+          final localEndpoint = local['endpoint']?.toString() ?? '';
+          final localDns = local['dns']?.toString() ?? '';
+          final localAllowedIps = local['allowedIps']?.toString() ?? '';
+          final fallbackAllowedIps = internet
+              ? '0.0.0.0/0'
+              : (lanNetwork.isNotEmpty ? lanNetwork : '192.168.0.0/16');
           profiles.add(
             WireGuardServerProfile(
               section: 'firewalla:$index',
@@ -16388,17 +16438,24 @@ done | sort -nr | head -n ''' +
               address: local['address']?.toString().isNotEmpty == true
                   ? local['address'].toString()
                   : (ip.isEmpty ? '' : '$ip/32'),
-              endpoint: local['endpoint']?.toString() ?? '',
-              dns: local['dns']?.toString() ?? '1.1.1.1',
-              allowedIps: local['allowedIps']?.toString() ??
-                  (peer['internet'] == true
-                      ? '0.0.0.0/0, ::/0'
-                      : '10.0.0.0/8, 192.168.0.0/16'),
+              endpoint: localEndpoint.isNotEmpty
+                  ? localEndpoint
+                  : serverEndpoint,
+              dns: localDns.isNotEmpty
+                  ? localDns
+                  : (serverDns.isNotEmpty ? serverDns : '1.1.1.1'),
+              allowedIps: localAllowedIps.isNotEmpty
+                  ? localAllowedIps
+                  : fallbackAllowedIps,
               privateKey: local['privateKey']?.toString() ?? '',
               publicKey: publicKey,
               presharedKey: '',
               serverPublicKey: serverPublicKey,
               listenPort: listenPort,
+              internet: internet,
+              lastHandshake: statInt(stat['last']),
+              rxBytes: statInt(stat['rx']),
+              txBytes: statInt(stat['tx']),
             ),
           );
         }
@@ -16611,6 +16668,15 @@ done | sort -nr | head -n ''' +
       final revision = settings['revision'] is num
           ? (settings['revision'] as num).round()
           : 0;
+      final peers = settings['peers'] is List
+          ? settings['peers'] as List
+          : const [];
+      String? removedPublicKey;
+      if (index >= 0 && index < peers.length && peers[index] is Map) {
+        removedPublicKey =
+            (peers[index] as Map)['publicKey']?.toString() ?? '';
+      }
+      final serverPublicKey = response['publicKey']?.toString() ?? '';
       final result = await api.post('/v1/wgServer', {
         'revision': revision,
         'action': 'remove',
@@ -16618,6 +16684,13 @@ done | sort -nr | head -n ''' +
       });
       if (result is Map && result['error'] != null) {
         throw StateError(result['error'].toString());
+      }
+      if (removedPublicKey != null &&
+          removedPublicKey.isNotEmpty &&
+          serverPublicKey.isNotEmpty) {
+        await secureDelete(
+          'firewalla_wg_profile:${serverPublicKey}_$removedPublicKey',
+        );
       }
       notifyListeners();
       return;
@@ -18970,6 +19043,26 @@ done | sort -nr | head -n ''' +
 
   Future<void> secureWrite(String key, String value) =>
       _secureStorageService.writeValue(key, value);
+
+  Future<void> secureDelete(String key) =>
+      _secureStorageService.deleteValue(key);
+
+  Future<String> fetchFirewallaWanIpv4() async {
+    if (!isFirewallaSelected || _firewallaApi == null) return '';
+    try {
+      final snapshot = _firewallaSnapshot ?? await _firewallaApi!.snapshot();
+      _firewallaSnapshot = snapshot;
+      for (final iface in snapshot.interfaces) {
+        if ((iface.type ?? '').toLowerCase() != 'wan') continue;
+        final address = iface.ipAddress?.trim() ?? '';
+        if (address.isNotEmpty) return address;
+      }
+    } catch (error, stack) {
+      Logger.warning('Firewalla WAN IPv4 lookup failed: $error');
+      Logger.debug('Firewalla WAN IPv4 stack: $stack');
+    }
+    return '';
+  }
 
   bool isInternetPaused(String mac) =>
       _parentalPausedMacs.contains(_normalizeMacAddress(mac));

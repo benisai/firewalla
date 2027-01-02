@@ -43,3 +43,5 @@ The roadmap lives at [`../roadmap.md`](../roadmap.md).
 - [Fix — Firewalla Routing screen matches local web UI](fix-firewalla-routing.md)
 
 - [Fix — Cleaner Firewalla Smart Queue screen with Default / Speed mode](fix-smart-queue-mode.md)
+
+- [Feature — Firewalla WireGuard Server screen](feat-firewalla-wireguard-server.md)
