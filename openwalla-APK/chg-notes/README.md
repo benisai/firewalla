@@ -47,3 +47,5 @@ The roadmap lives at [`../roadmap.md`](../roadmap.md).
 - [Feature — Firewalla WireGuard Server screen](feat-firewalla-wireguard-server.md)
 
 - [Feature — Firewalla WireGuard Client staging](feat-firewalla-wireguard-client.md)
+
+- [Fix — Firewalla device quarantine matches local web UI APIs](fix-firewalla-quarantine.md)

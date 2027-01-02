@@ -180,12 +180,18 @@ class OpenwallaQuarantineSnapshot {
   final bool running;
   final int intervalSeconds;
   final List<Client> devices;
+  final List<Client> pendingDevices;
+  final List<Client> approvedDevices;
+  final bool discoveryError;
 
   const OpenwallaQuarantineSnapshot({
     required this.enabled,
     required this.running,
     required this.intervalSeconds,
     required this.devices,
+    this.pendingDevices = const [],
+    this.approvedDevices = const [],
+    this.discoveryError = false,
   });
 }
 
@@ -4381,6 +4387,9 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
         devices: [_mockQuarantinedClient()],
       );
     }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return _fetchFirewallaQuarantineSnapshot();
+    }
 
     final state = await _readQuarantineServiceState(context: context);
     final clients = await fetchClientsForSelectedRouter();
@@ -4394,6 +4403,71 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       running: state.running,
       intervalSeconds: state.intervalSeconds,
       devices: quarantined,
+    );
+  }
+
+  Future<OpenwallaQuarantineSnapshot> _fetchFirewallaQuarantineSnapshot() async {
+    final snapshot = _firewallaSnapshot ?? await _firewallaApi!.snapshot();
+    _firewallaSnapshot = snapshot;
+    final autoRaw = snapshot.raw['auto'];
+    final auto = autoRaw is Map ? autoRaw : const {};
+    final enabled = auto['enabled'] == true;
+    final savedRaw = snapshot.raw['savedNames'];
+    final savedNames = <String, String>{};
+    if (savedRaw is Map) {
+      for (final entry in savedRaw.entries) {
+        final key = entry.key.toString().toUpperCase();
+        final name = entry.value?.toString().trim() ?? '';
+        if (key.isNotEmpty && name.isNotEmpty) savedNames[key] = name;
+      }
+    }
+    final errorsRaw = snapshot.raw['errors'];
+    final discoveryError =
+        enabled &&
+        errorsRaw is List &&
+        errorsRaw.any(
+          (error) => error
+              .toString()
+              .toLowerCase()
+              .contains('new device discovery failed'),
+        );
+    final devicesByMac = <String, FirewallaDevice>{
+      for (final device in snapshot.allDevices)
+        device.mac.toUpperCase(): device,
+    };
+    Client buildClient(String mac, String fallbackName) {
+      final normalized = mac.toUpperCase();
+      final device = devicesByMac[normalized];
+      final name =
+          device?.displayName ?? savedNames[normalized] ?? fallbackName;
+      final ip = device?.ip?.trim() ?? '';
+      return Client(
+        ipAddress: ip.isEmpty ? 'Offline' : ip,
+        macAddress: normalized,
+        hostname: name,
+        isBlocked: snapshot.blocked.contains(normalized),
+        isQuarantined: snapshot.quarantined.contains(normalized),
+        status: device?.isActive == true ? 'online' : 'offline',
+      );
+    }
+
+    List<Client> sortedClients(Iterable<String> macs, String fallbackName) {
+      final list = macs.map((mac) => buildClient(mac, fallbackName)).toList()
+        ..sort(
+          (a, b) =>
+              a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
+        );
+      return list;
+    }
+
+    return OpenwallaQuarantineSnapshot(
+      enabled: enabled,
+      running: enabled,
+      intervalSeconds: 15,
+      devices: sortedClients(snapshot.quarantined, 'Quarantined device'),
+      pendingDevices: sortedClients(snapshot.pendingApproval, 'New device'),
+      approvedDevices: sortedClients(snapshot.approved, 'Saved device'),
+      discoveryError: discoveryError,
     );
   }
 
@@ -4486,8 +4560,7 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
           ? snapshot.devices
                 .where(
                   (device) =>
-                      device.intf == null ||
-                      lanUuids.isEmpty ||
+                      device.intf != null &&
                       lanUuids.contains(device.intf),
                 )
                 .map((device) => device.mac.toUpperCase())
@@ -4580,10 +4653,72 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
     notifyListeners();
   }
 
+  Future<void> approveQuarantinedDevice(Client client) async {
+    if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      throw StateError('New device approval is only available on Firewalla.');
+    }
+    await _firewallaApi!.approveHost(_normalizeMacAddress(client.macAddress));
+    _firewallaSnapshot = null;
+    invalidateDevicesPageData();
+    notifyListeners();
+  }
+
+  Future<void> revokeQuarantinedDevice(Client client) async {
+    if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      throw StateError('Device revocation is only available on Firewalla.');
+    }
+    await _firewallaApi!.revokeHost(_normalizeMacAddress(client.macAddress));
+    _firewallaSnapshot = null;
+    invalidateDevicesPageData();
+    notifyListeners();
+  }
+
+  Future<void> setFirewallaDeviceQuarantined(
+    Client client,
+    bool quarantined,
+  ) async {
+    if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      throw StateError('Manual quarantine is only available on Firewalla.');
+    }
+    await _firewallaApi!.setHostQuarantined(
+      _normalizeMacAddress(client.macAddress),
+      quarantined,
+    );
+    _firewallaSnapshot = null;
+    invalidateDevicesPageData();
+    notifyListeners();
+  }
+
   Future<void> releaseQuarantinedDevice(
     Client client, {
     BuildContext? context,
   }) async {
+    if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      await _firewallaApi!.setHostQuarantined(
+        _normalizeMacAddress(client.macAddress),
+        false,
+      );
+      _firewallaSnapshot = null;
+      invalidateDevicesPageData();
+      notifyListeners();
+      return;
+    }
     await _changeDeviceAccess(
       client,
       blocked: false,

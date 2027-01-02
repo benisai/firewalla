@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openwalla/main.dart';
 import 'package:openwalla/models/client.dart';
+import 'package:openwalla/models/router.dart' as model;
 import 'package:openwalla/screens/geo_blocking_screen.dart';
 import 'package:openwalla/screens/quarantine_screen.dart';
 import 'package:openwalla/state/app_state.dart';
@@ -11,6 +12,9 @@ class _ProtectionState extends ChangeNotifier implements AppState {
   bool enabled = false;
   bool fail = false;
   final changes = <bool>[];
+  @override
+  model.Router? get selectedRouter => null;
+
   final devices = [
     Client(
       ipAddress: '192.168.1.20',

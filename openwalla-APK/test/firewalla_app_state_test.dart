@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart' hide Router;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openwalla/models/client.dart';
 import 'package:openwalla/models/router.dart' as model;
 import 'package:openwalla/models/system_resource_metrics.dart';
 import 'package:openwalla/models/usage_chart_unit.dart';
@@ -78,6 +79,8 @@ void main() {
   late Map<String, String> names;
   late bool autoEnabled;
   late List<String> autoApproved;
+  late List<String> autoPending;
+  late Map<String, String> savedNames;
   late Map<String, dynamic>? newDevicesRequest;
   late int statsRequests;
   late String adminKey;
@@ -145,6 +148,8 @@ void main() {
     autoApproved = ((mockStats['auto'] as Map)['approved'] as List)
         .cast<String>()
         .toList();
+    autoPending = [];
+    savedNames = {};
     newDevicesRequest = null;
     statsRequests = 0;
     adminKey = 'secret';
@@ -437,8 +442,9 @@ void main() {
         data['auto'] = {
           'enabled': autoEnabled,
           'approved': autoApproved,
-          'pending': <String>[],
+          'pending': autoPending,
         };
+        data['savedNames'] = savedNames;
         data['policies'] = {
           'custom': customRules,
           'groups': groups,
@@ -446,6 +452,39 @@ void main() {
           'schedules': schedules,
         };
         return json(data);
+      }
+      final approvalMatch = RegExp(
+        r'^/v1/host/([^/]+)/(approve|revoke)$',
+      ).firstMatch(request.uri.path);
+      if (approvalMatch != null && request.method == 'POST') {
+        expect(request.headers.value(alertMarkHeader), '1');
+        final mac = Uri.decodeComponent(approvalMatch.group(1)!).toUpperCase();
+        final action = approvalMatch.group(2)!;
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        if (action == 'approve') {
+          if (data['approve'] != true || !autoPending.contains(mac)) {
+            request.response.statusCode = 404;
+            await request.response.close();
+            return;
+          }
+          autoPending.remove(mac);
+          if (!autoApproved.contains(mac)) autoApproved.add(mac);
+        } else {
+          if (data['revoke'] != true || !autoApproved.contains(mac)) {
+            request.response.statusCode = 404;
+            await request.response.close();
+            return;
+          }
+          autoApproved.remove(mac);
+          if (!autoPending.contains(mac)) autoPending.add(mac);
+        }
+        return json({
+          'auto': {
+            'enabled': autoEnabled,
+            'approved': autoApproved,
+            'pending': autoPending,
+          },
+        });
       }
       final hostMatch = RegExp(
         r'^/v1/host/([^/]+)/(name|internet|quarantine|schedule)$',
@@ -1497,6 +1536,62 @@ void main() {
     expect(newDevicesRequest?['known'], isEmpty);
     await state.runQuarantineDiscovery();
     expect(statsRequests, greaterThan(1));
+  });
+
+  test('Firewalla quarantine pending, approve, revoke and release', () async {
+    autoPending = ['02:00:00:00:00:55'];
+    savedNames = {'02:00:00:00:00:55': 'Lobby Camera'};
+    await login();
+
+    var snapshot = await state.fetchQuarantineSnapshot();
+    expect(snapshot.pendingDevices, hasLength(1));
+    final pending = snapshot.pendingDevices.single;
+    expect(pending.macAddress, '02:00:00:00:00:55');
+    expect(pending.displayName, 'Lobby Camera');
+
+    await state.approveQuarantinedDevice(pending);
+    expect(autoPending, isEmpty);
+    expect(autoApproved, contains('02:00:00:00:00:55'));
+    snapshot = await state.fetchQuarantineSnapshot();
+    expect(snapshot.pendingDevices, isEmpty);
+    expect(
+      snapshot.approvedDevices.any(
+        (client) =>
+            client.macAddress == '02:00:00:00:00:55' &&
+            client.displayName == 'Lobby Camera',
+      ),
+      isTrue,
+    );
+
+    final approved = snapshot.approvedDevices.firstWhere(
+      (client) => client.macAddress == '02:00:00:00:00:55',
+    );
+    await state.revokeQuarantinedDevice(approved);
+    expect(autoApproved, isNot(contains('02:00:00:00:00:55')));
+    expect(autoPending, contains('02:00:00:00:00:55'));
+
+    final client = Client(
+      ipAddress: '192.168.1.244',
+      macAddress: 'A8:8F:D9:54:3A:2E',
+      hostname: 'Bens-Air',
+    );
+    await state.setClientInternetBlocked(client, true);
+    expect(blocked, contains('A8:8F:D9:54:3A:2E'));
+    await state.setFirewallaDeviceQuarantined(client, true);
+    expect(quarantined, contains('A8:8F:D9:54:3A:2E'));
+    snapshot = await state.fetchQuarantineSnapshot();
+    expect(
+      snapshot.devices.any((item) => item.macAddress == 'A8:8F:D9:54:3A:2E'),
+      isTrue,
+    );
+
+    await state.releaseQuarantinedDevice(client);
+    expect(quarantined, isNot(contains('A8:8F:D9:54:3A:2E')));
+    expect(
+      blocked,
+      contains('A8:8F:D9:54:3A:2E'),
+      reason: 'quarantine release preserves an independent internet block',
+    );
   });
 
   test('Firewalla network performance settings and speed tests', () async {
