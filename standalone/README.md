@@ -11,6 +11,8 @@ Use `sudo bash install-firewalla-ubuntu.sh --phase15` on a confirmed Phase 14 ro
 - [ ] 15B — Verify ISP login, bad password, reconnect, MTU, fallback, SSH reachability and rollback with a real PPPoE concentrator.
 - [x] 15C — [Weighted multi-WAN load balancing alongside existing failover](../CHG-NOTES/phase-15c.md)
 - [ ] 15C — Verify affinity, relative distribution, both link failures, DNS, policy precedence, stop and reboot with two providers.
+- [x] 15D — [LAN bridges and link aggregation on compatible hardware](../CHG-NOTES/phase-15d.md)
+- [ ] 15D — Verify carrier and STP, LACP negotiation, bond failover, lease, isolation, management continuity and teardown on four-port hardware.
 
 ## Phase 14 — DNS and LAN services
 

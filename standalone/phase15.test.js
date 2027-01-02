@@ -36,3 +36,15 @@ test('weighted WAN yields to failover on health loss, stale probes and failback 
     assert.deepEqual(rows(s,{...h,...bad},10),[]);
   assert.throws(()=>validate({...s,backup:0},ctx));
 });
+test('bridge and bond exclude management, VLAN parents and numbered ports, reject subnet overlap',()=>{
+  const p=require('./port-lan'),ctx={wan:'eth0',links:[{lan:'eth1',network:'10.0.0.0/24'}]};
+  const links=[0,1,2,3,4,5].map(i=>({ifname:'eth'+i,physical:true,link_type:'ether',addr_info:i===4?[{}]:[],flags:[]}));
+  links.push({link:'eth5'});
+  assert.deepEqual(p.candidates(ctx,links).map(l=>l.ifname),['eth2','eth3']);
+  const s={mode:'802.3ad',first:'eth2',second:'eth3',gateway:'192.168.88.1'};
+  assert.equal(p.validate(s,ctx,{},links,[]).members.length,2);
+  assert.match(p.plan(s,ctx).dnsmasq,/interface=fwports0/);
+  assert.ok(p.create('bridge').includes('stp_state'));
+  assert.throws(()=>p.validate({...s,first:'eth0'},ctx,{},links,[]));
+  assert.throws(()=>p.validate({...s,gateway:'10.0.0.1'},ctx,{},links,[]));
+});
