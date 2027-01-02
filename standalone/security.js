@@ -140,7 +140,7 @@ function main() {
     if (fs.existsSync('/etc/firewalla/wan-policies.json'))
       require('./policy-routing').audit(JSON.parse(read('wan-policies.json')),status,run);
   }
-  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup,require('./addressing').audit(),require('./nat').audit(),require('./ipv6').audit(),[...require('./wireguard').audit(),...require('./openvpn').audit()]);
+  firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup,require('./addressing').audit(),require('./nat').audit(),require('./ipv6').audit(),[...require('./wireguard').audit(),...require('./openvpn').audit(),...require('./services').audit()]);
   require('./geo-inbound').audit(JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json')),run);
   require('./vpn-routing').audit();
   require('./local-dns').audit();

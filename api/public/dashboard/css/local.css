@@ -1496,3 +1496,6 @@ body[data-page=geo] .featureCard #geoPower:checked{background:var(--blue);border
 .insightRow {padding-block:.65rem;border-bottom:1px solid #8194ab33;overflow-wrap:anywhere}
 .insightRow span {flex:1 1 12rem}
 #timeAsk {margin-top:1rem}
+#lanServices summary{cursor:pointer;padding:.75rem 0;font-weight:600}
+#lanServices label{max-width:100%;overflow-wrap:anywhere}
+#lanServices :is(select,input){max-width:100%}

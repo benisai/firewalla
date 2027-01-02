@@ -1,0 +1,104 @@
+'use strict';
+const fs=require('node:fs');
+const {spawn,execFileSync}=require('node:child_process');
+const run=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:12000,stdio:'pipe'}).trim();
+const services={time:require('./lan-time')};
+const file=id=>'/etc/firewalla/service-'+id+'.json';
+const dir=id=>'/run/firewalla-extra-'+id+'/';
+const unit=id=>'firewalla-extra@'+id+'.service';
+const read=(path,fallback)=>fs.existsSync(path)?JSON.parse(fs.readFileSync(path)):fallback;
+const save=(path,value)=>require('./addressing').save(path,JSON.stringify(value));
+function context() {
+  const all=require('./addressing').links();
+  return {links:all.filter(l=>!l.wanOnly),wan:all.find(l=>l.label==='Primary WAN')?.lan};
+}
+function link(ctx,name) {
+  const l=ctx.links.find(l=>l.lan===name);
+  if (!l||!/^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$/.test(name)) throw Error('Choose a routed LAN');
+  return l;
+}
+function describe(id,ctx) {
+  const svc=services[id],state=read(file(id),{revision:0,enabled:false});
+  const live=read(dir(id)+'status',null);
+  return {id,...svc.form(ctx),state:svc.public?svc.public(state):state,
+    status:state.enabled?live?.message||'Unavailable · check the service journal':'Off',healthy:!!live?.healthy};
+}
+function handle(input) {
+  const ctx=context();
+  if (input==='list') return {links:ctx.links.map(({lan,label,vid})=>({lan,label,vid})),services:Object.keys(services).map(id=>describe(id,ctx))};
+  const {id,revision,enabled,values}=input||{};
+  if (!Object.hasOwn(services,id)||typeof enabled!=='boolean'||fs.existsSync('/etc/firewalla/safeguard-checkpoint'))
+    return {error:'Unsupported service or network trial in progress'};
+  const svc=services[id],old=read(file(id),{revision:0,enabled:false});
+  if (revision!==old.revision) return {error:'Refresh services first'};
+  let next;
+  try {
+    next={revision:revision+1,enabled,...(enabled?svc.validate(values,ctx,old,read(dir(id)+'status',{})):{})};
+    if (enabled&&svc.binary&&!fs.existsSync(svc.binary)) return {error:svc.missing};
+  } catch(e) {return {error:e.message};}
+  const apply=s=>run('/usr/bin/systemctl',s.enabled?'restart':'stop',unit(id));
+  save(file(id),next);
+  try {apply(next);}
+  catch {
+    save(file(id),old);
+    apply(old);
+    return {error:'Service failed to start. Previous settings restored.'};
+  }
+  return handle('list');
+}
+function referenced(lan) {
+  return Object.keys(services).some(id=>{
+    const s=read(file(id),{});
+    return s.enabled&&[s.lan,s.other].includes(lan);
+  });
+}
+function ipt(table,op,[chain,...args]) {
+  return run('/usr/sbin/iptables','-w','4','-t',table,op,chain,...(op==='-I'&&chain==='FIREWALLA_FWD'?['3']:[]),...args);
+}
+function reset(id) {
+  const path=dir(id)+'rules';
+  for (const [table,...args] of read(path,[]).reverse()) {
+    try {ipt(table,'-C',args);} catch {continue;}
+    ipt(table,'-D',args);
+  }
+  fs.rmSync(path,{force:true});
+}
+function audit() {
+  const filter=[],ctx=context();
+  for (const [id,svc] of Object.entries(services)) {
+    const state=read(file(id),{});
+    if (!state.enabled) continue;
+    const live=read(dir(id)+'status',null);
+    if (!live) throw Error(id+' service unavailable');
+    for (const [table,...args] of svc.rules(state,ctx,live)) {
+      if (table==='filter') filter.push(args);
+      else ipt(table,'-C',args);
+    }
+  }
+  return filter;
+}
+function start(id) {
+  const svc=services[id],s=read(file(id),{}),ctx=context(),root=dir(id);
+  if (!s.enabled) return run('/usr/bin/systemd-notify','--ready');
+  const child=svc.launch(s,ctx,root,spawn);
+  let last;
+  function update() {
+    const live=svc.health(s,root,run),rules=svc.rules(s,ctx,live);
+    if (JSON.stringify(rules)!==last) {
+      reset(id);
+      save(root+'rules',rules);
+      for (const [table,...args] of rules) ipt(table,'-I',args);
+      last=JSON.stringify(rules);
+    }
+    save(root+'status',live);
+  }
+  child.once('exit',()=>process.exit(1));
+  setTimeout(()=>{update();run('/usr/bin/systemd-notify','--ready');setInterval(update,10000);},700);
+}
+module.exports={handle,link,audit,referenced};
+if (require.main===module) {
+  const [action,id]=process.argv.slice(2);
+  if (!Object.hasOwn(services,id)) throw Error('Unknown LAN service');
+  if (action==='stop') reset(id);
+  else start(id);
+}

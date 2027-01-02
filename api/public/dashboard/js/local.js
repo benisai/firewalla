@@ -212,7 +212,7 @@ function refreshPage() {
   if (page === 'family') refreshFamily();
   if (page === 'dns') refreshDns();
   if (page === 'adblock') refreshAds();
-  if (page === 'network') { wanWeb(); refreshDoh(); loadStandby(); }
+  if (page === 'network') { wanWeb(); refreshDoh(); loadStandby(); loadLanServices(); }
   if (page === 'dashboard' || page === 'network') refreshTraffic();
   if (page === 'dashboard') refreshDashboardOverview();
   if (page === 'traffic') refreshHistory();
@@ -305,6 +305,7 @@ function route() {
 window.addEventListener('hashchange',route);
 function session(active) {
   if (!active) {
+    el('lanServices').replaceChildren();
     el('noticePreferences').open=false;
     for (const id of ['muteList','muteMac','muteType','noticeMac','timeScope','timeRows','timeRequests']) el(id).replaceChildren();
   }
@@ -5971,3 +5972,61 @@ async function loadTime(change) {
 }
 el('timeForm').onsubmit=e=>e.preventDefault();
 el('timeRefresh').onclick=()=>loadTime();
+
+let serviceSeq=0;
+async function loadLanServices(edit) {
+  const seq=++serviceSeq,box=el('lanServices'),status=el('lanServiceStatus');
+  status.textContent=edit?'Applying settings…':'Reading services…';
+  try {
+    const reply=await api('/v1/lanServices',edit);
+    if (seq!==serviceSeq||page!=='network'||el('dashboard').hidden) return;
+    if (reply.status===409) {status.textContent=(await reply.json()).error;return;}
+    if (!reply.ok) throw Error();
+    const {services,links}=await reply.json();
+    box.replaceChildren();
+    for (const {id,state,title,note,fields,status:health} of services) {
+      const card=document.createElement('details'),heading=document.createElement('summary');
+      const form=document.createElement('form'),hint=document.createElement('p');
+      card.open=edit?.id===id;
+      heading.textContent=title+' · '+health;
+      hint.textContent=note;
+      form.className='bar';
+      for (const [key,label,type,initial] of fields) {
+        const wrap=document.createElement('label');
+        const options=type==='lan'||type==='vlan'?links.filter(l=>type==='lan'||l.vid).map(l=>[l.lan,l.label]):
+          Array.isArray(type)?type:null;
+        const input=document.createElement(options?'select':'input');
+        input.name=key;
+        wrap.textContent=label+' ';
+        if (options) for (const [value,name] of options) input.add(new Option(name,value));
+        else input.type=type==='check'?'checkbox':type;
+        if (type==='check') input.checked=!!state[key];
+        else input.value=state[key]??initial??input.value;
+        wrap.append(input);
+        form.append(wrap);
+      }
+      const save=document.createElement('button');
+      save.className='primary';
+      save.textContent=state.enabled?'Apply changes':'Enable';
+      form.append(save);
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const values={};
+        for (const input of form.elements) if (input.name)
+          values[input.name]=input.type==='checkbox'?input.checked:input.value;
+        loadLanServices({id,values,revision:state.revision,enabled:true});
+      };
+      if (state.enabled) {
+        const off=document.createElement('button');
+        off.type='button';
+        off.textContent='Disable';
+        off.onclick=()=>loadLanServices({id,revision:state.revision,enabled:false});
+        form.append(off);
+      }
+      card.append(heading,hint,form);
+      box.append(card);
+    }
+    status.textContent=edit?'Settings applied. Refresh to check health.':'';
+  } catch {status.textContent='LAN services unavailable. Check the Phase 14 installation.';}
+}
+el('lanServiceRefresh').onclick=()=>loadLanServices();

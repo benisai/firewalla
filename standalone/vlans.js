@@ -165,6 +165,8 @@ function handle(request,locked=false) {
   let next;
   try {
     next=change(current,request);
+    if (request.original && require('./services').referenced(name(request.original)))
+      throw Error('Disable LAN services on this VLAN first');
     if (request.original && !next.items.some(v=>v.vid===request.original && routing.routed(v)) &&
         fs.existsSync('/etc/firewalla/custom-rules.json') &&
         read('/etc/firewalla/custom-rules.json').custom.items.some(r=>r.scope==='intf:'+request.original))

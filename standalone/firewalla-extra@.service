@@ -1,0 +1,21 @@
+[Unit]
+Description=Openwalla LAN service %i
+PartOf=firewalla-network.service
+BindsTo=firewalla-network.service
+After=firewalla-network.service
+ConditionPathExists=/etc/firewalla/service-%i.json
+[Service]
+Type=notify
+NotifyAccess=all
+RuntimeDirectory=firewalla-extra-%i
+Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
+ExecStart=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/services.js start %i
+ExecStopPost=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/services.js stop %i
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=15
+TimeoutStopSec=10

@@ -188,7 +188,7 @@ Phase 12 is in progress. Phases 13–15 are proposed work. The Phase 11 release 
 ### Phase 14 — DNS and LAN services
 
 - [x] 14A — [Local recursive DNS with Unbound and DNSSEC validation](CHG-NOTES/phase-14a.md)
-- [ ] 14B — Local network time service and optional LAN time synchronization enforcement
+- [x] 14B — [Local network time service and optional LAN time synchronization enforcement](CHG-NOTES/phase-14b.md)
 - [ ] 14C — Selective mDNS discovery across VLANs with separate access rules
 - [ ] 14D — IGMP proxy and multicast routing for IPTV
 - [ ] 14E — Guest captive portal with expiring access

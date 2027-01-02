@@ -7,6 +7,8 @@
 Use `sudo bash install-firewalla-ubuntu.sh --phase14` on a confirmed Phase 13 router. Features start off.
 - [x] 14A — [Local recursive DNS with Unbound and DNSSEC validation](../CHG-NOTES/phase-14a.md)
 - [ ] 14A — Verify local records, blocked ads, family rules, exempt devices, DNSSEC rejection and reboot on Ubuntu.
+- [x] 14B — [Local network time service and optional LAN time synchronization enforcement](../CHG-NOTES/phase-14b.md)
+- [ ] 14B — Verify upstream tracking, LAN replies, redirect loss and recovery, WAN isolation and reboot.
 
 ## Phase 13 — Device insights, alerts and family controls
 

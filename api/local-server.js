@@ -94,6 +94,7 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   wgSite: wgSite=>sendDevice({wgSite}),
   wgClient: wgClient=>sendDevice({wgClient}),
   wgServer: wgServer=>sendDevice({wgServer}),
+  lanServices:lanServices=>sendDevice({lanServices}),
   localDns: localDns=>sendDevice({localDns}),
   ipv6: ipv6=>sendDevice({ipv6}),
   nat: nat=>sendDevice({nat}),
@@ -441,7 +442,7 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
   }
   app.get('/v1/standby',standby);
   app.post('/v1/standby',standby);
-  for (const feature of ['addressing','nat','ipv6','localDns','wgServer','wgClient','wgSite','openvpn']) {
+  for (const feature of ['addressing','nat','ipv6','lanServices','localDns','wgServer','wgClient','wgSite','openvpn']) {
     async function editNetwork(req,res) {
       const input=req.method==='GET'?'list':req.body;
       if (req.method==='POST' && (!Number.isSafeInteger(input?.revision) ||

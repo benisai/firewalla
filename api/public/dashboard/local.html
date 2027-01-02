@@ -1135,6 +1135,11 @@
       <div class="adScroll"><table class="table"><thead><tr><th>Target</th><th>Preferred WAN</th><th>Actions</th></tr></thead><tbody id="wanPolicyRows"></tbody></table></div>
       <p>Preferences follow failover when a WAN is unavailable. They can use metered data. Remove a preference before deleting its group or VLAN.</p>
     </section>
+    <section class="panel" data-pages="network" data-section="LAN services" data-icon="network" hidden>
+      <div class="bar"><h2>LAN services</h2><button id="lanServiceRefresh">Refresh</button></div>
+      <p id="lanServiceStatus" role="status"></p>
+      <div id="lanServices"></div>
+    </section>
     <section class="panel" data-pages="network" data-section="DNS" data-icon="dns">
       <div class="bar"><h2>DNS upstream</h2><span id="dohState" role="status"></span></div>
       <p>Choose encrypted DNS over HTTPS or local DNSSEC validation. Unbound queries authoritative servers directly over unencrypted DNS. This applies to filtered and exempt devices. If the provider goes offline, uncached lookups fail until it recovers or you switch providers.</p>

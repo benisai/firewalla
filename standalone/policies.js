@@ -594,7 +594,9 @@ function main(action, arg) {
   }
   if (message?.wake && Object.keys(message).length===1)
     return require('./discovery').wake(message.wake).then(result=>fs.writeSync(1,JSON.stringify(result)));
-  const state = Object.hasOwn(message||{},'vpnRoutes') && Object.keys(message).length===1 ?
+  const state = Object.hasOwn(message||{},'lanServices') && Object.keys(message).length===1 ?
+    require('./services').handle(message.lanServices) :
+    Object.hasOwn(message||{},'vpnRoutes') && Object.keys(message).length===1 ?
     require('./vpn-routing').handle(message.vpnRoutes) :
     Object.hasOwn(message||{},'openvpn') && Object.keys(message).length===1 ?
     require('./openvpn').handle(message.openvpn) :
