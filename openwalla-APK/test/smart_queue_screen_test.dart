@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openwalla/main.dart';
+import 'package:openwalla/models/router.dart' as model;
 import 'package:openwalla/screens/smart_queue_screen.dart';
 import 'package:openwalla/services/sqm_wan_interfaces.dart';
 import 'package:openwalla/state/app_state.dart';
@@ -29,6 +30,9 @@ class _SqmState extends ChangeNotifier implements AppState {
   bool failSave = false;
   int saves = 0;
   Completer<void>? gate;
+
+  @override
+  model.Router? get selectedRouter => null;
 
   @override
   Future<OpenwrtFeatureStatus> getOpenwrtFeatureStatus(

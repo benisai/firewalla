@@ -1590,6 +1590,12 @@ void main() {
     expect(qosRequests.last['download'], 50);
     expect(qosRequests.last['upload'], 10);
     expect(qosRequests.last['rules'], isEmpty);
+    expect(qosRequests.last.containsKey('mode'), isFalse);
+
+    expect(await state.fetchFirewallaQosMode(), 'default');
+    await state.saveFirewallaQosMode('speed');
+    expect(await state.fetchFirewallaQosMode(), 'speed');
+    expect(qosRequests, hasLength(1));
 
     queues = await state.fetchSqmQueues();
     expect(queues.single.enabled, isTrue);

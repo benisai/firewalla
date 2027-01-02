@@ -10414,6 +10414,30 @@ done | sort -nr | head -n ''' +
     notifyListeners();
   }
 
+  String _firewallaQosModeStorageKey() {
+    final routerId = _routerService?.selectedRouter?.id ?? 'global';
+    return 'firewalla_qos_mode:$routerId';
+  }
+
+  // The local /v1/policy/qos API does not expose a queue mode field yet.
+  // Keep the selected mode on-device so the preference survives remounts.
+  Future<String> fetchFirewallaQosMode() async {
+    if (_reviewerModeEnabled) return 'default';
+    final stored = await _secureStorageService.readValue(
+      _firewallaQosModeStorageKey(),
+    );
+    return stored == 'speed' ? 'speed' : 'default';
+  }
+
+  Future<void> saveFirewallaQosMode(String mode) async {
+    final normalized = mode == 'speed' ? 'speed' : 'default';
+    await _secureStorageService.writeValue(
+      _firewallaQosModeStorageKey(),
+      normalized,
+    );
+    notifyListeners();
+  }
+
   List<OpenwrtDnsHostEntry> _mockDnsHostEntries() {
     return const [
       OpenwrtDnsHostEntry(
