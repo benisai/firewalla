@@ -9,6 +9,8 @@ Use `sudo bash install-firewalla-ubuntu.sh --phase15` on a confirmed Phase 14 ro
 - [ ] 15A — Verify direct and nested NAT, failed lookup, change notification and disabling probes on Ubuntu.
 - [x] 15B — [PPPoE WAN setup with connectivity checks and rollback](../CHG-NOTES/phase-15b.md)
 - [ ] 15B — Verify ISP login, bad password, reconnect, MTU, fallback, SSH reachability and rollback with a real PPPoE concentrator.
+- [x] 15C — [Weighted multi-WAN load balancing alongside existing failover](../CHG-NOTES/phase-15c.md)
+- [ ] 15C — Verify affinity, relative distribution, both link failures, DNS, policy precedence, stop and reboot with two providers.
 
 ## Phase 14 — DNS and LAN services
 

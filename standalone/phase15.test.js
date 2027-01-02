@@ -25,3 +25,14 @@ test('PPPoE reuses quoted FireRouter template, keeps management default and runs
   assert.throws(()=>p.render(s,'foo','a\nplugin bad','pppoe.so'));
   assert.equal(p.rules(s,ctx)[0].at(-1),'FIREWALLA_POLICY');
 });
+test('weighted WAN yields to failover on health loss, stale probes and failback delay',()=>{
+  const {validate,rows}=require('./balance'),ctx={wan:'eth0',backup:'eth2',links:[{lan:'eth1'}]};
+  const s=validate({primary:'3',backup:'1'},ctx);
+  const h={primaryOK:true,backupOK:true,name:'eth2',active:'eth0',checkedAt:10,primaryGateway:'10.0.0.1',gateway:'10.1.0.1'};
+  const plan=rows(s,h,10);
+  assert.match(plan[0].join(' '),/eth0 weight 3 nexthop via 10.1.0.1 dev eth2 weight 1/);
+  assert.ok(plan[2].includes('eth1'));
+  for (const bad of [{active:'eth2'},{primaryOK:false},{backupOK:false},{checkedAt:-30000}])
+    assert.deepEqual(rows(s,{...h,...bad},10),[]);
+  assert.throws(()=>validate({...s,backup:0},ctx));
+});

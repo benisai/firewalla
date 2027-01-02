@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const {spawn,execFileSync}=require('node:child_process');
 const run=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:12000,stdio:'pipe'}).trim();
-const services={pppoe:require('./pppoe'),publicip:require('./public-ip'),radius:require('./radius-local'),guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
+const services={balance:require('./balance'),pppoe:require('./pppoe'),publicip:require('./public-ip'),radius:require('./radius-local'),guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
 const file=id=>'/etc/firewalla/service-'+id+'.json';
 const dir=id=>'/run/firewalla-extra-'+id+'/';
 const unit=id=>'firewalla-extra@'+id+'.service';
@@ -10,7 +10,7 @@ const read=(path,fallback)=>fs.existsSync(path)?JSON.parse(fs.readFileSync(path)
 const save=(path,value)=>require('./addressing').save(path,JSON.stringify(value));
 function context() {
   const all=require('./addressing').links();
-  return {groups:read('/etc/firewalla/device-groups.json',{items:[]}).items,links:all.filter(l=>!l.wanOnly),wan:all.find(l=>l.label==='Primary WAN')?.lan};
+  return {backup:read('/etc/firewalla/standby.json',{})?.name,groups:read('/etc/firewalla/device-groups.json',{items:[]}).items,links:all.filter(l=>!l.wanOnly),wan:all.find(l=>l.label==='Primary WAN')?.lan};
 }
 function link(ctx,name) {
   const l=ctx.links.find(l=>l.lan===name);
@@ -33,6 +33,8 @@ function handle(input) {
   if (revision!==old.revision) return {error:'Refresh services first'};
   let next;
   try {
+    if (enabled&&['balance','pppoe'].includes(id)&&read(file(id==='balance'?'pppoe':'balance'),{})?.enabled)
+      return {error:'Disable the other WAN routing mode first'};
     next={revision:revision+1,enabled,...(enabled?svc.validate(values,ctx,old,read(dir(id)+'status',{})):{})};
     if (enabled&&id==='mdns'&&!old.enabled&&['pid','socket'].some(f=>fs.existsSync('/run/avahi-daemon/'+f)))
       return {error:'A system Avahi instance already owns mDNS. Check its service and socket.'};
@@ -104,7 +106,7 @@ function start(id) {
     svc.ready?.(live);
     save(root+'status',live);
   }
-  child.once('exit',()=>process.exit(1));
+  child?.once('exit',()=>process.exit(1));
   setTimeout(()=>{update();run('/usr/bin/systemd-notify','--ready');setInterval(update,10000);},700);
 }
 module.exports={handle,link,audit,referenced};

@@ -53,7 +53,7 @@ hardware, stability, recovery and release checks open.
 | --- | --- | --- |
 | [15A ✓](phase-15a.md) | Compare WAN and upstream address observations, report uncertainty when unavailable and notify on changes. Make external probes explicit. | [PublicIPSensor](../sensor/PublicIPSensor.js), [DoubleNatPlugin](../sensor/DoubleNatPlugin.js) |
 | [15B ✓](phase-15b.md) | Add PPPoE to WAN selection. Protect credentials and test reconnect and installer rollback. | [PPPoE interface](../firerouter/plugins/interface/pppoe_intf_plugin.js) |
-| 15C | Extend [standby WAN](../standalone/standby.js) with weighted paths. Test connection affinity, DNS, policy routes and failure of either link. | [FireRouter routing](../firerouter/plugins/routing/routing_plugin.js) |
+| [15C ✓](phase-15c.md) | Extend [standby WAN](../standalone/standby.js) with weighted paths. Test connection affinity, DNS, policy routes and failure of either link. | [FireRouter routing](../firerouter/plugins/routing/routing_plugin.js) |
 | 15D | Offer bridges and bonds where spare ports exist. Check VLAN membership, management reachability and recovery. | [Bridge](../firerouter/plugins/interface/bridge_intf_plugin.js), [bond](../firerouter/plugins/interface/bond_intf_plugin.js) |
 | 15E | [VPN selection](../standalone/vpn-routing.js) currently targets main LAN IPv4. Add VLAN selection, tunnel DNS and dual-stack routing. Test disconnects with each kill switch setting. | [VPNClientEnforcer](../extension/vpnclient/VPNClientEnforcer.js) |
 | 15F | Move beyond one active outbound client. Isolate profile routes, DNS and health checks. Permit fallback only to configured paths. | [VPNClient](../extension/vpnclient/VPNClient.js), [VPNCheckPlugin](../sensor/VPNCheckPlugin.js) |
