@@ -3614,6 +3614,9 @@ class AppState extends ChangeNotifier {
 
   Future<bool> hasNetifySupport({BuildContext? context}) async {
     if (_reviewerModeEnabled) return true;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return true;
+    }
 
     try {
       if (await _externalNetifySettings() != null) return true;
@@ -3652,6 +3655,9 @@ class AppState extends ChangeNotifier {
 
   Future<bool> isNetifyFlowEnabled({BuildContext? context}) async {
     if (_reviewerModeEnabled) return true;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return true;
+    }
     if (!await hasNetifySupport(context: context)) return false;
 
     try {
@@ -7356,6 +7362,26 @@ done | sort -nr | head -n ''' +
         {'10.0.0.250': 'Mock Quarantined Device'},
       );
     }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      final byMac = <String, String>{};
+      final byIp = <String, String>{};
+      var clients = _clients;
+      if (clients.isEmpty && isFirewallaSelected && _firewallaApi != null) {
+        try {
+          clients = await fetchClientsForSelectedRouter();
+        } catch (_) {}
+      }
+      for (final client in clients) {
+        final name = client.hostname.trim();
+        if (name.isEmpty) continue;
+        final mac = client.macAddress.trim().toUpperCase();
+        if (mac.isNotEmpty && mac != 'N/A') byMac[mac] = name;
+        if (client.ipAddress.isNotEmpty && client.ipAddress != 'N/A') {
+          byIp[client.ipAddress] = name;
+        }
+      }
+      return (byMac, byIp);
+    }
 
     const sql =
         "SELECT mac, ip, hostname FROM devices WHERE hostname != '' ORDER BY last_seen DESC;";
@@ -8101,6 +8127,96 @@ done | sort -nr | head -n ''' +
     };
   }
 
+  int _countFirewallaFlowPage(Map<String, dynamic> page, {int? hoursBack}) {
+    final summary = page['summary'];
+    final hourly = summary is Map && summary['hourly'] is List
+        ? summary['hourly'] as List
+        : const [];
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final hours = (hoursBack ?? 24).clamp(1, 168);
+    final cutoff = nowSec - hours * 3600;
+    var total = 0;
+    for (final raw in hourly.whereType<Map>()) {
+      final start = raw['start'] is num
+          ? (raw['start'] as num).round()
+          : int.tryParse(raw['start']?.toString() ?? '') ?? 0;
+      if (start < cutoff) continue;
+      final connections = raw['connections'];
+      total += connections is num
+          ? connections.round()
+          : int.tryParse(connections?.toString() ?? '') ?? 0;
+    }
+    if (total > 0) return total;
+    if (summary is Map && summary['daily'] is List) {
+      for (final raw in (summary['daily'] as List).whereType<Map>()) {
+        final connections = raw['connections'];
+        total += connections is num
+            ? connections.round()
+            : int.tryParse(connections?.toString() ?? '') ?? 0;
+      }
+    }
+    if (total > 0) return total;
+    return page['flows'] is List ? (page['flows'] as List).length : 0;
+  }
+
+  NetifyFlow _firewallaFlowToNetify(
+    Map<String, dynamic> flow, {
+    required String targetMac,
+  }) {
+    int intOf(dynamic value) => value is num
+        ? value.round()
+        : int.tryParse(value?.toString() ?? '') ?? 0;
+    final ts = flow['ts'];
+    final timestamp = ts is num
+        ? DateTime.fromMillisecondsSinceEpoch(
+            (ts * 1000).round(),
+            isUtc: true,
+          )
+        : DateTime.now().toUtc();
+    final downloaded = intOf(flow['download']);
+    final uploaded = intOf(flow['upload']);
+    final ip = flow['ip']?.toString().trim() ?? '';
+    final host = flow['host']?.toString().trim() ?? '';
+    final service = flow['service']?.toString().trim() ?? '';
+    final destination = host.isNotEmpty
+        ? host
+        : (service.isNotEmpty ? service : (ip.isEmpty ? 'Unknown' : ip));
+    var protocol = flow['protocol']?.toString().trim() ?? '';
+    protocol = switch (protocol) {
+      '6' => 'TCP',
+      '17' => 'UDP',
+      '1' => 'ICMP',
+      '' => 'N/A',
+      _ => protocol.toUpperCase(),
+    };
+    final rawDeviceMac = _normalizeMacAddress(
+      flow['mac']?.toString() ?? targetMac,
+    );
+    return NetifyFlow(
+      timestamp: timestamp,
+      deviceMac: rawDeviceMac == 'SELF' ? '' : rawDeviceMac,
+      localIp: flow['deviceIP']?.toString().trim().isNotEmpty == true
+          ? flow['deviceIP'].toString().trim()
+          : '-',
+      localPort: flow['devicePort']?.toString() ?? '',
+      destination: destination,
+      application: service.isNotEmpty ? service : destination,
+      protocol: protocol,
+      destinationIp: ip.isEmpty ? '-' : ip,
+      destinationPort: flow['port']?.toString() ?? '0',
+      interfaceName: flow['interface']?.toString() ?? '-',
+      downloadedBytes: downloaded,
+      uploadedBytes: uploaded,
+      totalBytes: downloaded + uploaded,
+      countryCode: (flow['countryCode'] ?? flow['country_code'] ?? '')
+          .toString()
+          .toUpperCase(),
+      region: (flow['region'] ?? flow['country'] ?? '').toString(),
+      direction: flow['direction']?.toString() ?? 'Outbound',
+      rawJson: jsonEncode(flow),
+    );
+  }
+
   Future<int> fetchNetifyFlowCount({
     String? protocolFilter,
     String? deviceMac,
@@ -8109,7 +8225,18 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
-      return 0;
+      if (!isFirewallaSelected || _firewallaApi == null) return 0;
+      try {
+        final target = deviceMac?.trim().isNotEmpty == true
+            ? _normalizeMacAddress(deviceMac!)
+            : 'self';
+        final page = await _firewallaApi!.flows(target, page: 0);
+        return _countFirewallaFlowPage(page, hoursBack: hoursBack);
+      } catch (error, stack) {
+        Logger.warning('Firewalla flow count failed: $error');
+        Logger.debug('Firewalla flow count stack: $stack');
+        return 0;
+      }
     }
     if (_reviewerModeEnabled) {
       final flows = await fetchNetifyFlows(
@@ -8166,7 +8293,7 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
-      return OpenwallaFlowProvider.none;
+      return OpenwallaFlowProvider.netify;
     }
     if (_reviewerModeEnabled) return OpenwallaFlowProvider.netify;
 
@@ -8201,6 +8328,17 @@ done | sort -nr | head -n ''' +
         provider ?? await detectFlowProvider(context: context);
     switch (selectedProvider) {
       case OpenwallaFlowProvider.netify:
+        if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+          return OpenwallaFlowSummary(
+            provider: selectedProvider,
+            count: await fetchNetifyFlowCount(
+              protocolFilter: protocolFilter,
+              deviceMac: deviceMac,
+              searchQuery: searchQuery,
+              hoursBack: hoursBack,
+            ),
+          );
+        }
         final external = _reviewerModeEnabled
             ? null
             : await _externalNetifySettings();
@@ -12573,6 +12711,142 @@ done | sort -nr | head -n ''' +
           .toList();
     }
 
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      final safeLimit = limit.clamp(1, 500).toInt();
+      final safeOffset = offset < 0 ? 0 : offset;
+      final normalizedMac = _normalizeMacAddress(deviceMac ?? '');
+      final hasTargetMac = normalizedMac.isNotEmpty &&
+          RegExp(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$').hasMatch(normalizedMac);
+      final normalizedSearch = searchQuery?.trim().toLowerCase() ?? '';
+      final normalizedProtocol = protocolFilter?.trim().toUpperCase() ?? '';
+      final hours = hoursBack?.clamp(1, 168).toInt();
+      final cutoff = hours == null
+          ? null
+          : DateTime.now().toUtc().subtract(Duration(hours: hours));
+      final hasFilter = normalizedSearch.isNotEmpty ||
+          normalizedProtocol.isNotEmpty ||
+          cutoff != null;
+      bool matches(NetifyFlow flow) {
+        if (cutoff != null && flow.timestamp.isBefore(cutoff)) return false;
+        if (normalizedProtocol.isNotEmpty) {
+          final protocol = flow.protocol.toUpperCase();
+          final ok = switch (normalizedProtocol) {
+            'HTTP' => protocol == 'HTTP' ||
+                protocol == 'HTTP/S' ||
+                flow.destinationPort == '80',
+            'HTTPS' => protocol == 'HTTP/S' ||
+                protocol == 'HTTPS' ||
+                flow.destinationPort == '443',
+            'DNS' => protocol == 'DNS' || flow.destinationPort == '53',
+            _ => protocol.contains(normalizedProtocol),
+          };
+          if (!ok) return false;
+        }
+        if (normalizedSearch.isNotEmpty) {
+          final haystack = [
+            flow.destination,
+            flow.destinationIp,
+            flow.application,
+          ].join(' ').toLowerCase();
+          if (!haystack.contains(normalizedSearch)) return false;
+        }
+        return true;
+      }
+
+      Future<List<NetifyFlow>> readTarget(
+        String target,
+        int targetLimit,
+        int targetOffset,
+      ) async {
+        const serverPageSize = 100;
+        final out = <NetifyFlow>[];
+        var page = hasFilter ? 0 : targetOffset ~/ serverPageSize;
+        var skip = hasFilter ? 0 : targetOffset % serverPageSize;
+        var matchedBeforeOffset = 0;
+        var guard = 0;
+        while (out.length < targetLimit && guard < 40) {
+          guard++;
+          final raw = await api.flows(target, page: page);
+          final rows = raw['flows'] is List ? raw['flows'] as List : const [];
+          if (rows.isEmpty) break;
+          var hitCutoff = false;
+          for (var i = skip; i < rows.length && out.length < targetLimit; i++) {
+            final row = rows[i];
+            if (row is! Map) continue;
+            final flow = _firewallaFlowToNetify(
+              Map<String, dynamic>.from(row),
+              targetMac: target,
+            );
+            if (cutoff != null && flow.timestamp.isBefore(cutoff)) {
+              hitCutoff = true;
+              continue;
+            }
+            if (!matches(flow)) continue;
+            if (hasFilter) {
+              if (matchedBeforeOffset < targetOffset) {
+                matchedBeforeOffset++;
+                continue;
+              }
+            }
+            out.add(flow);
+          }
+          if (hitCutoff) break;
+          if (raw['more'] != true || rows.length < serverPageSize) break;
+          page++;
+          skip = 0;
+        }
+        return out;
+      }
+
+      try {
+        if (hasTargetMac) {
+          return await readTarget(normalizedMac, safeLimit, safeOffset);
+        }
+        var snapshot = _firewallaSnapshot;
+        if (snapshot == null) {
+          snapshot = await api.snapshot();
+          _firewallaSnapshot = snapshot;
+        }
+        final targets = <String>{
+          'self',
+          ...snapshot.devices.map((device) => device.mac.toUpperCase()),
+          ...snapshot.offlineDevices.map((device) => device.mac.toUpperCase()),
+        }.where((target) {
+          return target == 'self' ||
+              RegExp(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$').hasMatch(target);
+        }).toList();
+        final perTarget = (safeOffset + safeLimit).clamp(1, 200);
+        final pages = await Future.wait(
+          targets.map((target) async {
+            try {
+              return await readTarget(target, perTarget, 0);
+            } catch (_) {
+              return <NetifyFlow>[];
+            }
+          }),
+        );
+        final merged = <NetifyFlow>[];
+        final seen = <String>{};
+        for (final page in pages) {
+          for (final flow in page) {
+            final key =
+                '${flow.timestamp.millisecondsSinceEpoch}|${flow.deviceMac}|'
+                '${flow.localIp}|${flow.localPort}|${flow.destinationIp}|'
+                '${flow.destinationPort}|${flow.protocol}';
+            if (seen.add(key)) merged.add(flow);
+          }
+        }
+        merged.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+        if (safeOffset >= merged.length) return const [];
+        return merged.skip(safeOffset).take(safeLimit).toList();
+      } catch (error, stack) {
+        Logger.warning('Firewalla flows fetch failed: $error');
+        Logger.debug('Firewalla flows stack: $stack');
+        return const [];
+      }
+    }
+
     final safeLimit = limit.clamp(1, 250).toInt();
     final safeOffset = offset < 0 ? 0 : offset;
     Future<List<NetifyFlow>> readPage(int pageLimit, int pageOffset) async {
@@ -12615,10 +12889,118 @@ done | sort -nr | head -n ''' +
     );
   }
 
+  Future<List<String>> _firewallaScopesForFlowSource(
+    String? sourceIp, {
+    required bool wholeNetwork,
+  }) async {
+    final snapshot = _firewallaSnapshot ?? await _firewallaApi?.snapshot();
+    if (snapshot != null) _firewallaSnapshot = snapshot;
+    final clients = snapshot?.toClients() ?? _clients;
+    if (!wholeNetwork && sourceIp != null && sourceIp.trim().isNotEmpty) {
+      final ip = sourceIp.trim();
+      for (final client in clients) {
+        if (client.ipAddress == ip &&
+            RegExp(
+              r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$',
+            ).hasMatch(client.macAddress.toUpperCase())) {
+          return [client.macAddress.toUpperCase()];
+        }
+      }
+      throw StateError(
+        'Could not identify the LAN device for $ip. Use Rules to block this target.',
+      );
+    }
+    final lanUuids = snapshot?.interfaces
+            .where((iface) => (iface.type ?? '').toLowerCase() == 'lan')
+            .map((iface) => iface.uuid)
+            .whereType<String>()
+            .toSet() ??
+        <String>{};
+    final scopes = <String>[];
+    for (final client in clients) {
+      final mac = client.macAddress.toUpperCase();
+      if (!RegExp(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$').hasMatch(mac)) continue;
+      if (snapshot != null && lanUuids.isNotEmpty) {
+        final device = snapshot.allDevices
+            .where((device) => device.mac.toUpperCase() == mac)
+            .firstOrNull;
+        if (device?.intf != null && !lanUuids.contains(device!.intf)) continue;
+      }
+      if (!scopes.contains(mac)) scopes.add(mac);
+    }
+    if (scopes.isEmpty) {
+      throw StateError('No LAN devices are available to apply this block.');
+    }
+    return scopes;
+  }
+
+  Future<void> _addFirewallaCustomRule({
+    required List<String> scopes,
+    required String action,
+    required String type,
+    required String target,
+    String protocol = 'any',
+    String port = '',
+  }) async {
+    final api = _firewallaApi;
+    if (api == null) throw StateError('Firewalla session is not available.');
+    var snapshot = await api.snapshot();
+    for (final scope in scopes) {
+      final policies = snapshot.raw['policies'];
+      final custom = policies is Map ? policies['custom'] : null;
+      final revision = custom is Map && custom['revision'] is num
+          ? (custom['revision'] as num).round()
+          : 0;
+      try {
+        await api.post('/v1/policy/rules', {
+          'revision': revision,
+          'uid': null,
+          'value': {
+            'scope': scope,
+            'action': action,
+            'type': type,
+            'target': target,
+            'protocol': protocol,
+            'port': port,
+            'disabled': false,
+          },
+        });
+      } on FirewallaApiException catch (error) {
+        throw StateError(error.message);
+      }
+      snapshot = await api.snapshot();
+    }
+    _firewallaSnapshot = snapshot;
+    invalidateDevicesPageData();
+    notifyListeners();
+  }
+
   Future<String> blockNetifyFlowDomain({
     required String domain,
     required bool rootDomain,
+    String? sourceIp,
   }) async {
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final exactDomain = _sanitizeDomain(domain);
+      if (exactDomain.isEmpty) {
+        throw ArgumentError('A valid domain is required');
+      }
+      final root = _extractRootDomain(exactDomain);
+      final targetDomain = rootDomain
+          ? (root.isEmpty ? exactDomain : root)
+          : exactDomain;
+      final scopes = await _firewallaScopesForFlowSource(
+        sourceIp,
+        wholeNetwork: sourceIp == null || sourceIp.trim().isEmpty,
+      );
+      await _addFirewallaCustomRule(
+        scopes: scopes,
+        action: 'block',
+        type: 'domain',
+        target: targetDomain,
+      );
+      return targetDomain;
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
@@ -12658,6 +13040,23 @@ done | sort -nr | head -n ''' +
     String? sourceIp,
     required bool wholeNetwork,
   }) async {
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final destIp = destinationIp.trim();
+      if (!_isValidIpAddress(destIp)) {
+        throw ArgumentError('A valid destination IP address is required');
+      }
+      final scopes = await _firewallaScopesForFlowSource(
+        sourceIp,
+        wholeNetwork: wholeNetwork,
+      );
+      await _addFirewallaCustomRule(
+        scopes: scopes,
+        action: 'block',
+        type: 'ip',
+        target: destIp,
+      );
+      return;
+    }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {

@@ -106,6 +106,9 @@ void main() {
   late List<Map<String, dynamic>> policyRouteRequests;
   late Map<String, dynamic> standbyState;
   late Map<String, dynamic> wanWebState;
+  late Map<String, List<Map<String, dynamic>>> flowsByTarget;
+  late Map<String, int> flowConnectionsByTarget;
+  late List<String> flowRequests;
   const alertMarkHeader = 'x-firewalla';
 
   setUp(() async {
@@ -294,6 +297,64 @@ void main() {
       'health': null,
     };
     wanWebState = {'enabled': false, 'address': null};
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    flowsByTarget = {
+      '12:0B:E6:DE:42:35': List.generate(105, (index) {
+        final even = index.isEven;
+        return {
+          'ts': nowSec - index * 60,
+          'host': even ? 'example.com' : 'cdn.test',
+          'service': even ? 'Web' : 'API',
+          'protocol': even ? 'HTTPS' : 'TCP',
+          'port': even ? 443 : 80,
+          'devicePort': 40000 + index,
+          'ip': even ? '203.0.113.10' : '198.51.100.20',
+          'deviceIP': '192.168.1.188',
+          'upload': 100 + index,
+          'download': 1000 + index,
+          'direction': 'Outbound',
+          'interface': 'wan0',
+        };
+      }),
+      '20:6D:31:31:56:D4': [
+        {
+          'ts': nowSec - 10,
+          'host': 'tv.example.net',
+          'service': 'Streaming',
+          'protocol': 'TCP',
+          'port': 443,
+          'devicePort': 50000,
+          'ip': '203.0.113.30',
+          'deviceIP': '192.168.1.1',
+          'upload': 50,
+          'download': 500,
+          'direction': 'Outbound',
+          'interface': 'wan0',
+        },
+      ],
+      'self': [
+        {
+          'ts': nowSec - 5,
+          'host': 'router.example.net',
+          'service': 'Router',
+          'protocol': 'UDP',
+          'port': 123,
+          'devicePort': 123,
+          'ip': '203.0.113.40',
+          'deviceIP': '192.168.1.1',
+          'upload': 10,
+          'download': 20,
+          'direction': 'Outbound',
+          'interface': 'wan0',
+        },
+      ],
+    };
+    flowConnectionsByTarget = {
+      '12:0B:E6:DE:42:35': 105,
+      '20:6D:31:31:56:D4': 1,
+      'self': 1,
+    };
+    flowRequests = [];
 
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
@@ -700,6 +761,50 @@ void main() {
         }
         wgClient = next;
         return json(wgList('client', wgClient, routerPublicKey));
+      }
+      final flowsMatch = RegExp(
+        r'^/v1/flows/([^/]+)(?:/(\d+))?$',
+      ).firstMatch(request.uri.path);
+      if (flowsMatch != null && request.method == 'GET') {
+        final target = Uri.decodeComponent(flowsMatch.group(1)!).toUpperCase();
+        final page = int.tryParse(flowsMatch.group(2) ?? '0') ?? 0;
+        flowRequests.add('$target:$page');
+        final rows = flowsByTarget[target];
+        if (rows == null) {
+          request.response.statusCode = 404;
+          await request.response.close();
+          return;
+        }
+        const pageSize = 100;
+        final start = page * pageSize;
+        final slice = start >= rows.length
+            ? <Map<String, dynamic>>[]
+            : rows.sublist(
+                start,
+                (start + pageSize).clamp(0, rows.length).toInt(),
+              );
+        final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        final hour = (nowSec ~/ 3600) * 3600;
+        return json({
+          'days': 7,
+          'summary': {
+            'hourly': [
+              {
+                'start': hour,
+                'upload': 1,
+                'download': 2,
+                'connections': flowConnectionsByTarget[target] ?? rows.length,
+              },
+            ],
+            'daily': <dynamic>[],
+          },
+          'more': start + pageSize < rows.length,
+          'flows': slice,
+          'checkedAt': nowSec,
+          'live': true,
+          'addresses': ['192.168.1.188'],
+          'records': rows.length,
+        });
       }
       if (request.uri.path == '/v1/vlans' && request.method == 'GET') {
         return json(vlansState);
@@ -1843,6 +1948,123 @@ void main() {
     expect(state.showingSavedData, isFalse);
     expect(state.dashboardData!['rulesCount'], 2);
     expect(await state.fetchClientsForSelectedRouter(), hasLength(4));
+  });
+
+  test('Firewalla flows map to Netify pages, filters and names', () async {
+    await login();
+    const pixelMac = '12:0B:E6:DE:42:35';
+
+    expect(await state.hasNetifySupport(), isTrue);
+    expect(await state.isNetifyFlowEnabled(), isTrue);
+    expect(await state.detectFlowProvider(), OpenwallaFlowProvider.netify);
+
+    final summary = await state.fetchOpenwallaFlowSummary(
+      deviceMac: pixelMac,
+      hoursBack: 24,
+    );
+    expect(summary.provider, OpenwallaFlowProvider.netify);
+    expect(summary.count, 105);
+
+    final names = await state.fetchDeviceNameMaps();
+    expect(names.$1[pixelMac], 'Pixel-9a');
+    expect(names.$2['192.168.1.188'], 'Pixel-9a');
+
+    final flows = await state.fetchNetifyFlows(
+      deviceMac: pixelMac,
+      limit: 105,
+      offset: 0,
+    );
+    expect(flows, hasLength(105));
+    expect(flows.first.deviceMac, pixelMac);
+    expect(flows.first.localIp, '192.168.1.188');
+    expect(flows.first.localPort, '40000');
+    expect(flows.first.destination, 'example.com');
+    expect(flows.first.application, 'Web');
+    expect(flows.first.protocol, 'HTTPS');
+    expect(flows.first.destinationIp, '203.0.113.10');
+    expect(flows.first.destinationPort, '443');
+    expect(flows.first.downloadedBytes, 1000);
+    expect(flows.first.uploadedBytes, 100);
+    expect(flows.first.totalBytes, 1100);
+    expect(flows.first.interfaceName, 'wan0');
+    expect(flowRequests, contains('$pixelMac:0'));
+    expect(flowRequests, contains('$pixelMac:1'));
+
+    final nextPage = await state.fetchNetifyFlows(
+      deviceMac: pixelMac,
+      limit: 105,
+      offset: 100,
+    );
+    expect(nextPage, hasLength(5));
+
+    final https = await state.fetchNetifyFlows(
+      deviceMac: pixelMac,
+      limit: 10,
+      protocolFilter: 'HTTPS',
+      searchQuery: 'example.com',
+    );
+    expect(https, hasLength(10));
+    expect(
+      https.every(
+        (flow) =>
+            flow.destination.contains('example.com') &&
+            flow.destinationPort == '443',
+      ),
+      isTrue,
+    );
+    final afterFilteredOffset = await state.fetchNetifyFlows(
+      deviceMac: pixelMac,
+      limit: 10,
+      offset: 10,
+      protocolFilter: 'HTTPS',
+      searchQuery: 'example.com',
+    );
+    expect(
+      afterFilteredOffset.first.timestamp.isBefore(https.last.timestamp),
+      isTrue,
+    );
+
+    final all = await state.fetchNetifyFlows(limit: 20);
+    expect(all, isNotEmpty);
+    expect(all.any((flow) => flow.destination == 'tv.example.net'), isTrue);
+    expect(flowRequests, contains('SELF:0'));
+  });
+
+  test('Firewalla flow block actions create custom firewall rules', () async {
+    await login();
+    const pixelMac = '12:0B:E6:DE:42:35';
+
+    await state.blockNetifyFlowDestinationIp(
+      destinationIp: '203.0.113.9',
+      sourceIp: '192.168.1.188',
+      wholeNetwork: false,
+    );
+    expect(ruleRequests.last['uid'], isNull);
+    expect(ruleRequests.last['value'], {
+      'scope': pixelMac,
+      'action': 'block',
+      'type': 'ip',
+      'target': '203.0.113.9',
+      'protocol': 'any',
+      'port': '',
+      'disabled': false,
+    });
+
+    await state.blockNetifyFlowDomain(
+      domain: 'sub.ads.example.com',
+      rootDomain: true,
+      sourceIp: '192.168.1.188',
+    );
+    expect((ruleRequests.last['value'] as Map)['scope'], pixelMac);
+    expect((ruleRequests.last['value'] as Map)['type'], 'domain');
+    expect(
+      (ruleRequests.last['value'] as Map)['target'],
+      'example.com',
+    );
+
+    final rules = await state.fetchFirewallRules();
+    expect(rules.any((rule) => rule.destination == '203.0.113.9'), isTrue);
+    expect(rules.any((rule) => rule.destination == 'example.com'), isTrue);
   });
 
   test('Firewalla logout clears session and dashboard', () async {

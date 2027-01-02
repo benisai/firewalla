@@ -355,6 +355,29 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
       documents changes in `chg-notes/` and `roadmap.md`).
 - [x] Commit and push each phase on `deekseekv4.1-Flash-1214`.
 
+### Phase 12 — Flows screen and flow block actions
+
+- [x] Reuse existing Flows screen with Firewalla `/v1/flows/:target/:page`:
+  - [x] Map Firewalla flow JSON (`host`, `service`, `protocol`, `port`,
+        `deviceIP`/`devicePort`, `ip`, `upload`/`download`, `direction`,
+        `interface`) into existing `NetifyFlow` rows.
+  - [x] Read real device MAC names/IP names from the snapshot for the reused
+        hostname maps.
+  - [x] Paginate Firewalla's 100-row pages into Flows screen 250-row batch
+        requests, including filtered offset handling for protocol/search/time
+        filters.
+  - [x] All-device flow list aggregates `self` plus snapshot device targets,
+        sorted by timestamp with deduplication.
+  - [x] Dashboard flows card, Device Details Detailed Flow card and flow count
+        summary now use Firewalla flow data.
+  - [x] Flow block actions create Firewalla custom rules:
+        - destination IP block per device or all LAN devices
+        - domain block per device (root-domain extraction supported)
+        - source device resolved by LAN IP from the live snapshot
+- [ ] Remaining APK feature coverage (future phases): DNS Logs/DoH/Family
+      screens, OpenVPN/site-to-site/VPN routing UI, quotas/intrusion UI where
+      added, and remaining unported OpenWrt-only screen gating.
+
 ---
 
 ## Firewalla endpoint map

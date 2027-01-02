@@ -1537,6 +1537,7 @@ class _FlowBlockSheetState extends ConsumerState<_FlowBlockSheet> {
         final blockedDomain = await appState.blockNetifyFlowDomain(
           domain: widget.flow.destination,
           rootDomain: _domainScope == _FlowDomainScope.root,
+          sourceIp: widget.flow.deviceIp,
         );
         if (!mounted) return;
         context.showToastSuccess('Blocked DNS for $blockedDomain');
