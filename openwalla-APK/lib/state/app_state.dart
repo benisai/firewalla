@@ -1657,6 +1657,149 @@ class VpnRoutingSettings {
   );
 }
 
+class FirewallaAdblockSubscription {
+  final String id;
+  final String name;
+  final String url;
+  final bool enabled;
+  final int count;
+  final int updated;
+  final int failed;
+
+  const FirewallaAdblockSubscription({
+    required this.id,
+    required this.name,
+    required this.url,
+    required this.enabled,
+    required this.count,
+    required this.updated,
+    required this.failed,
+  });
+}
+
+class FirewallaAdblockTopDomain {
+  final String domain;
+  final int hits;
+
+  const FirewallaAdblockTopDomain({required this.domain, required this.hits});
+}
+
+class FirewallaAdblockRecentMatch {
+  final int timestamp;
+  final String mac;
+  final String domain;
+
+  const FirewallaAdblockRecentMatch({
+    required this.timestamp,
+    required this.mac,
+    required this.domain,
+  });
+}
+
+class FirewallaAdblockDeviceHit {
+  final String mac;
+  final int hits;
+
+  const FirewallaAdblockDeviceHit({required this.mac, required this.hits});
+}
+
+class FirewallaAdblockStats {
+  final int day;
+  final int week;
+  final List<FirewallaAdblockTopDomain> top;
+  final List<FirewallaAdblockDeviceHit> devices;
+  final List<FirewallaAdblockRecentMatch> recent;
+
+  const FirewallaAdblockStats({
+    required this.day,
+    required this.week,
+    required this.top,
+    required this.devices,
+    required this.recent,
+  });
+
+  static const empty = FirewallaAdblockStats(
+    day: 0,
+    week: 0,
+    top: [],
+    devices: [],
+    recent: [],
+  );
+}
+
+class FirewallaAdblockState {
+  final String mode;
+  final bool active;
+  final bool live;
+  final bool native;
+  final bool capturing;
+  final bool busy;
+  final String lastError;
+  final int updated;
+  final int blockedRules;
+  final bool defaultFilter;
+  final bool protect;
+  final bool encrypted;
+  final Map<String, String> devices;
+  final List<FirewallaAdblockSubscription> subscriptions;
+  final FirewallaAdblockStats stats;
+
+  const FirewallaAdblockState({
+    required this.mode,
+    required this.active,
+    required this.live,
+    required this.native,
+    required this.capturing,
+    required this.busy,
+    required this.lastError,
+    required this.updated,
+    required this.blockedRules,
+    required this.defaultFilter,
+    required this.protect,
+    required this.encrypted,
+    required this.devices,
+    required this.subscriptions,
+    required this.stats,
+  });
+
+  static const empty = FirewallaAdblockState(
+    mode: 'off',
+    active: false,
+    live: false,
+    native: false,
+    capturing: false,
+    busy: false,
+    lastError: '',
+    updated: 0,
+    blockedRules: 0,
+    defaultFilter: false,
+    protect: false,
+    encrypted: false,
+    devices: {},
+    subscriptions: [],
+    stats: FirewallaAdblockStats.empty,
+  );
+}
+
+class AdblockListPage {
+  final String list;
+  final int page;
+  final int total;
+  final int matched;
+  final List<String> entries;
+
+  const AdblockListPage({
+    required this.list,
+    required this.page,
+    required this.total,
+    required this.matched,
+    required this.entries,
+  });
+
+  bool get remote => list != 'block' && list != 'allow';
+  bool get hasNext => (page + 1) * 20 < matched;
+}
+
 class GeoBlockingScope {
   final String id;
   final String label;
@@ -11337,6 +11480,305 @@ done | sort -nr | head -n ''' +
     }
     notifyListeners();
   }
+
+  FirewallaAdblockState _parseFirewallaAdblockState(Map raw) {
+    final status = Map<String, dynamic>.from(raw);
+    final subscriptions = <FirewallaAdblockSubscription>[];
+    final subsRaw = status['subscriptions'];
+    if (subsRaw is List) {
+      for (final item in subsRaw.whereType<Map>()) {
+        final id = item['id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        int intValue(dynamic value) =>
+            value is num ? value.round() : int.tryParse(value?.toString() ?? '') ?? 0;
+        subscriptions.add(
+          FirewallaAdblockSubscription(
+            id: id,
+            name: item['name']?.toString() ?? id,
+            url: item['url']?.toString() ?? '',
+            enabled: item['enabled'] == true,
+            count: intValue(item['count']),
+            updated: intValue(item['updated']),
+            failed: intValue(item['failed']),
+          ),
+        );
+      }
+    }
+    final devices = <String, String>{};
+    final devicesRaw = status['devices'];
+    if (devicesRaw is Map) {
+      for (final entry in devicesRaw.entries) {
+        final mac = entry.key.toString().toUpperCase();
+        final value = entry.value?.toString().toLowerCase();
+        if (mac.isEmpty) continue;
+        devices[mac] = const {'on', 'off', 'inherit'}.contains(value)
+            ? value!
+            : 'inherit';
+      }
+    }
+    final statsRaw = status['stats'];
+    final stats = statsRaw is Map ? statsRaw : const {};
+    int statInt(dynamic value) =>
+        value is num ? value.round() : int.tryParse(value?.toString() ?? '') ?? 0;
+    final top = <FirewallaAdblockTopDomain>[];
+    if (stats['top'] is List) {
+      for (final item in (stats['top'] as List).whereType<Map>()) {
+        final domain = item['domain']?.toString() ?? '';
+        if (domain.isEmpty) continue;
+        top.add(
+          FirewallaAdblockTopDomain(domain: domain, hits: statInt(item['n'])),
+        );
+      }
+    }
+    final deviceHits = <FirewallaAdblockDeviceHit>[];
+    if (stats['devices'] is List) {
+      for (final item in (stats['devices'] as List).whereType<Map>()) {
+        final mac = item['mac']?.toString().toUpperCase() ?? '';
+        if (mac.isEmpty) continue;
+        deviceHits.add(
+          FirewallaAdblockDeviceHit(mac: mac, hits: statInt(item['n'])),
+        );
+      }
+    }
+    final recent = <FirewallaAdblockRecentMatch>[];
+    if (stats['recent'] is List) {
+      for (final item in (stats['recent'] as List).whereType<Map>()) {
+        final domain = item['domain']?.toString() ?? '';
+        if (domain.isEmpty) continue;
+        recent.add(
+          FirewallaAdblockRecentMatch(
+            timestamp: statInt(item['ts']),
+            mac: item['mac']?.toString().toUpperCase() ?? '',
+            domain: domain,
+          ),
+        );
+      }
+    }
+    return FirewallaAdblockState(
+      mode: status['mode']?.toString() ?? 'off',
+      active: status['active'] == true,
+      live: status['live'] == true,
+      native: status['native'] == true,
+      capturing: status['capturing'] == true,
+      busy: status['busy'] == true,
+      lastError: status['lastError']?.toString() ?? '',
+      updated: statInt(status['updated']),
+      blockedRules: statInt(status['blocked']),
+      defaultFilter: status['default'] == true,
+      protect: status['protect'] == true,
+      encrypted: status['encrypted'] == true,
+      devices: devices,
+      subscriptions: subscriptions,
+      stats: FirewallaAdblockStats(
+        day: statInt(stats['day']),
+        week: statInt(stats['week']),
+        top: top,
+        devices: deviceHits,
+        recent: recent,
+      ),
+    );
+  }
+
+  Future<FirewallaAdblockState> fetchFirewallaAdblockState() async {
+    if (_reviewerModeEnabled) return FirewallaAdblockState.empty;
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      throw StateError('Firewalla session is not available.');
+    }
+    try {
+      final raw = await _firewallaApi!.get('/v1/adblock');
+      final map = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+      if (map['error'] != null) {
+        throw StateError(map['error'].toString());
+      }
+      return _parseFirewallaAdblockState(map);
+    } on FirewallaApiException catch (error) {
+      throw StateError(error.message);
+    }
+  }
+
+  Future<FirewallaAdblockState> _firewallaAdblockAction(
+    Map<String, dynamic> body,
+  ) async {
+    if (_reviewerModeEnabled) return FirewallaAdblockState.empty;
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      throw StateError('Firewalla session is not available.');
+    }
+    final api = _firewallaApi!;
+    try {
+      final result = await api.post('/v1/adblock', body);
+      if (result is Map && result['error'] != null) {
+        throw StateError(result['error'].toString());
+      }
+      Map<String, dynamic> statusMap;
+      if (result is Map &&
+          result['mode'] != null &&
+          result['busy'] != true) {
+        statusMap = Map<String, dynamic>.from(result);
+      } else {
+        final raw = await api.get('/v1/adblock');
+        statusMap = raw is Map
+            ? Map<String, dynamic>.from(raw)
+            : <String, dynamic>{};
+      }
+      var state = _parseFirewallaAdblockState(statusMap);
+      var attempts = 0;
+      while (state.busy && attempts < 360) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final raw = await api.get('/v1/adblock');
+        statusMap = raw is Map
+            ? Map<String, dynamic>.from(raw)
+            : <String, dynamic>{};
+        state = _parseFirewallaAdblockState(statusMap);
+        attempts++;
+      }
+      if (state.lastError.isNotEmpty) {
+        throw StateError(state.lastError);
+      }
+      notifyListeners();
+      return state;
+    } on FirewallaApiException catch (error) {
+      throw StateError(error.message);
+    }
+  }
+
+  Future<FirewallaAdblockState> setFirewallaAdblockMode(String mode) {
+    final action = switch (mode) {
+      'off' => 'disable',
+      'local' => 'local',
+      'subscriptions' => 'subscriptions',
+      'normal' => 'enable',
+      _ => throw ArgumentError.value(mode, 'mode', 'Unsupported AdBlock mode'),
+    };
+    return _firewallaAdblockAction({'action': action});
+  }
+
+  Future<FirewallaAdblockState> setFirewallaAdblockOption(
+    String option,
+    bool enabled,
+  ) {
+    if (!const {'default', 'protect', 'encrypted'}.contains(option)) {
+      throw ArgumentError.value(option, 'option', 'Unsupported DNS setting');
+    }
+    return _firewallaAdblockAction({
+      'action': option,
+      'value': enabled ? 'on' : 'off',
+    });
+  }
+
+  Future<FirewallaAdblockState> setFirewallaAdblockDeviceOverride(
+    String mac,
+    String value,
+  ) async {
+    final normalized = _normalizeMacAddress(mac);
+    if (normalized.isEmpty ||
+        !RegExp(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$').hasMatch(normalized)) {
+      throw ArgumentError('Enter a valid device MAC address.');
+    }
+    if (!const {'on', 'off', 'inherit'}.contains(value)) {
+      throw ArgumentError('Device override must be on, off, or inherit.');
+    }
+    return _firewallaAdblockAction({
+      'action': 'device',
+      'mac': normalized,
+      'value': value,
+    });
+  }
+
+  Future<AdblockListPage> fetchFirewallaAdblockList(
+    String list, {
+    String search = '',
+    int page = 0,
+  }) async {
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      throw StateError('Firewalla session is not available.');
+    }
+    try {
+      final raw = await _firewallaApi!.post('/v1/adblock', {
+        'action': 'list',
+        'list': list,
+        'search': search.trim(),
+        'page': page < 0 ? 0 : page,
+      });
+      final map = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+      if (map['error'] != null) throw StateError(map['error'].toString());
+      int intValue(dynamic value) =>
+          value is num ? value.round() : int.tryParse(value?.toString() ?? '') ?? 0;
+      final entries = map['entries'] is List
+          ? (map['entries'] as List)
+                .map((entry) => entry.toString())
+                .toList()
+          : <String>[];
+      return AdblockListPage(
+        list: map['list']?.toString() ?? list,
+        page: intValue(map['page']),
+        total: intValue(map['total']),
+        matched: intValue(map['matched']),
+        entries: entries,
+      );
+    } on FirewallaApiException catch (error) {
+      throw StateError(error.message);
+    }
+  }
+
+  Future<FirewallaAdblockState> addFirewallaAdblockDomain(
+    String list,
+    String domain,
+  ) =>
+      _firewallaAdblockAction({
+        'action': 'add',
+        'list': list,
+        'domain': domain.trim(),
+      });
+
+  Future<FirewallaAdblockState> removeFirewallaAdblockDomain(
+    String list,
+    String domain,
+  ) =>
+      _firewallaAdblockAction({
+        'action': 'remove',
+        'list': list,
+        'domain': domain.trim(),
+      });
+
+  Future<FirewallaAdblockState> decideFirewallaAdblockDomain(
+    String list,
+    String domain,
+  ) =>
+      _firewallaAdblockAction({
+        'action': 'decide',
+        'list': list,
+        'domain': domain.trim(),
+      });
+
+  Future<FirewallaAdblockState> subscribeFirewallaAdblock(
+    String name,
+    String url,
+  ) =>
+      _firewallaAdblockAction({
+        'action': 'subscribe',
+        'name': name.trim(),
+        'url': url.trim(),
+      });
+
+  Future<FirewallaAdblockState> firewallaAdblockSubscriptionAction(
+    String action,
+    String id,
+  ) {
+    if (!const {'pause', 'resume', 'refresh', 'unsubscribe'}.contains(action)) {
+      throw ArgumentError.value(action, 'action', 'Unsupported action');
+    }
+    return _firewallaAdblockAction({'action': action, 'id': id});
+  }
+
+  Future<FirewallaAdblockState> updateFirewallaAdblockLists() =>
+      _firewallaAdblockAction({'action': 'update'});
+
+  Future<FirewallaAdblockState> resetFirewallaAdblockStats() =>
+      _firewallaAdblockAction({'action': 'reset'});
 
   OpenwrtAdblockSettings _mockAdblockSettings() {
     return const OpenwrtAdblockSettings(

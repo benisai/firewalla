@@ -53,3 +53,5 @@ The roadmap lives at [`../roadmap.md`](../roadmap.md).
 - [Fix — Dashboard Network card LAN counter label](fix-network-card-lan-label.md)
 
 - [Feature — Firewalla Geo-Blocking wiring](feat-firewalla-geo-blocking.md)
+
+- [Feature — Firewalla AdBlock wired to local web UI API](feat-firewalla-adblock.md)

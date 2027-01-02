@@ -104,6 +104,8 @@ void main() {
   late Map<String, dynamic> localDns;
   late List<Map<String, dynamic>> dnsRequests;
   late List<String> adblockBlockList;
+  late List<String> adblockAllowList;
+  late List<String> adblockNormalList;
   late Map<String, dynamic> wgServer;
   late Map<String, dynamic> wgClient;
   late String? wgServerPublicKey;
@@ -241,14 +243,42 @@ void main() {
       'encrypted': false,
       'devices': {'20:6D:31:31:56:D4': 'off'},
       'subscriptions': [
-        {'id': 'sub-1', 'name': 'AdGuard'},
+        {
+          'id': 'sub-1',
+          'name': 'AdGuard',
+          'url': 'https://example.org/list.txt',
+          'enabled': true,
+          'count': 10,
+          'updated': 1700000000000,
+          'failed': null,
+        },
       ],
       'active': true,
       'live': true,
+      'native': true,
       'capturing': true,
+      'busy': false,
+      'lastError': '',
+      'updated': 1700000000000,
       'mode': 'normal',
       'blocked': 123,
-      'stats': {'day': 42, 'week': 100},
+      'stats': {
+        'day': 42,
+        'week': 100,
+        'top': [
+          {'domain': 'ads.example.com', 'n': 4},
+        ],
+        'devices': [
+          {'mac': 'A8:8F:D9:54:3A:2E', 'n': 3},
+        ],
+        'recent': [
+          {
+            'ts': 1700000000,
+            'mac': 'A8:8F:D9:54:3A:2E',
+            'domain': 'ads.example.com',
+          },
+        ],
+      },
     };
     safeSearchDefault = false;
     adblockRequests = [];
@@ -261,6 +291,8 @@ void main() {
     };
     dnsRequests = [];
     adblockBlockList = ['ads.example.com'];
+    adblockAllowList = [];
+    adblockNormalList = ['normal.example'];
     wgServer = {
       'revision': 0,
       'enabled': false,
@@ -753,22 +785,42 @@ void main() {
         if (action == 'list') {
           final list = data['list']?.toString() ?? 'block';
           final search = (data['search'] ?? '').toString().toLowerCase();
-          final entries = (list == 'block' ? adblockBlockList : <String>[])
+          final source = switch (list) {
+            'block' => adblockBlockList,
+            'allow' => adblockAllowList,
+            'normal' => adblockNormalList,
+            'sub-1' => ['subscription.example'],
+            _ => <String>[],
+          };
+          final entries = source
               .where((entry) => search.isEmpty || entry.contains(search))
               .toList();
+          final page = (data['page'] as num?)?.round() ?? 0;
+          final start = (page * 20).clamp(0, entries.length);
+          final end = ((page + 1) * 20).clamp(0, entries.length);
           return json({
             'list': list,
-            'page': data['page'] ?? 0,
-            'total': entries.length,
+            'page': page,
+            'total': source.length,
             'matched': entries.length,
-            'entries': entries,
+            'entries': entries.sublist(start, end),
           });
         }
-        if (action == 'add') {
+        if (action == 'add' || action == 'decide') {
           final list = data['list']?.toString() ?? 'block';
           final domain = data['domain'].toString().toLowerCase();
           if (list == 'block' && !adblockBlockList.contains(domain)) {
             adblockBlockList.add(domain);
+          }
+          if ((list == 'allow' || action == 'decide') &&
+              !adblockAllowList.contains(domain)) {
+            adblockAllowList.add(domain);
+          }
+          if (action == 'decide' && list == 'block') {
+            adblockAllowList.remove(domain);
+          }
+          if (action == 'decide' && list == 'allow') {
+            adblockBlockList.remove(domain);
           }
           return json({'busy': false});
         }
@@ -776,10 +828,13 @@ void main() {
           final list = data['list']?.toString() ?? 'block';
           final domain = data['domain'].toString().toLowerCase();
           if (list == 'block') adblockBlockList.remove(domain);
+          if (list == 'allow') adblockAllowList.remove(domain);
           return json({'busy': false});
         }
-        if (action == 'default') {
-          adblock['default'] = data['value'] == 'on';
+        if (action == 'default' ||
+            action == 'protect' ||
+            action == 'encrypted') {
+          adblock[action!] = data['value'] == 'on';
           return json({'busy': false});
         }
         if (action == 'safeSearch') {
@@ -799,6 +854,66 @@ void main() {
             devices[mac] = data['value'];
           }
           adblock['devices'] = devices;
+          return json({'busy': false});
+        }
+        if (action == 'disable' ||
+            action == 'local' ||
+            action == 'enable' ||
+            action == 'subscriptions') {
+          adblock['mode'] = switch (action) {
+            'disable' => 'off',
+            'local' => 'local',
+            'subscriptions' => 'subscriptions',
+            _ => 'normal',
+          };
+          return json({'busy': false});
+        }
+        if (action == 'reset') {
+          adblock['stats'] = {
+            'day': 0,
+            'week': 0,
+            'top': <dynamic>[],
+            'devices': <dynamic>[],
+            'recent': <dynamic>[],
+          };
+          return json({'busy': false});
+        }
+        if (action == 'subscribe') {
+          final subs = (adblock['subscriptions'] as List)
+              .map((item) => Map<String, dynamic>.from(item as Map))
+              .toList();
+          subs.add({
+            'id': 'sub-${subs.length + 1}',
+            'name': data['name'],
+            'url': data['url'],
+            'enabled': true,
+            'count': 0,
+            'updated': 1700000001000,
+            'failed': null,
+          });
+          adblock['subscriptions'] = subs;
+          return json({'busy': false});
+        }
+        if (action == 'pause' ||
+            action == 'resume' ||
+            action == 'refresh' ||
+            action == 'unsubscribe') {
+          final id = data['id']?.toString();
+          final subs = (adblock['subscriptions'] as List)
+              .map((item) => Map<String, dynamic>.from(item as Map))
+              .where((item) {
+                if (item['id'] != id) return true;
+                if (action == 'unsubscribe') return false;
+                if (action == 'pause') item['enabled'] = false;
+                if (action == 'resume') item['enabled'] = true;
+                return true;
+              })
+              .toList();
+          adblock['subscriptions'] = subs;
+          return json({'busy': false});
+        }
+        if (action == 'update') {
+          adblock['updated'] = 1700000002000;
           return json({'busy': false});
         }
         return json({'ok': true});
@@ -2206,6 +2321,94 @@ void main() {
       ),
       throwsA(isA<ArgumentError>()),
     );
+  });
+
+  test('Firewalla AdBlock modes, settings, lists and subscriptions', () async {
+    await login();
+
+    var stateNow = await state.fetchFirewallaAdblockState();
+    expect(stateNow.mode, 'normal');
+    expect(stateNow.active, isTrue);
+    expect(stateNow.live, isTrue);
+    expect(stateNow.native, isTrue);
+    expect(stateNow.capturing, isTrue);
+    expect(stateNow.blockedRules, 123);
+    expect(stateNow.defaultFilter, isTrue);
+    expect(stateNow.protect, isTrue);
+    expect(stateNow.encrypted, isFalse);
+    expect(stateNow.devices['20:6D:31:31:56:D4'], 'off');
+    expect(stateNow.subscriptions.single.name, 'AdGuard');
+    expect(stateNow.stats.day, 42);
+    expect(stateNow.stats.week, 100);
+    expect(stateNow.stats.top.single.domain, 'ads.example.com');
+    expect(stateNow.stats.devices.single.hits, 3);
+    expect(stateNow.stats.recent.single.domain, 'ads.example.com');
+
+    stateNow = await state.setFirewallaAdblockMode('local');
+    expect(adblockRequests.last['action'], 'local');
+    expect(stateNow.mode, 'local');
+    stateNow = await state.setFirewallaAdblockMode('off');
+    expect(adblockRequests.last['action'], 'disable');
+    expect(stateNow.mode, 'off');
+
+    stateNow = await state.setFirewallaAdblockOption('protect', false);
+    expect(
+      adblockRequests.any(
+        (request) =>
+            request['action'] == 'protect' && request['value'] == 'off',
+      ),
+      isTrue,
+    );
+    expect(stateNow.protect, isFalse);
+    stateNow = await state.setFirewallaAdblockOption('encrypted', true);
+    expect(stateNow.encrypted, isTrue);
+
+    stateNow = await state.setFirewallaAdblockDeviceOverride(
+      'A8:8F:D9:54:3A:2E',
+      'on',
+    );
+    expect(stateNow.devices['A8:8F:D9:54:3A:2E'], 'on');
+
+    final page = await state.fetchFirewallaAdblockList(
+      'block',
+      search: 'ads',
+      page: 0,
+    );
+    expect(page.entries, ['ads.example.com']);
+    expect(page.remote, isFalse);
+    await state.addFirewallaAdblockDomain('block', 'tracker.test');
+    expect(adblockBlockList, contains('tracker.test'));
+    await state.removeFirewallaAdblockDomain('block', 'tracker.test');
+    expect(adblockBlockList, isNot(contains('tracker.test')));
+    await state.decideFirewallaAdblockDomain('allow', 'allowed.test');
+    expect(adblockAllowList, contains('allowed.test'));
+
+    stateNow = await state.subscribeFirewallaAdblock(
+      'New List',
+      'https://example.org/new.txt',
+    );
+    expect(stateNow.subscriptions, hasLength(2));
+    stateNow = await state.firewallaAdblockSubscriptionAction(
+      'pause',
+      'sub-2',
+    );
+    expect(stateNow.subscriptions.last.enabled, isFalse);
+    stateNow = await state.firewallaAdblockSubscriptionAction(
+      'resume',
+      'sub-2',
+    );
+    expect(stateNow.subscriptions.last.enabled, isTrue);
+    stateNow = await state.firewallaAdblockSubscriptionAction(
+      'unsubscribe',
+      'sub-2',
+    );
+    expect(stateNow.subscriptions, hasLength(1));
+    await state.updateFirewallaAdblockLists();
+    expect(adblockRequests.last['action'], 'update');
+
+    stateNow = await state.resetFirewallaAdblockStats();
+    expect(adblockRequests.last['action'], 'reset');
+    expect(stateNow.stats.day, 0);
   });
 
   test('Firewalla WireGuard server settings and peer profiles', () async {

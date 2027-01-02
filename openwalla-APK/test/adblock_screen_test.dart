@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openwalla/main.dart';
 import 'package:openwalla/models/adblock_report.dart';
+import 'package:openwalla/models/router.dart' as model;
 import 'package:openwalla/screens/adblock_reports_screen.dart';
 import 'package:openwalla/screens/adblock_screen.dart';
 import 'package:openwalla/screens/adblock_exclusions_screen.dart';
@@ -30,6 +31,9 @@ class _AdblockState extends ChangeNotifier implements AppState {
   int loads = 0;
   AdblockReport? activity;
   bool failActivity = false;
+
+  @override
+  model.Router? get selectedRouter => null;
 
   @override
   Future<void> setAdblockReportsEnabled(OpenwrtAdblockSettings next) =>
@@ -110,7 +114,6 @@ void main() {
     for (final iconData in [
       Icons.shield_outlined,
       Icons.playlist_add_check_rounded,
-      Icons.search_rounded,
       Icons.devices_outlined,
     ]) {
       final icon = tester.widget<Icon>(find.byIcon(iconData));
@@ -159,15 +162,12 @@ void main() {
     (tester) async {
       await mount(tester, _AdblockState());
       expect(find.text('Enabled'), findsOneWidget);
-      expect(find.text('Disabled'), findsOneWidget);
+      expect(find.text('Disabled'), findsNothing);
       expect(
         tester.getTopLeft(find.text('Block Ads')).dy,
         lessThan(tester.getTopLeft(find.text('Feeds')).dy),
       );
-      expect(
-        tester.getTopLeft(find.text('Feeds')).dy,
-        lessThan(tester.getTopLeft(find.text('Safe Search')).dy),
-      );
+      expect(find.text('Safe Search'), findsNothing);
       expect(find.text('AdGuard'), findsNothing);
       for (final label in [
         'Service Controls',
@@ -254,7 +254,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(state.saves.last.enabled, isTrue);
       expect(find.text('Feeds'), findsOneWidget);
-      expect(find.text('Safe Search'), findsOneWidget);
+      expect(find.text('Safe Search'), findsNothing);
       expect(find.text('Exclude Devices'), findsOneWidget);
       expect(state.saves.last.selectedFeeds, ['adguard', 'custom_feed']);
       expect(state.saves.last.reportEnabled, isTrue);
@@ -279,47 +279,40 @@ void main() {
       await tester.pumpAndSettle();
       expect(state.saves.single.safeSearch, isTrue);
       expect(state.saves.single.enabled, isTrue);
-      expect(
-        tester.widget<SwitchListTile>(toggle('adblock-safesearch')).value,
-        isTrue,
-      );
       expect(find.text('Exclude Devices'), findsOneWidget);
     },
   );
 
   testWidgets(
-    'pending save locks both switches and feeds; failure restores values',
+    'pending save locks controls and failure restores values',
     (tester) async {
       final state = _AdblockState()
         ..gate = Completer<void>()
         ..fail = true;
       await mount(tester, state);
-      await tester.tap(toggle('adblock-safesearch'));
+      await tester.tap(find.text('Feeds'));
+      await tester.pumpAndSettle();
+      await tester.tap(toggle('feed-adguard'));
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.pump();
       expect(
-        tester.widget<SwitchListTile>(toggle('adblock-enabled')).onChanged,
-        isNull,
-      );
-      expect(
-        tester.widget<SwitchListTile>(toggle('adblock-safesearch')).onChanged,
-        isNull,
-      );
-      await tester.tap(find.text('Feeds'));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(
         tester.widget<CheckboxListTile>(toggle('feed-adguard')).onChanged,
+        isNull,
+      );
+      expect(
+        tester.widget<SwitchListTile>(toggle('adblock-enabled')).onChanged,
         isNull,
       );
       state.gate!.complete();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      expect(
-        tester.widget<SwitchListTile>(toggle('adblock-enabled')).value,
-        isTrue,
-      );
       expect(state.saves.length, 1);
       expect(find.text('Could not save AdBlock settings'), findsOneWidget);
       await tester.pumpAndSettle();
+      expect(
+        tester.widget<CheckboxListTile>(toggle('feed-adguard')).value,
+        isTrue,
+      );
     },
   );
 
@@ -333,7 +326,7 @@ void main() {
       isTrue,
     );
     expect(find.text('Feeds'), findsOneWidget);
-    expect(find.text('Safe Search'), findsOneWidget);
+    expect(find.text('Safe Search'), findsNothing);
     expect(find.text('Exclude Devices'), findsOneWidget);
   });
 
