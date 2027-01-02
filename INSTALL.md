@@ -71,11 +71,15 @@ clears environment variables.
 
 ## What starts automatically
 
+[Phase 13 controls](CHG-NOTES/phase-13-device-insights.md) are included.
+Device alert thresholds and app time limits are configured after login.
+Optional Suricata requires a local signature file and a separate resource trial.
+
 | Component | Fresh installation |
 | --- | --- |
 | Routing and firewall | FireRouter, DHCP, DNS, IPv4 forwarding, NAT, host hardening, IPv6 forwarding protection and boot startup |
 | Protection | Normal ad blocking with daily HaGeZi list refresh, DNS redirection, intrusion prevention and Active Protect with the IPsum level 8 list and your own local indicators. |
-| Visibility | FireMain, LAN Zeek capture, flow history, alerts, reporting, diagnostics and ping/DNS checks against 1.1.1.1 every five minutes |
+| Visibility | FireMain, LAN Zeek capture, passive Bonjour and SSDP via tcpdump, flow history, alerts, reporting, diagnostics and ping/DNS checks against 1.1.1.1 every five minutes |
 | Management | Local administrator login, LAN dashboard, device controls, scheduler, watchdog, backup tools and daily installation of approved local updates at 04:00 router time |
 
 The wizard can change ad blocking, prevention, IPsum downloads, health checks, family

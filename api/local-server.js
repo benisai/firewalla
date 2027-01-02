@@ -63,6 +63,8 @@ const control = process.env.FIREWALLA_DEVICE_CONTROL === '1' ? {
   intrusion:intrusion=>sendDevice({intrusion}),
   contain:(revision,contain)=>sendDevice({revision,contain}),
   protect:protect=>sendDevice({protect}),
+  wake:wake=>sendDevice({wake}),
+  budgets:(budgets,groupRevision)=>sendDevice({budgets,groupRevision}),
   quotas:(quotas,groupRevision)=>sendDevice({quotas,groupRevision}),
   qos: qos=>sendDevice({qos}),
   diagnose:diagnose=>sendDevice({diagnose}),
@@ -198,6 +200,25 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
   for (const file of ['css/bootstrap.min.css','css/local.css','js/local.js'])
     app.get('/dashboard/' + file, (req,res) => res.sendFile(join(assets,file)));
 
+  const budget=require('../standalone/budgets');
+  function timeReport(state) {
+    return budget.report(state.budgets||budget.empty,state.groups||groupsCore.empty,history.appMinutes,now());
+  }
+  // Only the LAN listener adds this header. Never accept a MAC from a requester.
+  app.post('/v1/time-request',async (req,res)=>{
+    const ip=req.headers['x-openwalla-lan'];
+    if (!require('node:net').isIPv4(ip)||!budget.validApp(req.body?.app)) return res.sendStatus(403);
+    try {
+      const snapshot=currentSnapshot(await store.snapshot());
+      const devices=snapshot.devices.filter(d=>d.ipv4===ip&&snapshot.interfaces.some(i=>i.uuid===d.intf&&i.type==='lan'));
+      const state=deviceControl.state();
+      if (devices.length!==1||!budget.eligible(state.budgets||budget.empty,state.groups||groupsCore.empty,devices[0].mac,req.body.app,now()))
+        return res.sendStatus(403);
+      store.alerts.request(devices[0].mac,req.body.app,now());
+      res.sendStatus(202);
+    } catch { res.sendStatus(503); }
+  });
+  app.get('/v1/time-catalog',(req,res)=>res.json(customCore.apps.catalog.apps.map(({id,name})=>({id,name}))));
   app.post('/v1/session', async (req,res) => {
     const t = now();
     failures = failures.filter(at => t - at < 60000);
@@ -368,8 +389,14 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
     const params=new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));
     const filters=Object.fromEntries(params);
     if (params.size!==Object.keys(filters).length) return res.sendStatus(400);
-    try { res.json(store.alerts.timeline(filters,now())); }
+    try { res.json({...store.alerts.timeline(filters,now()),suricata:existsSync('/var/log/openwalla-suricata/eve.json')}); }
     catch(err) { res.sendStatus(err instanceof RangeError?400:503); }
+  });
+  app.get('/v1/notifications',(req,res)=>{
+    try { res.json(store.alerts.prefs(now())); } catch { res.sendStatus(503); }
+  });
+  app.post('/v1/notifications',(req,res)=>{
+    try { res.json(store.alerts.edit(req.body,now())); } catch { res.sendStatus(400); }
   });
   app.get('/v1/alerts',(req,res)=>{
     try { res.json(store.alerts.list()); }
@@ -572,9 +599,16 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
       const [raw,names] = await Promise.all([store.snapshot(),store.names()]);
       const data=currentSnapshot(raw);
       const usage=req.path==='/dashboard/json/stats.json'?history.deviceTotals?.(now()):null;
+      const services=require('../standalone/discovery').read(data.interfaces,now());
       function describe(d) {
         const info=identify(d,history.fingerprints(d.mac,now()));
-        const name=getPreferredName({...d,...info,name:names?.[d.mac],dhcpName:d.bname}) || d.mac;
+        const ads=services(d);
+        const name=getPreferredName({...d,...info,name:names?.[d.mac],dhcpName:d.bname,
+          bonjourName:ads.find(a=>a.name&&a.service.startsWith('Bonjour'))?.name,
+          modelName:ads.find(a=>a.name&&a.service.startsWith('SSDP'))?.name}) || d.mac;
+        if (ads.length) {
+          info.services=ads.map(a=>[a.name,a.service].filter(Boolean).join(' · '));
+        }
         const totals=usage?.get(d.mac);
         return {...d,...info,name,totalDownload:totals?.download,totalUpload:totals?.upload};
       }
@@ -639,6 +673,14 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
       if (JSON.stringify(report.over)!==JSON.stringify(q.over))
         await deviceControl.quotas({...q,over:report.over},state.groups?.revision||0);
       app.locals.quotaError=false;
+      if (deviceControl.budgets&&state.budgets) {
+        try {
+          const saved=budget.saved(timeReport(state));
+          if (saved.rules.some((r,i)=>r.until!==state.budgets.rules[i].until)||saved.grants.length!==state.budgets.grants.length)
+            await deviceControl.budgets(saved,state.groups?.revision||0);
+          app.locals.timeError=false;
+        } catch { app.locals.timeError=true; }
+      }
     } catch { app.locals.quotaError=true; }
     finally { updating=false; }
   };
@@ -786,6 +828,54 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
     if (req.body.revision!==previous.revision) return res.sendStatus(409);
     try { res.json((await deviceControl.protect(req.body)).protect); }
     catch { res.sendStatus(503); }
+  });
+  const waking=new Map();
+  app.post('/v1/wake',async (req,res)=>{
+    const {mac,lan}=req.body||{},s=res.locals.snapshot;
+    const device=[...s.devices,...s.offlineDevices].find(d=>d.mac===mac);
+    const intf=s.interfaces.find(i=>i.name===lan&&i.type==='lan');
+    if (!validMac(mac)||!device||!intf||(device.intf&&device.intf!==intf.uuid)) return res.sendStatus(400);
+    if (now()-(waking.get(mac)||0)<10000) return res.sendStatus(429);
+    waking.set(mac,now());
+    try { res.json(await deviceControl.wake({mac,lan})); } catch { res.sendStatus(503); }
+  });
+  app.get('/v1/budgets',(req,res)=>{
+    const s=res.locals.snapshot.policies;
+    if (!deviceControl?.budgets||!s) return res.sendStatus(503);
+    res.json({...timeReport(s),pending:store.alerts.pending(now()),live:now()-lastLan<45000,error:!!app.locals.timeError});
+  });
+  app.post('/v1/budgets',async (req,res)=>{
+    const {policies:s,auto,devices,interfaces}=res.locals.snapshot;
+    if (!s||!deviceControl?.budgets) return res.sendStatus(503);
+    const current=s.budgets||budget.empty,groups=s.groups||groupsCore.empty;
+    const {revision,rules,id,minutes}=req.body||{};
+    if (revision!==current.revision) return res.sendStatus(409);
+    let next=budget.saved(timeReport(s));
+    try {
+      if (id!==undefined) {
+        const pending=store.alerts.pending(now()).find(r=>r.id===id);
+        if (!pending||![0,5,15,30,60].includes(minutes)) return res.sendStatus(400);
+        if (!minutes) { store.alerts.resolve(id); return res.sendStatus(204); }
+        const {mac,app}=pending;
+        if (!budget.eligible(next,groups,mac,app,now())) return res.sendStatus(409);
+        const until=Math.min(quotaCore.cycle('daily',now()).end,now()+minutes*60000);
+        next.grants=next.grants.filter(g=>g.mac!==mac||g.app!==app);
+        next.grants.push({mac,app,until});
+        budget.check(next,groups);
+      } else {
+        const known=new Set([...auto.approved,...devices.filter(d=>interfaces.some(i=>i.type==='lan'&&i.uuid===d.intf)).map(d=>d.mac),
+          ...current.rules.map(r=>r.scope)]);
+        next.rules=rules.map(({scope,type,target,minutes})=>({scope,type,target,minutes,until:0}));
+        budget.check(next,groups,known);
+        next=budget.saved(timeReport({...s,budgets:next}));
+        next.grants=next.grants.filter(g=>budget.eligible(next,groups,g.mac,g.app,now()));
+      }
+    } catch { return res.sendStatus(400); }
+    try {
+      await deviceControl.budgets(next,groups.revision);
+      if (id!==undefined) store.alerts.resolve(id);
+      res.sendStatus(204);
+    } catch { res.sendStatus(409); }
   });
   app.post('/v1/policy/quotas',async (req,res)=>{
     const {devices,interfaces,blocks,policies,auto}=res.locals.snapshot;
@@ -982,7 +1072,7 @@ async function start() {
           snapshot.interfaces?.some(i=>i.type==='lan' && i.name===snapshot.zeek.interface && i.name===app.locals.threatBatch?.interface))
         snapshot.threatBatch=app.locals.threatBatch;
       if (snapshot?.threatBatch) await app.locals.inspect(snapshot);
-      alerts?.collect(snapshot);
+      alerts?.collect(snapshot,Date.now(),snapshot?.threatBatch?history.anomaly:null);
     } catch (err) { console.error('Alert collection:',err.message); }
     finally { reading=false; }
   }

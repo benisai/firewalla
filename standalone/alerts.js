@@ -6,7 +6,8 @@ const intel=require('./protect');
 const isMac = require('../net2/isMacAddress');
 
 // Consume existing observations only. Never run probes or modify enforcement.
-function observe(previous, snapshot, now) {
+const insights=require('./insights');
+function observe(previous, snapshot, now, prefs, traffic) {
   const state = {...previous}, events = [];
   function emit(type,title,device,fields={}) {
     events.push(new AlarmCore(type,now/1000,device,{title,...fields}));
@@ -56,6 +57,7 @@ function observe(previous, snapshot, now) {
     const link=d?.intf && snapshot.interfaces?.find(i=>i.uuid===d.intf);
     emit(type,title,name,{'p.intf.id':link?.uuid,'p.intf.name':link?.name,'p.device.mac':mac,'p.device.name':name,'p.device.ip':d?.ipv4Addr || d?.ipv4,...fields});
   }
+  if (prefs) insights.observe(state,snapshot,now,prefs,traffic,notify);
   if (snapshot.scans) require('./intrusion').observe(state,snapshot,now,notify);
   if (policy && snapshot.threatBatch) {
     const effective=policy.ipsum?.length ? intel.effective(policy.protect,policy.ipsum) : policy.protect||intel.empty;
@@ -101,6 +103,11 @@ function observe(previous, snapshot, now) {
 function securityClass(a) {
   switch (a.type) {
     case 'ALARM_INTEL': return ['protect',a['p.severity']==='major'?'high':'review'];
+    case 'ALARM_SURICATA_NOTICE': return ['intrusion',a['p.suricata.severity']===1?'high':'review'];
+    case 'ALARM_DEVICE_BACK_ONLINE': return ['device','info'];
+    case 'ALARM_DEVICE_OFFLINE': return ['device','review'];
+    case 'ALARM_LARGE_UPLOAD':
+    case 'ALARM_ABNORMAL_BANDWIDTH_USAGE': return ['monitor','review'];
     case 'ALARM_BRO_NOTICE': return ['intrusion','high'];
     case 'ALARM_NEW_DEVICE': return a['p.quarantine']==1?['access','review']:['device','info'];
     case 'LOCAL_RELEASE':
@@ -111,7 +118,7 @@ function securityClass(a) {
   }
 }
 const retention=30*86400000;
-function openAlerts(file) {
+function openAlerts(file,eveFile) {
   const db=new DatabaseSync(file);
   db.exec(`CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT, seen INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS checkpoint(id INTEGER PRIMARY KEY, data TEXT);`);
@@ -157,9 +164,16 @@ function openAlerts(file) {
     const events=rows.slice(0,25).map(({id,at,kind,priority,event})=>({...JSON.parse(event),aid:id,at,kind,priority}));
     return {events,counts,next};
   }
-  function collect(snapshot,now=Date.now()) {
+  const options=insights.settings(db);
+  let starting=true;
+  function collect(snapshot,now=Date.now(),traffic) {
     const old=db.prepare('SELECT data FROM checkpoint WHERE id=1').get()?.data;
-    const {state,events}=observe(JSON.parse(old || '{}'),snapshot,now);
+    const prefs=options.prefs(now);
+    const checkpoint=JSON.parse(old||'{}');
+    if (starting) for (const e of Object.values(checkpoint.presence||{})) e.at=0;
+    starting=false;
+    const {state,events}=observe(checkpoint,snapshot,now,prefs,traffic);
+    events.push(...insights.suricata(state,snapshot,now,eveFile));
     const data=JSON.stringify(state);
     expire.run(now-retention);
     if (data===old && !events.length) return;
@@ -167,21 +181,23 @@ function openAlerts(file) {
     try {
       for (const event of events) {
         const id=insert.run(JSON.stringify(event)).lastInsertRowid;
+        if (insights.muted(prefs,event,now)) db.prepare('INSERT INTO muted VALUES(?)').run(id);
         archive(id,event);
       }
       if (events.length) cap.run();
       db.exec('DELETE FROM alerts WHERE id <= (SELECT id FROM alerts ORDER BY id DESC LIMIT 1 OFFSET 500)');
+      db.exec('DELETE FROM muted WHERE id NOT IN (SELECT id FROM alerts)');
       db.prepare('INSERT OR REPLACE INTO checkpoint VALUES(1,?)').run(data);
       db.exec('COMMIT');
     } catch (err) { db.exec('ROLLBACK'); throw err; }
   }
   function list() {
-    return db.prepare('SELECT * FROM alerts ORDER BY id DESC').all()
+    return db.prepare('SELECT * FROM alerts WHERE id NOT IN (SELECT id FROM muted) ORDER BY id DESC').all()
       .map(r=>({...JSON.parse(r.event),aid:r.id,read:!!r.seen}));
   }
   function mark(id,through) {
     db.prepare(through?'UPDATE alerts SET seen=1 WHERE id<=?':'UPDATE alerts SET seen=1 WHERE id=?').run(id);
   }
-  return {collect,list,mark,timeline,services:require('./system-log').serviceLog(db),close:()=>db.close()};
+  return {...options,collect,list,mark,timeline,services:require('./system-log').serviceLog(db),close:()=>db.close()};
 }
 module.exports={observe,openAlerts};

@@ -145,3 +145,20 @@ if (process.env.FIREWALLA_BROWSER_TEST==='1') test('Chrome signs into dashboard 
   await page.click('#logout');
   await page.waitForSelector('#key');
 });
+
+test('time requests use the LAN peer and ignore caller-supplied addresses on both listeners',async t=>{
+  const api=require('node:http').createServer((req,res)=>res.end(req.headers['x-openwalla-lan']||'missing'));
+  api.listen(0,'127.0.0.1');
+  await once(api,'listening');
+  t.after(()=>{api.closeAllConnections();api.close();});
+  for (const isWan of [false,true]) {
+    const web=listener({gateway:'127.0.0.1',network:isWan?'0.0.0.0/0':'127.0.0.0/24',isWan},api.address().port);
+    web.listen(0,'127.0.0.1');
+    await once(web,'listening');
+    t.after(()=>{web.closeAllConnections();web.close();});
+    const origin='http://127.0.0.1:'+web.address().port;
+    const r=await fetch(origin+'/v1/time-request',{method:'POST',body:'{}',
+      headers:{origin,'x-openwalla-lan':'10.0.0.9','x-firewalla':'1','content-type':'application/json'}});
+    assert.equal(await r.text(),isWan?'missing':'127.0.0.1');
+  }
+});

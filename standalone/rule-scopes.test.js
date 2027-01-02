@@ -116,3 +116,17 @@ test('global and LAN DNS guards respect IPv6 scope and expiry',t=>{
     assert.equal(render(o,s).filter(l=>l.startsWith('-A FW6_POLICY')).length,0);
   }
 });
+
+test('time budget activates real app rules and the timer removes them at midnight',t=>{
+  const o=fixture(t);
+  const end=require('./quotas').cycle('daily',o.now).end;
+  o.lookup=names=>Object.fromEntries(names.map(n=>[n,{ips:['8.8.8.8'],ips6:['2606:4700::1']}]));
+  const state=update('device',{budgets:{revision:0,grants:[],rules:[
+    {scope:mac,type:'app',target:'youtube',minutes:1,until:end}]},groupRevision:0},o);
+  assert.match(o.plan.input,/8\.8\.8\.8/);
+  assert.ok(render(o,state).some(line=>line.includes('2606:4700::1')));
+  o.now=end;
+  const expired=update('tick',null,o);
+  assert.equal(expired.ruleContext.timeRules.length,0);
+  assert.doesNotMatch(o.plan.input,/8\.8\.8\.8/);
+});

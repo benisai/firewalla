@@ -273,7 +273,7 @@ function route() {
     el('alertBanner').hidden=true;
     loadEvents();
   }
-  if (page==='alerts') { el('alertBanner').hidden=true; drawAlerts(); }
+  if (page==='alerts') { el('alertBanner').hidden=true; drawAlerts(); if (el('noticePreferences').open) loadNotices(); }
   for (const a of navLinks) {
     if (a === link) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
@@ -304,6 +304,10 @@ function route() {
 }
 window.addEventListener('hashchange',route);
 function session(active) {
+  if (!active) {
+    el('noticePreferences').open=false;
+    for (const id of ['muteList','muteMac','muteType','noticeMac','timeScope','timeRows','timeRequests']) el(id).replaceChildren();
+  }
   const entering = active && el('dashboard').hidden;
   document.body.classList.toggle('signedIn',active);
   el('login').hidden = active;
@@ -1159,7 +1163,25 @@ function renderDeviceDetails(d) {
     deviceDetailItem('Schedule', scheduled ? scheduled.windows.length + ' window(s) · ' + scheduled.zone : 'None'),
     deviceDetailItem('Identity', fp.conflict ? 'Mixed signals' : (fp.sources?.length ? 'Estimated from local signals' : (fp.privateMac ? 'Private MAC' : 'Unknown')))
   );
+  if (d.services?.length) grid.append(deviceDetailItem('Advertised services',d.services.join(' · ')));
   moreInfo.append(moreSummary, grid);
+  const lans=data.interfaces.filter(i=>i.type==='lan'&&(!d.intf||d.intf===i.uuid));
+  if (lans.length&&!pending) {
+    const select=document.createElement('select'),wake=document.createElement('button'),status=document.createElement('p');
+    select.setAttribute('aria-label','Wake network');
+    for (const i of lans) select.add(new Option(i.name,i.name));
+    wake.type='button';
+    wake.textContent='Wake on LAN';
+    wake.onclick=async()=>{
+      wake.disabled=true;
+      try {
+        const r=await api('/v1/wake',{mac:d.mac,lan:select.value});
+        status.textContent=r.ok?'Wake packet sent. Check device activity shortly.':'Could not send. Check the LAN or wait 10 seconds.';
+      } catch { status.textContent='Wake service unavailable.'; }
+      finally { wake.disabled=false; }
+    };
+    moreInfo.append(select,wake,status);
+  }
   if (Array.isArray(fp.sources) && fp.sources.length) {
     const section = document.createElement('div');
     section.className = 'deviceDetailSection';
@@ -3764,6 +3786,7 @@ async function loadEvents() {
     eventControls();
     return;
   }
+  el('sensorState').textContent=info.suricata?'Suricata · local event file present. Filter Intrusion for signatures.':'Suricata · no local event file detected.';
   showEvents(info);
 }
 function eventFilter(delay=0) {
@@ -3914,6 +3937,16 @@ function renderAlertCard(a, archived) {
   category.className='alertCategory tone-'+meta.tone;
   category.textContent=meta.category;
   footer.append(time, category);
+  if (!archived) {
+    const snooze=document.createElement('button');
+    snooze.textContent='Snooze 1h';
+    snooze.title='Mute this event type for this device or service';
+    snooze.onclick=async()=>{
+      const ok=await loadNotices({mac:a['p.device.mac']||'*',type:a.type,duration:60});
+      snooze.textContent=ok?'Snoozed':'Retry';
+    };
+    footer.append(snooze);
+  }
   body.append(top, description, footer);
   card.append(icon, body);
   return card;
@@ -4052,6 +4085,7 @@ function quotaSize(n) {
   return n>=1e9?+(n/1e9).toFixed(3)+' GB':+(n/1e6).toFixed(2)+' MB';
 }
 function renderQuotas() {
+  loadTime();
   const state=quotaState(),labels=ruleScopes();
   const list=el('quotaRows');
   list.replaceChildren();
@@ -5823,3 +5857,117 @@ el('adminConfirm').onsubmit=e=>{ e.preventDefault(); if (adminTask) changeAdmin(
 el('adminCancel').onclick=cancelAdmin;
 el('adminDone').onclick=hideAdminKey;
 el('adminKey').onclick=e=>e.target.select();
+
+// Phase 13. Only the public catalog and request button are available before login.
+el('timeAsk').ontoggle=async()=>{
+  if (!el('timeAsk').open||el('askApp').length) return;
+  try {
+    const apps=await (await api('/v1/time-catalog')).json();
+    for (const a of apps) el('askApp').add(new Option(a.name,a.id));
+  } catch { el('askStatus').textContent='App list unavailable.'; }
+};
+el('askTime').onclick=async()=>{
+  try {
+    const r=await api('/v1/time-request',{app:el('askApp').value});
+    el('askStatus').textContent=r.ok?'Requested. An administrator can approve this under Quotas.':
+      'Use the LAN address from a device with an active time limit.';
+  } catch { el('askStatus').textContent='Request failed. Try again.'; }
+};
+function insightRow(parent,text,actions=[]) {
+  const row=document.createElement('div'),title=document.createElement('span');
+  row.className='bar insightRow';
+  title.textContent=text;
+  row.append(title);
+  for (const [label,fn] of actions) {
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent=label;
+    button.onclick=fn;
+    row.append(button);
+  }
+  parent.append(row);
+  return row;
+}
+function insightOptions(id,options) {
+  const node=el(id),old=node.value;
+  node.replaceChildren();
+  for (const [value,label] of options) node.add(new Option(label,value));
+  if ([...node.options].some(o=>o.value===old)) node.value=old;
+}
+const noticeTypes={'*':'All events',ALARM_DEVICE_OFFLINE:'Offline',ALARM_DEVICE_BACK_ONLINE:'Back online',
+  ALARM_LARGE_UPLOAD:'Upload spikes',ALARM_ABNORMAL_BANDWIDTH_USAGE:'Bandwidth spikes',ALARM_NEW_DEVICE:'New device',
+  ALARM_BRO_NOTICE:'Scan alerts',ALARM_SURICATA_NOTICE:'Suricata',ALARM_INTEL:'Active Protect',LOCAL_INTERNET:'Internet blocks',
+  LOCAL_OUTAGE:'Service outage',LOCAL_RECOVERY:'Service recovery',LOCAL_RELEASE:'Quarantine release',ALARM_OVER_DATA_PLAN_USAGE:'Data quotas'};
+async function loadNotices(body) {
+  const status=el('noticeStatus');
+  try {
+    const reply=await api('/v1/notifications',body);
+    if (!reply.ok) throw Error();
+    const p=await reply.json();
+    if (page!=='alerts'||!data||el('dashboard').hidden) return;
+    const names=new Map([...data.devices,...(data.offlineDevices||[])].map(d=>[d.mac,d.name+' · '+d.mac]));
+    for (const mac of Object.keys(p.devices)) if (!names.has(mac)) names.set(mac,mac);
+    insightOptions('noticeMac',names);
+    insightOptions('muteMac',[['*','All devices and services'],...names]);
+    insightOptions('muteType',Object.entries(noticeTypes));
+    el('noticeMac').onchange=()=>{
+      const cfg=p.devices[el('noticeMac').value];
+      for (const key of ['Offline','Online','Upload','Bandwidth']) el('notice'+key).value=cfg?.[key.toLowerCase()]||0;
+    };
+    el('noticeMac').onchange();
+    el('muteList').replaceChildren();
+    for (const e of p.exceptions) insightRow(el('muteList'),[noticeTypes[e.type]||e.type,e.mac==='*'?'All':names.get(e.mac)||e.mac,
+      e.until?new Date(e.until).toLocaleString():'Until removed'].join(' · '),[['Resume',()=>loadNotices({...e,duration:-1})]]);
+    status.textContent=body?'Notification settings saved.':'';
+    return true;
+  } catch { status.textContent='Unable to load or save notification settings.'; return false; }
+}
+el('noticePreferences').ontoggle=()=>{ if (el('noticePreferences').open) loadNotices(); };
+el('noticeForm').onsubmit=e=>{
+  e.preventDefault();
+  loadNotices({device:{mac:el('noticeMac').value,offline:+el('noticeOffline').value,online:+el('noticeOnline').value,
+    upload:+el('noticeUpload').value,bandwidth:+el('noticeBandwidth').value}});
+};
+el('muteForm').onsubmit=e=>{
+  e.preventDefault();
+  loadNotices({mac:el('muteMac').value,type:el('muteType').value,duration:+el('muteMinutes').value});
+};
+let timeSeq=0;
+async function loadTime(change) {
+  const seq=++timeSeq,status=el('timeStatus'),rows=el('timeRows'),requests=el('timeRequests');
+  try {
+    if (change&&!(await api('/v1/budgets',change)).ok) throw Error();
+    const r=await api('/v1/budgets');
+    if (!r.ok) throw Error();
+    const {revision,rules,pending,grants,error,live}=await r.json();
+    if (seq!==timeSeq||page!=='quotas'||!data?.catalog||el('dashboard').hidden) return;
+    const scopes=ruleScopes(),targets=new Map([...data.catalog.apps.map(a=>['app/'+a.id,a.name]),
+      ...Object.entries(data.catalog.categories).map(([key,name])=>['category/'+key,'Category · '+name])]);
+    insightOptions('timeScope',scopes);
+    insightOptions('timeTarget',targets);
+    rows.replaceChildren();
+    requests.replaceChildren();
+    status.textContent=error?'Enforcement update failed. Check the policy service.':!live?'LAN capture unavailable. Usage may be incomplete.':
+      rules.length?'Monitoring observed minutes.':'No time limits yet.';
+    rules.forEach((rule,i)=>insightRow(rows,[scopes.get(rule.scope)||rule.scope,targets.get(rule.type+'/'+rule.target),
+      rule.used+' / '+rule.minutes+' min',rule.until?'Limit reached':'Tracking'].join(' · '),
+      [['Remove',()=>loadTime({revision,rules:rules.filter((_,j)=>i!==j)})]]));
+    for (const {mac,app,until} of grants) insightRow(requests,(scopes.get(mac)||mac)+' · '+targets.get('app/'+app)+' · granted until '+new Date(until).toLocaleTimeString());
+    for (const {id,mac,app,expires} of pending) {
+      const select=document.createElement('select');
+      select.setAttribute('aria-label','Additional minutes');
+      for (const n of [5,15,30,60]) select.add(new Option(n+' min',n));
+      const row=insightRow(requests,(scopes.get(mac)||mac)+' · '+targets.get('app/'+app)+' · pending until '+new Date(expires).toLocaleTimeString(),
+        [['Approve',()=>loadTime({revision,id,minutes:+select.value})],['Deny',()=>loadTime({revision,id,minutes:0})]]);
+      row.insertBefore(select,row.querySelector('button'));
+    }
+    if (!pending.length&&!grants.length) requests.textContent='No pending requests or grants.';
+    el('timeForm').onsubmit=e=>{
+      e.preventDefault();
+      const [type,target]=el('timeTarget').value.split('/');
+      loadTime({revision,rules:[...rules,{scope:el('timeScope').value,type,target,minutes:+el('timeMinutes').value}]});
+    };
+  } catch { status.textContent='Unable to load or save limits. Refresh and check for duplicate targets.'; }
+}
+el('timeForm').onsubmit=e=>e.preventDefault();
+el('timeRefresh').onclick=()=>loadTime();

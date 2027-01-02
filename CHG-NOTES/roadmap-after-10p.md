@@ -24,15 +24,17 @@ hardware, stability, recovery and release checks open.
 
 ## Phase 13 — Device insights and family controls
 
+[Implemented 13A–13G](phase-13-device-insights.md). Live router and Suricata trials remain open.
+
 | Item | Proposed integration | Original code to review |
 | --- | --- | --- |
-| 13A | Enrich [identity](../standalone/identity.js) with locally advertised names and services. Preserve manual aliases. Offer Wake-on-LAN on the selected device’s LAN. | [Bonjour](../sensor/BonjourSensor.js), [SSDP](../sensor/SSDPSensor.js), [Wake-on-LAN](../sensor/WOLSensor.js) |
-| 13B | Add opt-in presence alerts to [Notifications](../standalone/alerts.js). Suppress false alarms during router startup or missing telemetry. | [Device offline](../sensor/DeviceOfflineSensor.js), [alarm types](../alarm/Alarm.js) |
-| 13C | Compare upload volume with a device’s own history and surface the destinations behind a spike. Keep data quotas independent. | [FlowMonitor](../monitor/FlowMonitor.js), [data usage](../sensor/DataUsageSensor.js) |
-| 13D | Extend acknowledgment with scoped, expiring alert exceptions. Muting a notification must leave enforcement intact. | [ExceptionManager](../alarm/ExceptionManager.js) |
-| 13E | Combine [observed app minutes](phase-10c-app-usage.md) with [quota enforcement](../standalone/quotas.js). Avoid double counting simultaneous flows and explain that background activity can count. | [AppTimeUsageManager](../alarm/AppTimeUsageManager.js), [app classification](../sensor/AppTimeUsageSensor.js) |
-| 13F | Add local pending requests and time-limited grants scoped to a device and app. Keep unrelated blocks in effect. | [AccessRequestManager](../alarm/AccessRequestManager.js), [request API](../sensor/AccessRequestSensor.js) |
-| 13G | Complement [outbound TCP scan detection](../standalone/intrusion.js) with optional signature alerts. Test resource usage alongside Zeek before enabling capture. Replace the upstream cloud ruleset dependency with local imports. | [Suricata capture](../sensor/PcapSuricataPlugin.js), [event translation](../net2/SuricataDetect.js), [ruleset dependencies](../sensor/SuricataRuleSetSensor.js) |
+| 13A ✓ | Enrich [identity](../standalone/identity.js) with locally advertised names and services. Preserve manual aliases. Offer Wake-on-LAN on the selected device’s LAN. | [Bonjour](../sensor/BonjourSensor.js), [SSDP](../sensor/SSDPSensor.js), [Wake-on-LAN](../sensor/WOLSensor.js) |
+| 13B ✓ | Add opt-in presence alerts to [Notifications](../standalone/alerts.js). Suppress false alarms during router startup or missing telemetry. | [Device offline](../sensor/DeviceOfflineSensor.js), [alarm types](../alarm/Alarm.js) |
+| 13C ✓ | Compare upload volume with a device’s own history and surface the destinations behind a spike. Keep data quotas independent. | [FlowMonitor](../monitor/FlowMonitor.js), [data usage](../sensor/DataUsageSensor.js) |
+| 13D ✓ | Extend acknowledgment with scoped, expiring alert exceptions. Muting a notification must leave enforcement intact. | [ExceptionManager](../alarm/ExceptionManager.js) |
+| 13E ✓ | Combine [observed app minutes](phase-10c-app-usage.md) with [quota enforcement](../standalone/quotas.js). Avoid double counting simultaneous flows and explain that background activity can count. | [AppTimeUsageManager](../alarm/AppTimeUsageManager.js), [app classification](../sensor/AppTimeUsageSensor.js) |
+| 13F ✓ | Add local pending requests and time-limited grants scoped to a device and app. Keep unrelated blocks in effect. | [AccessRequestManager](../alarm/AccessRequestManager.js), [request API](../sensor/AccessRequestSensor.js) |
+| 13G ✓ | Complement [outbound TCP scan detection](../standalone/intrusion.js) with optional signature alerts. Test resource usage alongside Zeek before enabling capture. Replace the upstream cloud ruleset dependency with local imports. | [Suricata capture](../sensor/PcapSuricataPlugin.js), [event translation](../net2/SuricataDetect.js), [ruleset dependencies](../sensor/SuricataRuleSetSensor.js) |
 
 ## Phase 14 — DNS and LAN services
 

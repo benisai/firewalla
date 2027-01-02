@@ -86,6 +86,7 @@ function listener({gateway,network,isWan},apiPort=8838) {
     }
     // Allowlist forwarded headers. The API still authenticates and validates every request.
     const headers = {host:backend+':'+apiPort};
+    if (!isWan && req.url==='/v1/time-request') headers['x-openwalla-lan']=req.socket.remoteAddress;
     if (origin) headers.origin = 'http://'+headers.host;
     for (const key of ['x-firewalla','content-type'])
       if (req.headers[key]) headers[key] = req.headers[key];

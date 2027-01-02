@@ -1489,3 +1489,10 @@ body[data-page=geo] .featureCard #geoPower:checked{background:var(--blue);border
 #dropFilters :is(input,select){flex:1 1 140px;min-width:0;max-width:100%}
 #dropSearch{flex-basis:235px}
 #dropStatus[data-gap=true]{color:#ffc35d}
+
+#noticePreferences summary,#timeAsk summary {cursor:pointer;font-weight:600}
+#noticePreferences label,#timePanel label {display:grid;gap:.3rem;min-width:0;flex:1 1 10rem}
+#noticePreferences :is(select,input),#timePanel :is(select,input),#timeAsk select {max-width:100%;min-width:0}
+.insightRow {padding-block:.65rem;border-bottom:1px solid #8194ab33;overflow-wrap:anywhere}
+.insightRow span {flex:1 1 12rem}
+#timeAsk {margin-top:1rem}

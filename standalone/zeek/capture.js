@@ -53,6 +53,7 @@ function start() {
   const flows = require('./flows');
   const reader = flows.reader('.',name,startTime/1000);
   const child = spawn('/opt/zeek/bin/zeek',['-i',name,path.join(__dirname,'local.zeek')],{stdio:'inherit'});
+  const discovery=require('../discovery').start(name);
   let stopping = false;
   function stop(code) {
     if (stopping) return;
@@ -75,6 +76,7 @@ function start() {
       if (now - Math.max(startTime,heartbeat) > stale) throw Error('Stale Zeek heartbeat');
       const info = {interface:name, checkedAt:now, heartbeat, bytes,
         state:heartbeat >= startTime && now-heartbeat < stale ? 'running' : 'waiting'};
+      try { discovery.publish(); } catch { console.error("Service discovery unavailable"); }
       try { flows.publish(reader.poll()); }
       catch (err) {
         console.error('Zeek flows:',err.message);
@@ -93,6 +95,7 @@ function start() {
   child.on('error',err=>console.error(err.message));
   child.on('close',()=>{
     clearInterval(timer);
+    discovery.close();
     reader.close();
     fs.rmSync(status,{force:true});
     if (!stopping) process.exitCode = 1;

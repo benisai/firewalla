@@ -175,13 +175,15 @@ Phase 12 is in progress. Phases 13–15 are proposed work. The Phase 11 release 
 
 ### Phase 13 — Device insights, alerts and family controls
 
-- [ ] 13A — Device names and services from Bonjour and SSDP, plus Wake-on-LAN
-- [ ] 13B — Device offline and back-online alerts with configurable delays
-- [ ] 13C — Unusual upload and bandwidth alerts by device
-- [ ] 13D — Alert exceptions, snooze and automatic expiration
-- [ ] 13E — Daily application and category time budgets for devices and groups
-- [ ] 13F — Local requests for extra time with administrator approval and automatic expiry
-- [ ] 13G — Optional Suricata alerts in the security timeline using locally managed rules
+[Upgrade, settings and pending hardware checks](CHG-NOTES/phase-13-device-insights.md)
+
+- [x] 13A — Device names and services from Bonjour and SSDP, plus Wake-on-LAN
+- [x] 13B — Device offline and back-online alerts with configurable delays
+- [x] 13C — Unusual upload and bandwidth alerts by device
+- [x] 13D — Alert exceptions, snooze and automatic expiration
+- [x] 13E — Daily application and category time budgets for devices and groups
+- [x] 13F — Local requests for extra time with administrator approval and automatic expiry
+- [x] 13G — Optional Suricata alerts in the security timeline using locally managed rules
 
 ### Phase 14 — DNS and LAN services
 

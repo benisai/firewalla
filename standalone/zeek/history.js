@@ -382,7 +382,38 @@ function openHistory(file, limit = capacity) {
   function inbound(now,interfaces,links) {
     return require('../exposure').observed(recentInbound.all(now/1000-day),interfaces,links);
   }
-  return {inbound,storage,configure,compact,maintain,ingest,prune,fingerprints,usage,deviceTotals,page,targets,chart,applications,recordLinks,bandwidth,close:()=>db.close()};
+  // Each hourly bitmap already deduplicates simultaneous connections. OR
+  // it across devices and applications before counting active minutes.
+  db.exec('CREATE INDEX IF NOT EXISTS app_budget ON app_usage(target,app,start) WHERE unit=3600');
+  const masks=db.prepare('SELECT start,active FROM app_usage WHERE unit=3600 AND start BETWEEN ? AND ? AND target=? AND app=?');
+  masks.setReadBigInts(true);
+  function appMinutes(macs,apps,start,now) {
+    const hours=new Map();
+    for (const mac of macs) for (const app of apps)
+      for (const row of masks.iterate(Math.floor(start/3600000)*3600,Math.floor(now/1000),mac,app))
+        hours.set(row.start,(hours.get(row.start)||0n)|row.active);
+    let count=0;
+    for (const [hour,bits] of hours) for (let m=0;m<60;m++) {
+      const at=Number(hour)*1000+m*60000;
+      if (at>=start&&at<=now&&(bits&(1n<<BigInt(m)))) count++;
+    }
+    return count;
+  }
+  const hourly=db.prepare('SELECT start,upload,download FROM traffic_hours WHERE target=? AND start BETWEEN ? AND ?');
+  const topRemote=db.prepare(`SELECT json_extract(body,'$.ip') ip,
+    sum(json_extract(body,'$.upload')+?*json_extract(body,'$.download')) volume
+    FROM history WHERE target=? AND activity>=? GROUP BY ip ORDER BY volume DESC LIMIT 3`);
+  function anomaly(mac,now) {
+    const start=Math.floor(now/3600000)*3600, rows=hourly.all(mac,start-7*86400,start);
+    const prior=rows.filter(r=>r.start<start),current=rows.find(r=>r.start===start);
+    const stats={start,hours:prior.length,destinations:k=>topRemote.all(Number(k==='bandwidth'),mac,start).map(r=>r.ip)};
+    for (const kind of ['upload','bandwidth']) {
+      const total=r=>r.upload+(kind==='upload'?0:r.download);
+      stats[kind]={bytes:current?total(current):0,average:prior.reduce((n,r)=>n+total(r),0)/(prior.length||1)};
+    }
+    return stats;
+  }
+  return {anomaly,appMinutes,inbound,storage,configure,compact,maintain,ingest,prune,fingerprints,usage,deviceTotals,page,targets,chart,applications,recordLinks,bandwidth,close:()=>db.close()};
 }
 
 module.exports = {openHistory,interfaceTarget,chartRanges,capacity,maxPages:Math.ceil(capacity/pageSize)};

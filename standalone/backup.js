@@ -10,6 +10,7 @@ const rules=require('./custom-rules');
 const ids=require('./intrusion');
 const intel=require('./protect');
 const quotas=require('./quotas');
+const budgets=require('./budgets');
 const qos=require('./qos');
 const quarantine=require('./quarantine');
 const hosts=require('./hosts');
@@ -23,7 +24,7 @@ const root='/etc/firewalla/';
 const limit=64*1024*1024;
 const magic=Buffer.from('FWBACK01');
 const files={
-  intrusion:['intrusion.json',ids.empty],protect:['protect.json',{protect:intel.empty}],quotas:['quotas.json',quotas.empty],manual:['policies.json',[]],blocked:['device-blocks.json',[]],
+  intrusion:['intrusion.json',ids.empty],protect:['protect.json',{protect:intel.empty}],budgets:['budgets.json',budgets.empty],quotas:['quotas.json',quotas.empty],manual:['policies.json',[]],blocked:['device-blocks.json',[]],
   isolated:['device-quarantine.json',[]],auto:['new-devices.json',quarantine.defaults],
   groups:['device-groups.json',groups.empty],schedules:['device-schedules.json',{}],
   rules:['custom-rules.json',{custom:rules.empty}],queue:['qos.json',qos.empty]
@@ -73,6 +74,7 @@ function validate(data) {
     data.created<=8640000000000000,'Unsupported backup version or date');
   const plan=require('../firerouter/core/ubuntu').render(data.network);
   const p=data.policy;
+  if (!Object.hasOwn(p,'budgets')) p.budgets=budgets.empty;
   if (!Object.hasOwn(p,'quotas')) p.quotas=quotas.empty;
   if (!Object.hasOwn(p,'protect')) p.protect=intel.empty;
   if (!Object.hasOwn(p,'intrusion')) p.intrusion=ids.empty;
@@ -80,6 +82,7 @@ function validate(data) {
   exact(p,Object.keys(files));
   intel.check(p.protect);
   quotas.check(p.quotas);
+  budgets.check(p.budgets,p.groups);
   quarantine.validate(p.isolated);
   quarantine.validate(p.blocked);
   exact(p.auto,['enabled','approved','pending']);
@@ -146,6 +149,7 @@ async function capture(call) {
   const policy={};
   for (const [key,[file,fallback]] of Object.entries(files)) policy[key]=json(file,fallback);
   policy.protect=policy.protect.protect;
+  policy.budgets={...policy.budgets,rules:policy.budgets.rules.map(r=>({...r,until:0})),grants:[]};
   policy.quotas={...policy.quotas,over:{}}; // counters and active periods belong to the destination
   policy.rules=policy.rules.custom; // omit learned DNS and Zeek addresses
   const quality={};
@@ -333,6 +337,8 @@ async function main(action,path) {
     requireValid(fs.existsSync('/opt/firewalla/standalone/intrusion.js'),'Install --intrusion before restoring IDS settings');
   if (restoring && next.policy.protect.revision)
     requireValid(fs.existsSync('/opt/firewalla/standalone/protect.js'),'Install --protect before restoring threat intelligence');
+  if (restoring && next.policy.budgets.rules.length)
+    requireValid(fs.existsSync('/opt/firewalla/standalone/budgets.js'),'Install --phase13 before restoring time budgets');
   if (restoring && next.policy.quotas.rules.length)
     requireValid(fs.existsSync('/opt/firewalla/standalone/quotas.js'),'Install --quotas before restoring data limits');
   if (restoring && next.policy.rules.items.some(rules.geo.managed))

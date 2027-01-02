@@ -2,6 +2,22 @@
 
 **[Start here for a fresh two-NIC firewall](../INSTALL.md)**
 
+## Phase 13 — Device insights, alerts and family controls
+
+[Upgrade and verification guide](../CHG-NOTES/phase-13-device-insights.md)
+
+- [x] 13A — Device names and services from Bonjour and SSDP, plus Wake-on-LAN
+- [x] 13B — Device offline and back-online alerts with configurable delays
+- [x] 13C — Unusual upload and bandwidth alerts by device
+- [x] 13D — Alert exceptions, snooze and automatic expiration
+- [x] 13E — Daily application and category time budgets for devices and groups
+- [x] 13F — Local requests for extra time with administrator approval and automatic expiry
+- [x] 13G — Optional Suricata alerts in the security timeline using locally managed rules
+
+- [ ] Validate live Bonjour, SSDP, Wake-on-LAN and delayed alerts on Ubuntu.
+- [ ] Test an actual group budget, LAN request, grant expiry and reboot.
+- [ ] Measure optional Suricata alongside Zeek and confirm local event delivery.
+
 ## Phase 12 — Firewall coverage
 
 - [x] 12A. [Blocked Traffic](../CHG-NOTES/phase-12a-blocked-traffic.md) with local history, device and direction filters, sample limits and collection status.
@@ -95,7 +111,7 @@ See the [full roadmap](../README.md#roadmap). Checked items describe implemented
 - [ ] Verify the timer, live country set replacement and reboot persistence on Ubuntu with a newer monthly release.
 - [ ] Verify rule statistics against live Ubuntu traffic, policy replacements and reboot.
 - [ ] Verify device totals, VPN routing and monitoring on the installed Ubuntu router.
-- [x] [Dashboard installer verification](../CHG-NOTES/phase-10-verification.md) compares served assets and checks eight anonymous requests against local FireApi.
+- [x] [Dashboard installer verification](../CHG-NOTES/phase-10-verification.md) compares served assets and checks ten anonymous requests against local FireApi.
 - [ ] On Ubuntu, compare Diagnostics with systemctl for FireMain, FireRouter and Zeek. Verify restart counts, link state, log export and history after reboot.
 - [ ] On a Pixel and an iPhone, verify login, keyboard and safe-area spacing, rotation, device details, flow cards and rule selection against the live router.
 - [ ] On Ubuntu, check both network ports against FireRouter, confirm LAN and VLAN clients appear under their own interface and compare offline clients with Devices.

@@ -5,6 +5,7 @@ Requisite=firewalla-network.service
 ConditionPathExists=|/var/lib/firewalla-geoip
 ConditionPathExists=|/etc/firewalla/intrusion.json
 ConditionPathExists=|/etc/firewalla/protect.json
+ConditionPathExists=|/etc/firewalla/budgets.json
 ConditionPathExists=|/etc/firewalla/quotas.json
 ConditionPathExists=|/etc/firewalla/device-schedules.json
 ConditionPathExists=|/etc/firewalla/device-groups.json

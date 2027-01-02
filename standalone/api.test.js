@@ -28,6 +28,7 @@ async function fixture(t,options={}) {
   let protect=intel.empty;
   const threats=[];
   let quotas=quotaCore.empty;
+  let budgets=require('./budgets').empty;
   let qos=require(process.cwd()+'/standalone/qos').empty;
   let groups=groupsCore.empty;
   const customCore=require(process.cwd()+'/standalone/custom-rules');
@@ -184,7 +185,13 @@ async function fixture(t,options={}) {
       if (action==='list') return {entries:lists[list],matched:lists[list].length};
       return {ok:true};
     },
-    state:()=>({ruleContext:customCore.context(custom,nets,now),rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,intrusion,containment,protect,quotas,qos,qosActive:qos.enabled}),
+    wake:()=>({sent:true}),
+    budgets:value=>{
+      assert.equal(value.revision,budgets.revision);
+      budgets={...value,revision:value.revision+1};
+      return deviceControl.state();
+    },
+    state:()=>({budgets,ruleContext:customCore.context(custom,nets,now),rules:2+blocked.length,blocked,quarantined,auto,schedules,scheduled:{},groups,custom,intrusion,containment,protect,quotas,qos,qosActive:qos.enabled}),
     diagnose:q=>require(process.cwd()+'/standalone/diagnostics').trace(q,{...deviceControl.state(),appliedAt:now},[],now),
     intrusion:value=>{
       intrusion={...value,revision:value.revision+1};
@@ -311,7 +318,7 @@ test('installed dashboard verification checks matching assets and authentication
     .replace('http://127.0.0.1:8838',url);
   const audit=body=>run('bash',['-c','set -euo pipefail\nwork=$1\ndie() { echo "$*" >&2; exit 1; }\n'+
     body+'\ncheck_dashboard api/public/dashboard','audit',dir]);
-  assert.match((await audit(check)).stdout,/Eight local data requests/);
+  assert.match((await audit(check)).stdout,/Ten local data requests/);
   await assert.rejects(audit(check.replace('v1/system/diagnostics','dashboard/')),/received HTTP 200/);
   await assert.rejects(audit(check.replace('route=; fi','route=js/local.js; fi')),/local.html differs/);
 });
@@ -473,6 +480,12 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   assert.equal(await page.getAttribute('#bottomNav a[href="#/devices"]','aria-current'),'page');
   await page.click('#bottomNav a[href="#/alerts"]');
   await page.waitForSelector('#pageTitle:text("Notifications")');
+  await page.click('#noticePreferences summary');
+  await page.waitForSelector('#noticeMac option',{state:'attached'});
+  await page.fill('#noticeOffline','5');
+  await page.click('#noticeForm button');
+  await page.waitForSelector('#noticeStatus:text("saved")');
+  await page.click('#noticePreferences summary');
   await page.click('#bottomNav a[href="#/dashboard"]');
   await page.waitForSelector('#linkSummary strong');
   assert.ok(!await page.isVisible('#mytable'));
@@ -761,6 +774,12 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.click('#threatRows button:text("Pause")');
   await page.waitForSelector('#threatRows strong:text("Paused")');
   await visit('Quotas');
+  await page.waitForSelector('#timeTarget option',{state:'attached'});
+  await page.selectOption('#timeTarget','app/youtube');
+  await page.click('#timeForm button');
+  await page.waitForSelector('#timeRows :text("YouTube")');
+  await page.click('#timeRows button');
+  await page.waitForSelector('#timeRows button',{state:'detached'});
   await page.click('#quotaNew');
   await page.selectOption('#quotaScope',mac);
   await page.selectOption('#quotaPeriod','daily');
@@ -2026,4 +2045,31 @@ test('authenticated exposure distinguishes saved forwards from retained inbound 
   const stale=await (await request(url)).json();
   assert.equal(stale.capture,null);
   assert.deepEqual(stale.traffic,report.traffic);
+});
+
+test('LAN extra time follows an observed limit and requires approval, with no client-chosen MAC',async t=>{
+  const {batch,request,login,collect}=await fixture(t);
+  batch.rows[0].host='www.youtube.com';
+  batch.rows[0].du=0;
+  await collect();
+  const path='/v1/budgets',ask='/v1/time-request',headers={'x-openwalla-lan':'10.0.0.8'};
+  assert.equal((await request(path)).status,401);
+  assert.equal((await request('/v1/notifications')).status,401);
+  assert.equal((await request(ask,{app:'youtube'})).status,403);
+  await login();
+  assert.equal((await request('/v1/wake',{mac,lan:'wan0'})).status,400);
+  assert.equal((await request('/v1/wake',{mac,lan:'lan0'})).status,200);
+  assert.equal((await request('/v1/wake',{mac,lan:'lan0'})).status,429);
+  assert.equal((await request(path,{revision:0,rules:[{scope:mac,type:'app',target:'youtube',minutes:1}]})).status,204);
+  assert.equal((await request(ask,{app:'netflix'},headers)).status,403);
+  assert.equal((await request(ask,{app:'youtube',mac:'spoofed'},headers)).status,202);
+  const state=await (await request(path)).json();
+  assert.equal(state.pending[0].mac,mac);
+  assert.equal(state.rules[0].used,1);
+  const approval={revision:1,id:state.pending[0].id,minutes:15};
+  assert.equal((await request(path,approval,{cookie:''})).status,401);
+  assert.equal((await request(path,approval)).status,204);
+  const result=await (await request(path)).json();
+  assert.equal(result.pending.length,0);
+  assert.equal(result.grants[0].app,'youtube');
 });

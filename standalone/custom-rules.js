@@ -53,7 +53,7 @@ function context(state,nets,now) {
 }
 function effective(state,ctx) {
   if (!ctx) return state;
-  return {...state,networks:ctx.networks,items:state.items.filter(r=>!ctx.inactive[r.uid])};
+  return {...state,networks:ctx.networks,items:state.items.filter(r=>!ctx.inactive[r.uid]).concat(ctx.timeRules||[])};
 }
 
 function validate(v) {

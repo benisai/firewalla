@@ -859,6 +859,18 @@ FireRouter. A missing match leaves the decision to the rest of the firewall.
 Run the check again after a policy or DNS change. See the
 [diagnostic scope](POLICIES.md#outbound-connection-diagnostics).
 
+## Device insights, notification preferences and app limits
+
+- **Devices → More information** shows advertised services and Wake on LAN.
+- **Notifications → Device alerts and exceptions** configures presence delays,
+  usage spikes and scoped mutes. Security history remains available.
+- **Quotas → Daily app time** manages shared limits and local approvals. An
+  affected device can request time on the LAN sign-in screen.
+- **Security Timeline → Intrusion** includes optional local Suricata alerts.
+
+See the [Phase 13 guide](../CHG-NOTES/phase-13-device-insights.md) for
+coverage, timing, optional signature import and hardware checks.
+
 ## NAT
 
 ### Inbound exposure

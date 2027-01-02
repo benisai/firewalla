@@ -173,6 +173,8 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const changingIsolation = action === 'device' && typeof request?.quarantined === 'boolean';
   const threatFile=config+'protect.json';
   const protecting=action==='device' && Object.hasOwn(request||{},'protect');
+  const timeCore=require('./budgets'),timeFile=config+'budgets.json';
+  const timing=action==='device' && Object.hasOwn(request||{},'budgets');
   const quotaFile=config+'quotas.json';
   const metering=action==='device' && Object.hasOwn(request||{},'quotas');
   const priorQuotas=fs.existsSync(quotaFile)?quotaCore.check(JSON.parse(fs.readFileSync(quotaFile,'utf8'))):quotaCore.empty;
@@ -188,7 +190,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const idsFile=config+'intrusion.json';
   const configuring=action==='device' && Object.hasOwn(request||{},'intrusion');
   const containing=action==='device' && Object.hasOwn(request||{},'contain');
-  const file = configuring ? idsFile : protecting ? threatFile : metering ? quotaFile : shaping ? qosFile : editing ? ruleFile : grouping ? groupFile : scheduling ? scheduleFile : changingIsolation ? isolated : blocks;
+  const file = timing ? timeFile : configuring ? idsFile : protecting ? threatFile : metering ? quotaFile : shaping ? qosFile : editing ? ruleFile : grouping ? groupFile : scheduling ? scheduleFile : changingIsolation ? isolated : blocks;
   const status = runtime + 'policies.json';
   const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
   const auto = fs.existsSync(config+'new-devices.json') ? read(config+'new-devices.json') : quarantine.defaults;
@@ -203,6 +205,8 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   let qos=oldQos;
   const priorGroups=fs.existsSync(groupFile)?read(groupFile):groupsCore.empty;
   let groups=priorGroups;
+  const priorTime=fs.existsSync(timeFile)?timeCore.check(read(timeFile),groups):timeCore.empty;
+  let budgets=priorTime;
   const original=fs.existsSync(scheduleFile)?read(scheduleFile):{};
   const schedules={...original};
   const current=action==='device'||action==='tick'?read(status):null;
@@ -222,7 +226,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const nets=customCore.networks(config);
   const oldLines=ids.lines(priorHolds).concat(intel.lines(intel.effective(protect,current?.ipsum),previousMaps),customCore.expand(priorRules,priorGroups,cache,validMac,true,previousGeo));
   const previous=combined(base,saved,current?.scheduled,oldLines);
-  const prior=configuring?priorIds:protecting?savedIntel:metering?priorQuotas:shaping?oldQos:editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
+  const prior=timing?priorTime:configuring?priorIds:protecting?savedIntel:metering?priorQuotas:shaping?oldQos:editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
   let blocked = saved;
   if (current) {
     if (current.digest !== digest && !(current.digest === undefined && current.rules === 0 &&
@@ -237,7 +241,14 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     if (JSON.stringify(current.groups||groupsCore.empty)!==JSON.stringify(priorGroups)) throw Error('Group state mismatch');
     if (JSON.stringify(current.schedules||{})!==JSON.stringify(original)) throw Error('Schedule state mismatch');
   }
-  if (configuring) {
+  if (timing) {
+    if (Object.keys(request).length!==2||request.groupRevision!==groups.revision||
+        request.budgets.revision!==priorTime.revision) throw Error('Refresh time budgets');
+    budgets=timeCore.check({...request.budgets,revision:priorTime.revision+1},groups);
+    const end=quotaCore.cycle('daily',now).end;
+    if (budgets.rules.some(r=>r.until&&r.until!==end)||budgets.grants.some(g=>g.until>end||g.until>now+3600000))
+      throw Error('Invalid time boundary');
+  } else if (configuring) {
     if (Object.keys(request).length!==1 || ids.check(request.intrusion).revision!==priorIds.revision)
       throw Error('Refresh intrusion settings');
     intrusion=ids.check({revision:priorIds.revision+1,mode:request.intrusion.mode});
@@ -267,6 +278,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   } else if (grouping) {
     if (Object.keys(request).length!==1) throw Error('Invalid group request');
     groups=groupsCore.change(priorGroups,request.group,null,now);
+    timeCore.check(budgets,groups);
     if (request.group.value===null && require('./policy-routing').referenced('tag:'+request.group.uid,config))
       throw Error('Remove the WAN preference before deleting this group');
     if (request.group.value===null && require('./vpn-routing').referenced('tag:'+request.group.uid,config))
@@ -291,12 +303,13 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     {scheduled:current.scheduled||{},reasons:current.groupReasons||{}}:groupsCore.evaluate(groups,schedules,now,validMac);
   if (!changingIsolation) quotaCore.enforce(quotas,groups,now,scheduled,reasons);
   const ruleContext=changingIsolation?current.ruleContext:customCore.context(custom,nets,now);
+  if (!changingIsolation&&budgets.rules.length) ruleContext.timeRules=timeCore.compile(budgets,groups,now);
   const activeRules=customCore.effective(custom,ruleContext);
-  const query=action==='tick'||action==='reload'||editing?lookup:null;
-  const rows=action==='tick' && custom.items.some(r=>!r.disabled && customCore.apps.managed(r))?
+  const query=action==='tick'||action==='reload'||editing||timing?lookup:null;
+  const rows=action==='tick' && activeRules.items.some(r=>!r.disabled && customCore.apps.managed(r))?
     customCore.apps.observations(now):[];
   // Warm scheduled names before their window opens, but retire expired names.
-  const warm={...custom,networks:nets,items:custom.items.filter(r=>!r.expiresAt||r.expiresAt>now)};
+  const warm={...custom,networks:nets,items:custom.items.concat(ruleContext?.timeRules||[]).filter(r=>!r.expiresAt||r.expiresAt>now)};
   const addresses=customCore.refresh(warm,cache,query,now,groups,rows);
   if (action==='init') for (const entry of Object.values(addresses)) entry.stale=entry.stale6=true;
   const threatMaps=intel.resolve(protect,previousMaps,protecting?lookup:query,now);
@@ -328,9 +341,9 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     previous.ingress=plan.priorIngress=incoming.render(priorRules,priorGroups,applied?.geoContext,config,validMac,previousGeo);
   }
   const geoIncoming=changingIsolation?current.geoIncoming:!!plan.ingress.length;
-  const next = {ruleContext,geoContext,geoIncoming,geoData,geoVersion:geoData?.digest,statVersion:changingIsolation?current.statVersion:2,intrusion,containment,protect,ipsum,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
+  const next = {budgets,ruleContext,geoContext,geoIncoming,geoData,geoVersion:geoData?.digest,statVersion:changingIsolation?current.statVersion:2,intrusion,containment,protect,ipsum,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
   const changed = action === 'device' && !containing;
-  const content=configuring?intrusion:protecting?{protect,threatMaps}:metering?quotas:shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
+  const content=timing?budgets:configuring?intrusion:protecting?{protect,threatMaps}:metering?quotas:shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
   if (changed) fs.writeFileSync(file+'.new',JSON.stringify(content),{mode:0o600});
   // Restore quarantine before replacing FireRouter's initial forwarding guard.
   if ((!changed && !containing && action!=='tick') || changingIsolation) isolate(quarantined,action,auto);
@@ -579,6 +592,8 @@ function main(action, arg) {
     setWanWeb(enable);
     return fs.writeSync(1,JSON.stringify({enabled:enable}));
   }
+  if (message?.wake && Object.keys(message).length===1)
+    return require('./discovery').wake(message.wake).then(result=>fs.writeSync(1,JSON.stringify(result)));
   const state = Object.hasOwn(message||{},'vpnRoutes') && Object.keys(message).length===1 ?
     require('./vpn-routing').handle(message.vpnRoutes) :
     Object.hasOwn(message||{},'openvpn') && Object.keys(message).length===1 ?

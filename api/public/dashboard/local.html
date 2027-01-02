@@ -73,6 +73,13 @@
   <label for="key">Password or administrator key</label>
   <input class="form-control" type="password" id="key" placeholder="Enter password or key" required autocomplete="current-password">
   <button class="primary">Sign in</button><p id="loginError" role="alert"></p>
+  <details id="timeAsk">
+    <summary>Request extra app time</summary>
+    <p>Connect to the main LAN and open the router’s LAN address after reaching your limit.</p>
+    <select id="askApp" aria-label="Application"></select>
+    <button type="button" id="askTime">Send request</button>
+    <p id="askStatus" role="status"></p>
+  </details>
 </form>
 <section id="dashboard" hidden>
   <div class="titlebar">
@@ -135,6 +142,7 @@
   </section>
   <section class="panel" data-pages="security-timeline" hidden id="securityTimeline">
     <div class="bar"><h2>Security events</h2><a href="#/alerts">Notifications ›</a></div>
+    <p id="sensorState"></p>
     <form id="eventFilters">
       <div id="eventRange" class="usageRange" role="group" aria-label="Event period">
         <button type="button" value="1" aria-pressed="false">1 hour</button><button type="button" value="24" aria-pressed="true">24 hours</button>
@@ -162,6 +170,28 @@
     <small>Up to 10,000 observed events over 30 days. A detection alone doesn’t confirm a block. Viewing events leaves your inbox unchanged.</small>
   </section>
   <section class="alertsPage" data-pages="alerts" hidden id="alertsPage">
+    <details class="panel qCard" id="noticePreferences">
+      <summary>Device alerts and exceptions</summary>
+      <p>Choose a device. Use zero to disable offline alerts or either traffic threshold. A zero return delay alerts immediately after an offline event.</p>
+      <form id="noticeForm" class="bar">
+        <label>Device<select id="noticeMac" required></select></label>
+        <label>Offline after (min)<input id="noticeOffline" type="number" min="0" max="1440" required></label>
+        <label>Back online after (min)<input id="noticeOnline" type="number" min="0" max="1440" required></label>
+        <label>Upload (MB/hour)<input id="noticeUpload" type="number" min="0" max="1000000" required></label>
+        <label>Total traffic (MB/hour)<input id="noticeBandwidth" type="number" min="0" max="1000000" required></label>
+        <button class="primary">Save alerts</button>
+      </form>
+      <p>Traffic alerts require the threshold and three times the device’s average over at least three active hours in the past week.</p>
+      <h3>Mute notifications</h3>
+      <p>Enforcement and security history continue while muted.</p>
+      <form id="muteForm" class="bar">
+        <label>Scope<select id="muteMac"></select></label>
+        <label>Event<select id="muteType"></select></label>
+        <label>Duration<select id="muteMinutes"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="1440">1 day</option><option value="10080">1 week</option><option value="0">Until removed</option></select></label>
+        <button>Mute</button>
+      </form>
+      <div id="muteList"></div><p role="status" id="noticeStatus"></p>
+    </details>
     <label class="alertSearch">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
       <input type="search" id="alertSearch" placeholder="Search events" aria-label="Search notifications">
@@ -821,6 +851,19 @@
       </form>
       <p role="status" id="threatStatus"></p>
       <div id="threatRows"></div>
+    </section>
+    <section class="panel" data-pages="quotas" data-section="Time budgets" id="timePanel" hidden>
+      <div class="bar"><h2>Daily app time</h2><button id="timeRefresh">Refresh</button></div>
+      <p>Each observed minute counts once across the selected apps and devices. Background activity can count. Unidentified traffic can be missed. Limits reset at router midnight. Shared service IPs can affect other apps. Unresolved app blocks may temporarily restrict IPv6 on the device.</p>
+      <form id="timeForm" class="bar">
+        <label>Device or group<select id="timeScope" required></select></label>
+        <label>App or category<select id="timeTarget" required></select></label>
+        <label>Minutes<input id="timeMinutes" type="number" min="1" max="1440" value="60" required></label>
+        <button class="primary">Add limit</button>
+      </form>
+      <p id="timeStatus" role="status"></p><div id="timeRows"></div>
+      <h3>Extra time</h3><p>Devices can request an app from the LAN sign-in screen. Requests expire after 30 minutes.</p>
+      <div id="timeRequests"></div>
     </section>
     <section class="panel" data-pages="quotas" id="quotaPanel">
       <div class="bar"><h2>Data quotas</h2><button id="quotaNew" class="primary">Add quota</button></div>
