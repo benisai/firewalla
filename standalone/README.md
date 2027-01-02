@@ -11,6 +11,8 @@ Use `sudo bash install-firewalla-ubuntu.sh --phase14` on a confirmed Phase 13 ro
 - [ ] 14B — Verify upstream tracking, LAN replies, redirect loss and recovery, WAN isolation and reboot.
 - [x] 14C — [Selective mDNS discovery across VLANs with separate access rules](../CHG-NOTES/phase-14c.md)
 - [ ] 14C — Verify discovery across the pair, isolation of a third VLAN and denied service connections until explicitly allowed.
+- [x] 14D — [IGMP proxy and multicast routing for IPTV](../CHG-NOTES/phase-14d.md)
+- [ ] 14D — Verify actual IPTV joins and leaves, source filtering, third-network isolation, audit and reboot.
 
 ## Phase 13 — Device insights, alerts and family controls
 

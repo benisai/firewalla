@@ -24,3 +24,15 @@ test('Bonjour reflects a selected pair only and never forwards service traffic',
   assert.equal(rules.length,2);
   assert.ok(rules.every(r=>r[1]==='FIREWALLA_IN'&&r.includes('5353')&&r.includes('255')));
 });
+test('IPTV restricts provider, multicast prefix, downstream and control messages',()=>{
+  const proxy=require('./iptv'),s={wan:'wan0',lan:'fwv30',source:'192.0.2.0/24',groups:'239.7.0.0/16'};
+  const conf=proxy.render(s,ctx,['wan0','fwv30','lan0','wlan0']);
+  assert.match(conf,/phyint lan0 disabled/);
+  assert.match(conf,/phyint wlan0 disabled/);
+  assert.match(conf,/altnet 192.0.2.0\/24/);
+  const rows=proxy.rules(s,ctx);
+  assert.ok(rows.slice(0,2).every(r=>r.includes('--ttl-eq')));
+  assert.equal(rows[2].join(' '),'filter FIREWALLA_FWD -i wan0 -o fwv30 -s 192.0.2.0/24 -d 239.7.0.0/16 -p udp -j ACCEPT');
+  for (const invalid of [{source:'10.30.0.0/24'},{source:'0.0.0.0/0'},{groups:'224.0.0.0/4'},
+    {groups:'239.7.0.2/16'},{wan:'lan0'},{lan:'wan0'}]) assert.throws(()=>proxy.validate({...s,...invalid},ctx));
+});

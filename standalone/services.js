@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const {spawn,execFileSync}=require('node:child_process');
 const run=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:12000,stdio:'pipe'}).trim();
-const services={mdns:require('./lan-mdns'),time:require('./lan-time')};
+const services={iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
 const file=id=>'/etc/firewalla/service-'+id+'.json';
 const dir=id=>'/run/firewalla-extra-'+id+'/';
 const unit=id=>'firewalla-extra@'+id+'.service';
@@ -55,7 +55,13 @@ function referenced(lan) {
   });
 }
 function ipt(table,op,[chain,...args]) {
-  return run('/usr/sbin/iptables','-w','4','-t',table,op,chain,...(op==='-I'&&chain==='FIREWALLA_FWD'?['3']:[]),...args);
+  const pos=[];
+  if (op==='-I'&&chain==='FIREWALLA_FWD') {
+    const lines=run('/usr/sbin/iptables','-w','4','-S',chain).split('\n').filter(l=>l.startsWith('-A '));
+    if (lines.at(-1)!=='-A FIREWALLA_FWD -j DROP') throw Error('Missing forwarding guard');
+    pos.push(String(lines.length-(lines.at(-2)?.includes(' -j LOG ')?1:0)));
+  }
+  return run('/usr/sbin/iptables','-w','4','-t',table,op,chain,...pos,...args);
 }
 function reset(id) {
   const path=dir(id)+'rules';
