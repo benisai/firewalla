@@ -20,7 +20,7 @@ hardware, stability, recovery and release checks open.
 | 12C | [Implemented IPv6 updates, versioned sets, firewall-wide inbound matching and outbound device, group and firewall diagnostics](phase-12c-ipv6-geo.md). Ubuntu verification remains open. | [CountryUpdater](../control/CountryUpdater.js), [ipset control](../control/IpsetControl.js) |
 | 12D | [Implemented IPv6 prefix and AAAA matching](phase-12d-ipv6-destinations.md) for devices and groups. Live Ubuntu checks remain open. | [DomainBlock](../control/DomainBlock.js), [DomainIPTool](../control/DomainIPTool.js) |
 | 12E | [Implemented firewall, LAN and VLAN scopes, weekly hours, expiration and diagnostics](phase-12e-rule-scopes.md). Live verification remains open. | [Policy](../alarm/Policy.js), [policy manager](../alarm/PolicyManager2.js) |
-| 12F | Combine [configured forwards](../standalone/nat.js) with observed inbound flows and detected UPnP leases. Label evidence separately. Do not enable automatic port opening or infer internet reachability from configuration alone. | [Inbound flow sensor](../sensor/OpenPortByInboundFlowSensor.js), [UPnP leases](../sensor/UPNPSensor.js) |
+| 12F | [Implemented NAT → Inbound exposure](phase-12f-inbound-exposure.md) with separate saved forwards, observed connections and passive local UPnP leases. Live verification remains open. | [Inbound flow sensor](../sensor/OpenPortByInboundFlowSensor.js), [UPnP leases](../sensor/UPNPSensor.js) |
 
 ## Phase 13 — Device insights and family controls
 

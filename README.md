@@ -171,7 +171,7 @@ Phase 12 is in progress. Phases 13–15 are proposed work. The Phase 11 release 
 - [x] 12C — [IPv6 country data, outbound Geo-Blocking, firewall-wide inbound blocks and rule diagnostics](CHG-NOTES/phase-12c-ipv6-geo.md)
 - [x] 12D — [IPv6 destination matching for custom IP, domain, application and category rules](CHG-NOTES/phase-12d-ipv6-destinations.md)
 - [x] 12E — [Firewall-wide and network-scoped custom rules with per-rule schedules and expiration](CHG-NOTES/phase-12e-rule-scopes.md)
-- [ ] 12F — Inbound exposure view for port forwards, observed connections and UPnP mappings
+- [x] 12F — [Inbound exposure view for port forwards, observed connections and UPnP mappings](CHG-NOTES/phase-12f-inbound-exposure.md)
 
 ### Phase 13 — Device insights, alerts and family controls
 

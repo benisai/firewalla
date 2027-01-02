@@ -428,6 +428,24 @@ function createApp({digest, adminFile, store, deviceControl = control, now = Dat
     app.get('/v1/'+feature,editNetwork);
     app.post('/v1/'+feature,editNetwork);
   }
+  app.get('/v1/exposure',async (req,res)=>{
+    const at=now();
+    let nat=null,live=null,interfaces=[],traffic=null;
+    try {
+      const state=await deviceControl.nat('list');
+      if (Array.isArray(state.links)&&Array.isArray(state.items)) nat=state;
+    } catch { /* History is still useful without the network helper. */ }
+    const links=nat?.links.filter(l=>!l.wanOnly)||[];
+    try {
+      const data=currentSnapshot(await store.snapshot());
+      interfaces=data.interfaces;
+      live=await archive(data);
+    } catch { /* Report retained history separately from capture health. */ }
+    try { traffic=history.inbound(at,interfaces,links); } catch { /* unavailable */ }
+    const leases=nat?links.map(l=>require('../standalone/exposure').leases(l.lan,at)):null;
+    res.json({at,capture:live?.intf.name||null,traffic,leases,
+      forwards:nat?nat.items.filter(r=>r.type==='forward'):null,synced:nat?.synced??null});
+  });
   app.get('/v1/vlans',async (req,res)=>{
     try { res.json(await deviceControl.vlan('list')); }
     catch { res.sendStatus(503); }

@@ -9,6 +9,8 @@
 - [x] 12C. [IPv6 countries and regions](../CHG-NOTES/phase-12c-ipv6-geo.md) with daily updates, outbound device, group and firewall rules, firewall-wide inbound rules, counters and diagnostics.
 - [x] 12D. [IPv6 destinations](../CHG-NOTES/phase-12d-ipv6-destinations.md) for IP, hostname, app and category rules, with per-family DNS status and diagnostics.
 - [x] 12E. [Rule scopes and timing](../CHG-NOTES/phase-12e-rule-scopes.md) for the firewall, main LAN, routed VLANs, groups and devices.
+- [x] 12F. [Inbound exposure](../CHG-NOTES/phase-12f-inbound-exposure.md) under NAT with local flow history and UPnP lease evidence.
+- [ ] Verify a real translated LAN connection, local lease visibility and missing capture on Ubuntu. Compare NAT rules before and after refresh.
 - [ ] Verify scope isolation, weekly transitions, expiration, forwarded traffic and reboot on an Ubuntu router with a routed VLAN.
 - [ ] Verify a real IPv6 rule, unrelated traffic, DNS rotation, stale allows, recovery and reboot on Ubuntu.
 - [ ] Verify IPv6 source and destination blocks, DHCPv6 renewal, return traffic, counters and reboot on a routed Ubuntu network.

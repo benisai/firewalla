@@ -861,6 +861,29 @@ Run the check again after a policy or DNS change. See the
 
 ## NAT
 
+### Inbound exposure
+
+Open **NAT → Inbound exposure** and choose **Refresh evidence**. Existing
+installations can update with `sudo bash install-firewalla-ubuntu.sh --exposure`.
+
+- **Configured forwards** shows the primary WAN port, permitted source,
+  LAN target and saved enabled state. Check the warning if runtime differs.
+- **Observed inbound endpoints** groups TCP and UDP flows from public source
+  addresses by target, interface, local address, protocol and port. It shows
+  the latest source and activity, plus a count of matching records. It reads
+  up to 10,000 recent flow records from the past day and displays up to 100
+  endpoints. Retained observations can remain visible when Zeek is offline.
+  On LAN, a WAN forward from 8443 to 443 can appear as port 443. Capture
+  coverage, NAT and other routing paths prevent a definitive match.
+- **Detected UPnP mappings** reads existing local FireRouter lease files for
+  the LAN and routed VLANs. Missing or unreadable files have their own status.
+  No upstream router is queried and no UPnP service is started.
+
+These sources do not verify public reachability or list every listening service.
+The view does not change firewall rules. See **IPv6** for IPv6 service rules.
+
+### Manage forwarding
+
 On a confirmed router, open **NAT**. Add a forward, review the disabled row
 and click **Enable**. For example, forward primary WAN TCP 8443 to a web
 server on LAN TCP 443. Enter a source like `192.0.2.10/32` to limit access

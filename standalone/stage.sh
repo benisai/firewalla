@@ -12,7 +12,7 @@ mkdir -p "$out"/{standalone,scripts,alarm,sensor,net2,util,api/{bin,routes,publi
 mkdir -p "$out"/{platform,firerouter/platform}
 cp platform/{PlatformLoader,UbuntuPlatform}.js "$out/platform/"
 cp "$router/platform/PlatformLoader.js" "$out/firerouter/platform/"
-for file in standalone/geo-inbound.js standalone/blocked.js sensor/aclRecord.js standalone/firewalla-blocked.service standalone/firewalla-blocked.timer standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js standalone/geoip-country.dat standalone/geoip-country6.dat standalone/geo-update.js standalone/GEOIP-LICENSE.md standalone/firewalla-geoip.service standalone/firewalla-geoip.timer extension/countryCodes/en.json; do
+for file in standalone/exposure.js standalone/geo-inbound.js standalone/blocked.js sensor/aclRecord.js standalone/firewalla-blocked.service standalone/firewalla-blocked.timer standalone/geo.js control/CountryCore.js vendor_lib/geoip-lite/countryRecord.js standalone/geoip-country.dat standalone/geoip-country6.dat standalone/geo-update.js standalone/GEOIP-LICENSE.md standalone/firewalla-geoip.service standalone/firewalla-geoip.timer extension/countryCodes/en.json; do
   mkdir -p "$out/$(dirname "$file")"
   cp "$file" "$out/$file"
 done

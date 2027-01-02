@@ -347,6 +347,24 @@
     </form>
     <p id="wcError" role="alert"></p>
   </section>
+  <section class="panel" id="exposurePanel" data-pages="nat" data-section="Exposure" data-icon="nat" hidden>
+    <div class="bar"><h2>Inbound exposure</h2><button id="exposureRefresh">Refresh evidence</button></div>
+    <p>Read-only evidence. A saved rule, lease or past connection does not prove current internet reachability.</p>
+    <p id="exposureStatus" role="status"></p>
+    <div id="exposureGroups" hidden>
+      <details open><summary id="forwardSummary">Configured forwards</summary>
+        <div class="adScroll"><table class="table"><thead><tr><th>WAN port</th><th>Allowed source</th><th>Destination</th><th>Setting</th></tr></thead><tbody id="forwardEvidence"></tbody></table></div>
+      </details>
+      <details open><summary id="trafficSummary">Observed inbound</summary>
+        <p>Public source addresses in the latest 10,000 flow records from the past 24 hours. Ports are shown as captured, after any forwarding on LAN. Traffic may use other paths.</p>
+        <div class="adScroll"><table class="table"><thead><tr><th>Destination</th><th>Interface</th><th>Last source</th><th>Flows</th><th>Last activity</th></tr></thead><tbody id="trafficEvidence"></tbody></table></div>
+      </details>
+      <details open><summary id="leaseSummary">UPnP mappings</summary>
+        <p id="leaseCoverage"></p>
+        <div class="adScroll"><table class="table"><thead><tr><th>External port</th><th>Destination</th><th>Interface</th><th>Expires</th></tr></thead><tbody id="leaseEvidence"></tbody></table></div>
+      </details>
+    </div>
+  </section>
   <section class="panel" data-pages="nat" data-section="Forwarding" data-icon="nat" hidden>
     <div class="bar"><h2>Port forwarding</h2><button id="natRefresh">Refresh</button></div>
     <p>Forward a primary WAN port to a static or reserved IPv4 address. New rules start disabled. Leave the source blank to allow any WAN client.</p>

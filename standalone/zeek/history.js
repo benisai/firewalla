@@ -375,7 +375,14 @@ function openHistory(file, limit = capacity) {
     if (prefs.days<7) return targets;
     return [...new Set([...targets,...older.all(now/1000-prefs.days*day).map(row=>row.target)])].sort();
   }
-  return {storage,configure,compact,maintain,ingest,prune,fingerprints,usage,deviceTotals,page,targets,chart,applications,recordLinks,bandwidth,close:()=>db.close()};
+  // Use the activity index and a bounded sample even on a busy firewall.
+  const recentInbound=db.prepare(`SELECT * FROM (
+    SELECT target,activity,body FROM history WHERE activity>=? ORDER BY activity DESC LIMIT 10000
+  ) WHERE json_extract(body,'$.direction')='Inbound' ORDER BY activity DESC`);
+  function inbound(now,interfaces,links) {
+    return require('../exposure').observed(recentInbound.all(now/1000-day),interfaces,links);
+  }
+  return {inbound,storage,configure,compact,maintain,ingest,prune,fingerprints,usage,deviceTotals,page,targets,chart,applications,recordLinks,bandwidth,close:()=>db.close()};
 }
 
 module.exports = {openHistory,interfaceTarget,chartRanges,capacity,maxPages:Math.ceil(capacity/pageSize)};

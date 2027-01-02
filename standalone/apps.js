@@ -138,4 +138,4 @@ function targets(r,cache,six=false) {
     if (six?public6(ip):publicAddress(ip,interfaces)) ips.add(ip);
   return [...ips].sort();
 }
-module.exports={pending6,classify,catalog,describe,managed,selected,extraLimit,hosts,observations,discover,targets};
+module.exports={public6,pending6,classify,catalog,describe,managed,selected,extraLimit,hosts,observations,discover,targets};

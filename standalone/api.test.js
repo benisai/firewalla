@@ -646,11 +646,13 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#v6Rules tr',{state:'detached'});
   await visit('NAT');
   await page.waitForSelector('#natSave:enabled');
+  await page.waitForSelector('#exposureGroups:visible');
   await page.fill('#natPort','8443');
   await page.fill('#natIp','10.0.0.8');
   await page.fill('#natTarget','443');
   await page.click('#natSave');
   await page.waitForSelector('#natRows td:text("Disabled")');
+  await page.waitForSelector('#forwardEvidence td:text("TCP 8443")');
   page.once('dialog',d=>d.accept());
   await page.click('#natRows button:text("Enable")');
   await page.click('#natRows button:text("Disable")');
@@ -2005,4 +2007,23 @@ test('statistics reset requires a session, a current revision and an existing ru
   assert.equal((await request(path,{uid:'all',revision:1})).status,409);
   assert.equal((await request(path,{uid:'missing',revision:0})).status,400);
   assert.equal((await request(path,{uid:'all',revision:0})).status,200);
+});
+
+test('authenticated exposure distinguishes saved forwards from retained inbound LAN traffic',async t=>{
+  const {login,request,batch,snapshot}=await fixture(t);
+  const url='/v1/exposure';
+  assert.equal((await request(url)).status,401);
+  await login();
+  batch.rows.push({...batch.rows[0],sh:'8.8.8.8',smac:undefined,dh:'10.0.0.8',dmac:mac});
+  const report=await (await request(url)).json();
+  assert.equal(report.capture,'lan0');
+  assert.deepEqual(report.forwards,[]);
+  assert.equal(report.traffic.total,1);
+  assert.equal(report.traffic.items[0].port,443);
+  assert.equal(report.traffic.items[0].target,mac);
+  assert.deepEqual(report.leases.map(l=>l.lan),['lan0']);
+  snapshot.zeek.state='stale';
+  const stale=await (await request(url)).json();
+  assert.equal(stale.capture,null);
+  assert.deepEqual(stale.traffic,report.traffic);
 });

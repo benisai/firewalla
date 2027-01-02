@@ -4717,6 +4717,45 @@ el('staticForm').onsubmit=e=>{
     item:{lan:el('staticLan').value,dst:el('staticDst').value.trim(),via:el('staticVia').value.trim()}});
 };
 
+let exposureRequest=0;
+async function loadExposure() {
+  const seq=++exposureRequest,status=el('exposureStatus'),groups=el('exposureGroups');
+  groups.hidden=true;
+  status.textContent='Reading local evidence…';
+  try {
+    const reply=await api('/v1/exposure');
+    if (reply.status===401) return session(false);
+    if (!reply.ok) throw Error();
+    const {at,capture,forwards,synced,traffic,leases}=await reply.json();
+    if (seq!==exposureRequest||page!=='nat'||el('dashboard').hidden) return;
+    const time=ms=>new Date(ms).toLocaleString();
+    const port=r=>r.protocol.toUpperCase()+' '+r.dport;
+    function show(id,label,rows) {
+      const body=el(id+'Evidence');
+      el(id+'Summary').textContent=label+' · '+(rows?.length??'Unavailable');
+      body.replaceChildren();
+      body.closest('table').hidden=!rows?.length;
+      for (const values of rows||[]) {
+        const tr=body.insertRow();
+        for (const value of values) tr.insertCell().textContent=value;
+      }
+    }
+    status.textContent=[time(at),capture?'Zeek on '+capture:'Live capture unavailable',
+      synced===false?'Saved NAT rules differ from runtime':''].filter(Boolean).join(' · ');
+    show('forward','Configured forwards',forwards?.map(r=>[port(r),r.source||'Any WAN source',
+      r.lan+' · '+r.toIP+':'+r.toPort,r.enabled?'Enabled':'Disabled']));
+    show('traffic',traffic?.total>100?'Observed inbound · latest 100 of '+traffic.total+' endpoints, showing':'Observed inbound endpoints',
+      traffic?.items.map(r=>[(r.target==='self'?'Firewall · ':'')+r.ip+' · '+r.protocol.toUpperCase()+' '+r.port,
+        r.lan,r.remote,r.count,time(r.lastSeen)]));
+    const coverage={read:'checked',missing:'no lease file',unavailable:'unavailable',invalid:'invalid interface',partial:'partial results'};
+    el('leaseCoverage').textContent=leases?.length?'Local files only · '+leases.map(l=>l.lan+' — '+coverage[l.status]).join(' · '):'No LAN lease sources available.';
+    show('lease','Detected UPnP mappings',leases?.some(l=>['read','partial'].includes(l.status))?
+      leases.flatMap(l=>l.items.map(r=>[port(r),r.toIP+':'+r.toPort,l.lan,r.expiresAt?time(r.expiresAt):'No expiry'])):null);
+    groups.hidden=false;
+  } catch { if (seq===exposureRequest) status.textContent='Unable to read inbound evidence. Refresh to retry.'; }
+}
+el('exposureRefresh').onclick=loadExposure;
+
 let natState=null,natBusy=false;
 function drawNat({items,links,revision,synced}) {
   for (const id of ['natLan','natFrom','natWan']) {
@@ -4750,6 +4789,7 @@ function drawNat({items,links,revision,synced}) {
 async function loadNat(edit) {
   if (natBusy) return;
   natBusy=true;
+  if (!edit) loadExposure();
   el('natSave').disabled=el('natAdd').disabled=true;
   const status=el('natStatus');
   try {
@@ -4761,6 +4801,7 @@ async function loadNat(edit) {
     natState=await reply.json();
     if (edit?.index===null) el(edit.item.type==='forward'?'natForm':'bypassForm').reset();
     drawNat(natState);
+    if (edit) loadExposure();
   } catch { status.textContent='Unable to load NAT settings. Check the network service and refresh.'; }
   finally { natBusy=false; el('natSave').disabled=el('natAdd').disabled=!natState; }
 }
