@@ -227,6 +227,45 @@ void main() {
     },
   );
   testWidgets(
+    'Firewalla counts LAN and VLAN networks and real interface ports',
+    (tester) async {
+      final data = <String, dynamic>{
+        'ethernetPorts': [
+          {'name': 'enp3s0', 'label': 'LAN (enp3s0)', 'up': true},
+          {'name': 'enp4s0', 'label': 'WAN (enp4s0)', 'up': true},
+        ],
+        'interfaceDump': {
+          'interface': [
+            {
+              'interface': 'enp3s0',
+              'proto': 'static',
+              'firewalla_type': 'lan',
+            },
+            {
+              'interface': 'enp4s0',
+              'proto': 'wan',
+              'firewalla_type': 'wan',
+            },
+            {
+              'interface': 'fwv20',
+              'proto': 'static',
+              'firewalla_type': 'lan',
+              'up': false,
+            },
+          ],
+        },
+        'wireless': <String, dynamic>{},
+      };
+      await mount(tester, data);
+      expect(find.text('2 Networks'), findsOneWidget);
+      expect(find.text('0 Wi-Fi'), findsOneWidget);
+      expect(find.byKey(const ValueKey('network-port-enp3s0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('network-port-enp4s0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('network-port-fwv20')), findsNothing);
+    },
+  );
+
+  testWidgets(
     'hidden Wi-Fi removes its icon and count without hiding Ethernet',
     (tester) async {
       await mount(tester, sample(), width: 320, scale: 1.5, showWifi: false);

@@ -5965,6 +5965,25 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       _clients = clients;
       final linksByName = {for (final link in snapshot.links) link.name: link};
       final networkDevices = <String, dynamic>{};
+      final ethernetPorts = snapshot.interfaces
+          .where((iface) => iface.isRealNetworkInterface)
+          .map((iface) {
+            final link = linksByName[iface.name];
+            final type = (iface.type ?? '').toLowerCase();
+            final label = type == 'wan'
+                ? 'WAN (${iface.name})'
+                : type == 'lan'
+                ? 'LAN (${iface.name})'
+                : iface.name;
+            return <String, dynamic>{
+              'name': iface.name,
+              'label': label,
+              'up': link == null
+                  ? null
+                  : link.state?.toUpperCase() == 'UP',
+            };
+          })
+          .toList();
       final interfaceRows = snapshot.interfaces.map((iface) {
         final link = linksByName[iface.name];
         final stats = <String, dynamic>{
@@ -5980,6 +5999,7 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
           'device': iface.name,
           'l3_device': iface.name,
           'proto': type == 'lan' ? 'static' : (type.isEmpty ? 'static' : type),
+          'firewalla_type': type,
           'up': link == null
               ? true
               : link.state?.toUpperCase() == 'UP',
@@ -6076,7 +6096,7 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
         },
         'sysInfo': sysInfo,
         'networkDevices': networkDevices,
-        'ethernetPorts': <dynamic>[],
+        'ethernetPorts': ethernetPorts,
         'interfaceDump': <String, dynamic>{'interface': interfaceRows},
         'wireless': <String, dynamic>{},
         'associatedWirelessMacs': <String, Set<String>>{},

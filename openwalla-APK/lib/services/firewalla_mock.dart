@@ -24,6 +24,13 @@ class FirewallaMockData {
           'ip_address': '192.0.2.10',
           'subnet': '192.0.2.0/24',
         },
+        {
+          'name': 'fwv20',
+          'type': 'lan',
+          'uuid': 'vlan20-uuid',
+          'ip_address': '192.168.20.1',
+          'subnet': '192.168.20.0/24',
+        },
       ],
       'links': [
         {

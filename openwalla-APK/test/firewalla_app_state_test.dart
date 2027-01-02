@@ -1191,7 +1191,16 @@ void main() {
     expect(metrics.memoryUsagePercent, closeTo(38, 0.01));
     expect(metrics.load1m, closeTo(0.4, 0.001));
     expect(metrics.uptimeSeconds, 12345);
-    expect((data['interfaceDump'] as Map)['interface'], hasLength(2));
+    final interfaceRows = (data['interfaceDump'] as Map)['interface'] as List;
+    expect(interfaceRows, hasLength(3));
+    final vlanRow = interfaceRows
+        .whereType<Map>()
+        .firstWhere((row) => row['interface'] == 'fwv20');
+    expect(vlanRow['firewalla_type'], 'lan');
+    expect(data['ethernetPorts'], [
+      {'name': 'lan0', 'label': 'LAN (lan0)', 'up': true},
+      {'name': 'wan0', 'label': 'WAN (wan0)', 'up': true},
+    ]);
 
     final clients = await state.fetchClientsForSelectedRouter();
     expect(clients, hasLength(4));

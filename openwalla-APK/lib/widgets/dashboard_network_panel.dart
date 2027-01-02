@@ -51,8 +51,14 @@ class DashboardNetworkPanel extends StatelessWidget {
         }.contains(protocol)) {
       return false;
     }
+    // Firewalla snapshot rows carry their authoritative interface type. LAN
+    // types include VLANs (fwv<vid>); WAN/unassigned are not local networks.
+    final firewallaType = '${interface['firewalla_type'] ?? ''}'.toLowerCase();
+    if (firewallaType.isNotEmpty) {
+      return firewallaType == 'lan';
+    }
     final localName = RegExp(
-      r'^(?:lan|vlan)(?:[0-9]+|[_-].*)?$',
+      r'^(?:lan|vlan|fwv)(?:[0-9]+|[_-].*)?$',
     ).hasMatch(lower);
     final routes = interface['route'];
     if (!localName &&

@@ -111,6 +111,33 @@ class FirewallaInterface {
       raw: Map<String, dynamic>.from(json),
     );
   }
+
+  /// VLAN interfaces created by Firewalla standalone are named `fwv<vid>`.
+  bool get isVlanInterface =>
+      RegExp(r'^fwv\d+$').hasMatch(name.trim().toLowerCase());
+
+  /// Whether this represents a real (non-VLAN/non-tunnel) network interface.
+  bool get isRealNetworkInterface {
+    final lower = name.trim().toLowerCase();
+    if (lower.isEmpty ||
+        lower == 'lo' ||
+        lower == 'loopback' ||
+        isVlanInterface) {
+      return false;
+    }
+    if (RegExp(
+      r'^(wg|tun|tap|tailscale|zt|docker|veth|virbr|br-)',
+    ).hasMatch(lower)) {
+      return false;
+    }
+    final normalizedType = (type ?? '').toLowerCase();
+    return !const {
+      'loopback',
+      'wireguard',
+      'vpn',
+      'tailscale',
+    }.contains(normalizedType);
+  }
 }
 
 class FirewallaLink {
