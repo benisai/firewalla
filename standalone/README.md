@@ -2,6 +2,12 @@
 
 **[Start here for a fresh two-NIC firewall](../INSTALL.md)**
 
+## Phase 15 — WAN, interfaces and VPN routing
+
+Use `sudo bash install-firewalla-ubuntu.sh --phase15` on a confirmed Phase 14 router. Features start off.
+- [x] 15A — [Public address changes and double NAT diagnostics](../CHG-NOTES/phase-15a.md)
+- [ ] 15A — Verify direct and nested NAT, failed lookup, change notification and disabling probes on Ubuntu.
+
 ## Phase 14 — DNS and LAN services
 
 Use `sudo bash install-firewalla-ubuntu.sh --phase14` on a confirmed Phase 13 router. Features start off.

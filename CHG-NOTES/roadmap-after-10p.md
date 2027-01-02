@@ -51,7 +51,7 @@ hardware, stability, recovery and release checks open.
 
 | Item | Proposed integration | Original code to review |
 | --- | --- | --- |
-| 15A | Compare WAN and upstream address observations, report uncertainty when unavailable and notify on changes. Make external probes explicit. | [PublicIPSensor](../sensor/PublicIPSensor.js), [DoubleNatPlugin](../sensor/DoubleNatPlugin.js) |
+| [15A ✓](phase-15a.md) | Compare WAN and upstream address observations, report uncertainty when unavailable and notify on changes. Make external probes explicit. | [PublicIPSensor](../sensor/PublicIPSensor.js), [DoubleNatPlugin](../sensor/DoubleNatPlugin.js) |
 | 15B | Add PPPoE to WAN selection. Protect credentials and test reconnect and installer rollback. | [PPPoE interface](../firerouter/plugins/interface/pppoe_intf_plugin.js) |
 | 15C | Extend [standby WAN](../standalone/standby.js) with weighted paths. Test connection affinity, DNS, policy routes and failure of either link. | [FireRouter routing](../firerouter/plugins/routing/routing_plugin.js) |
 | 15D | Offer bridges and bonds where spare ports exist. Check VLAN membership, management reachability and recovery. | [Bridge](../firerouter/plugins/interface/bridge_intf_plugin.js), [bond](../firerouter/plugins/interface/bond_intf_plugin.js) |

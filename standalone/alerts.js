@@ -28,6 +28,11 @@ function observe(previous, snapshot, now, prefs, traffic) {
   if (snapshot.zeek || state.zeek !== undefined)
     health('zeek','Zeek monitoring',snapshot.zeek?.state==='running');
 
+  if (require('node:net').isIPv4(snapshot.publicAddress)) {
+    if (state.publicAddress&&state.publicAddress!==snapshot.publicAddress)
+      emit('ALARM_PUBLIC_IP_CHANGE','Public IPv4 changed from '+state.publicAddress+' to '+snapshot.publicAddress,'Primary WAN');
+    state.publicAddress=snapshot.publicAddress;
+  }
   const policy = snapshot.policies;
   if (snapshot.quotaUsage) {
     const levels={};
@@ -172,7 +177,7 @@ function openAlerts(file,eveFile) {
     const checkpoint=JSON.parse(old||'{}');
     if (starting) for (const e of Object.values(checkpoint.presence||{})) e.at=0;
     starting=false;
-    const {state,events}=observe(checkpoint,snapshot,now,prefs,traffic);
+    const {state,events}=observe(checkpoint,{...snapshot,publicAddress:require('./public-ip').latest().address},now,prefs,traffic);
     events.push(...insights.suricata(state,snapshot,now,eveFile));
     const data=JSON.stringify(state);
     expire.run(now-retention);
