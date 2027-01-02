@@ -47,8 +47,8 @@ Rebuilt with the repository helper:
 ./scripts/build_apk_from_copy.sh debug --apk-test
 ```
 
-Updated output:
-`APK-TEST/openwalla-test-v1.0.604-arm64-v8a.apk`
+Updated output (version bumped to `1.0.605+507`):
+`APK-TEST/openwalla-test-v1.0.605-arm64-v8a.apk`
 (and `dist/apk/openwalla-debug-*.apk`).
 
 ## Login tips

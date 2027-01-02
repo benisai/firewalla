@@ -385,6 +385,9 @@ local/no-cloud.
 ## How we will execute it
 
 1. **Stay on `deekseekv4.1-Flash-1214`** and commit/push each phase.
+   Bump the `version:` in `openwalla-APK/pubspec.yaml` before every commit
+   (version name + build number) and rebuild the test APK with
+   `./scripts/build_apk_from_copy.sh debug --apk-test`.
 2. **Keep all screens and UI files**; do not delete UI to simplify the port.
 3. **Add Firewalla client/API/models first**, behind the existing screen state.
 4. **Port `AppState`/services domain by domain**, preserving screen-facing
