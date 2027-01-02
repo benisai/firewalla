@@ -97,6 +97,7 @@ case "${1:-}" in
         fail 'Check software update recovery state'
     fi
     prepared
+    if [[ -f /etc/firewalla/services/packages.tsv ]]; then bash "$checks/service-upgrade.sh" audit /run; fi
     NODE_PATH="$app/firerouter/node_modules" FIREWALLA_STANDALONE=1 \
       unshare --net bin/node --no-addons standalone/check-runtime.js full
     if [[ -f /etc/firewalla/vlans.json ]]; then

@@ -2,6 +2,7 @@
 const fs=require('node:fs');
 const {spawn,execFileSync}=require('node:child_process');
 const run=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:12000,stdio:'pipe'}).trim();
+const health=require('./service-health');
 const services={vpn1:require('./vlan-vpn').service(1),vpn2:require('./vlan-vpn').service(2),vpn3:require('./vlan-vpn').service(3),ports:require('./port-lan'),balance:require('./balance'),pppoe:require('./pppoe'),publicip:require('./public-ip'),radius:require('./radius-local'),guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
 const file=id=>'/etc/firewalla/service-'+id+'.json';
 const dir=id=>'/run/firewalla-extra-'+id+'/';
@@ -20,8 +21,9 @@ function link(ctx,name) {
 function describe(id,ctx) {
   const svc=services[id],state=read(file(id),{revision:0,enabled:false});
   const live=read(dir(id)+'status',null);
+  const fresh=live&&live.revision===state.revision&&Math.abs(Date.now()-live.checkedAt)<45000;
   return {id,...svc.form(ctx),state:svc.public?svc.public(state):state,
-    status:state.enabled?live?.message||'Unavailable · check the service journal':'Off',healthy:!!live?.healthy};
+    status:state.enabled?(fresh?live.message:'Unavailable or stale · check the service journal'):'Off',healthy:!!(fresh&&live.healthy&&live.verified)};
 }
 function handle(input) {
   const ctx=context();
@@ -84,7 +86,9 @@ function audit() {
     const state=read(file(id),{});
     if (!state.enabled) continue;
     const live=read(dir(id)+'status',null);
-    if (!live) throw Error(id+' service unavailable');
+    if (!live||!live.verified||live.revision!==state.revision||!(Math.abs(Date.now()-live.checkedAt)<45000))
+      throw Error(id+' service unavailable or stale');
+    run('/usr/bin/systemctl','is-active','--quiet',unit(id));
     for (const [table,...args] of svc.rules(state,ctx,live)) {
       if (table==='filter') filter.push(args);
       else ipt(table,'-C',args);
@@ -95,10 +99,22 @@ function audit() {
 function start(id) {
   const svc=services[id],s=read(file(id),{}),ctx=context(),root=dir(id);
   if (!s.enabled) return run('/usr/bin/systemd-notify','--ready');
+  for (const lan of [s.lan,s.other]) {
+    const l=ctx.links.find(l=>l.lan===lan);
+    if (l?.vid&&!fs.existsSync(l.root+'.ready')) throw Error('Waiting for routed VLAN '+lan);
+  }
   const child=svc.launch(s,ctx,root,spawn);
   let last;
   function update() {
-    const live=svc.health(s,root,run),rules=svc.rules(s,ctx,live);
+    const live=svc.health(s,root,run);
+    live.verified=health.verify(id,s,ctx,child,run);
+    live.revision=s.revision;
+    live.checkedAt=Date.now();
+    if (!live.verified) {
+      if (last===undefined) return false;
+      throw Error(id+' listener or multicast path disappeared');
+    }
+    const rules=svc.rules(s,ctx,live);
     if (JSON.stringify(rules)!==last) {
       reset(id);
       save(root+'rules',rules);
@@ -107,9 +123,15 @@ function start(id) {
     }
     svc.ready?.(live,s);
     save(root+'status',live);
+    return true;
   }
   child?.once('exit',()=>process.exit(1));
-  setTimeout(()=>{update();run('/usr/bin/systemd-notify','--ready');setInterval(update,10000);},700);
+  function ready() {
+    if (!update()) return setTimeout(ready,400);
+    run('/usr/bin/systemd-notify','--ready');
+    setInterval(update,10000);
+  }
+  setTimeout(ready,700);
 }
 module.exports={handle,link,audit,referenced};
 if (require.main===module) {

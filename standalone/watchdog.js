@@ -69,6 +69,8 @@ function evaluate(snapshot,previous,now) {
 
 function tick({exec=run,capture=health,load,save,now,log=console.log}) {
   const report=evaluate(sample(exec,capture),load(),now);
+  if (require.main===module)
+    report.warnings.push(...(attempt(()=>require('./service-health').warnings())||['Optional service status unavailable']));
   // Persist the budget before issuing even a failed systemd request.
   save(report);
   for (const msg of report.warnings) log(msg);

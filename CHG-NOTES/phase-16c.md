@@ -1,0 +1,9 @@
+# 16C — Verify optional service health, startup order, upgrade and rollback. Include package and unit changes, dependency provenance and the pinned legacy bundle review.
+
+Optional listeners must bind before readiness. The supervisor checks the child PID and IPv4 endpoint for guest HTTP, RADIUS, mDNS, time and spare LAN DNS, and both multicast interfaces for IPTV. VLAN dependencies must be ready. Status carries a configuration revision and timestamp. Watchdog warnings are report-only for these routing-dependent services. A bound socket does not prove authentication or client connectivity.
+
+The installer snapshots managed optional units, links, resolver configuration, package inventory and active instances before updates. It restarts active instances after the code swap. A caught failure restores those files and restarts previously active instances when needed. Guest sessions may reset. Added packages and distribution listener masks stay in place to avoid automatic removal or opening unmanaged listeners. Review APT history, keep a host snapshot for full OS rollback and review package drift flagged by --audit. Package records are in /etc/firewalla/services/packages.tsv.
+
+Gold review retained 17fb6b5903d32dec3a04b3ac0f8119ec52596c30. The pinned digest matched 8,337 entries and 555 packages with four native add-ons disabled. The maintainer-only advisory refresh reported 61 flagged package entries including all eight direct dependencies (11 critical, 29 high, 17 moderate, 4 low). This is inventory-level evidence. Review runtime reachability and remediation before release. The installer does not send this inventory online.
+
+Live check — listener failure, boot ordering, stale health, interrupted upgrade, restored units, package provenance and full OS snapshot recovery on Ubuntu.

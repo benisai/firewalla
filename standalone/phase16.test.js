@@ -44,3 +44,29 @@ test('16B failed edit reverses completed network operations in dependency order'
     (_,n)=>{if(n===3)throw Error('reject');actions.push(n);}),/reapplied/);
   assert.deepEqual(actions,[1,2,-2,-1]);
 });
+const health=require('./service-health');
+test('16C readiness needs the expected service process and endpoint',()=>{
+  const ctx={links:[{lan:'eth1',gateway:'10.0.0.1'}]};
+  const text='udp UNCONN 0 0 10.0.0.1:1812 0.0.0.0:* users:(("freeradius",pid=56,fd=4))';
+  const matches=(id,lines,pid)=>health.bindings(id,{lan:'eth1'},ctx,lines,pid);
+  assert.ok(matches('radius',text,56));
+  assert.ok(!matches('radius',text,5));
+  assert.ok(!matches('radius',text.replace('10.0.0.1','0.0.0.0'),56));
+  assert.ok(!matches('guest',text,56));
+});
+test('16C supervisor separates unavailable, stale and degraded from ready',()=>{
+  const config={enabled:true,revision:2},status={checkedAt:1,verified:true,healthy:true,revision:2};
+  const sample=(now,s)=>health.warnings(now,p=>p.endsWith('service-radius.json')?config:p.endsWith('radius/status')?s:null);
+  assert.deepEqual(sample(2,status),[]);
+  assert.match(sample(50000,status)[0],/stale/);
+  assert.match(sample(2,{...status,revision:1})[0],/stale/);
+  assert.match(sample(2,{...status,verified:false})[0],/degraded/);
+});
+test('16C upgrade snapshots before package changes and restores before worker recovery',()=>{
+  const fs=require('node:fs'),sh=fs.readFileSync('standalone/install-ubuntu.sh','utf8');
+  const start=sh.indexOf('trap rollback_devices EXIT');
+  assert.ok(start>0&&sh.indexOf('service-upgrade.sh" snapshot')>start);
+  assert.ok(sh.indexOf('service-upgrade.sh" snapshot')<sh.indexOf('bash "$work/app/standalone/install-services.sh"'));
+  assert.ok(sh.indexOf('service-upgrade.sh" restore')<start);
+  require('node:child_process').execFileSync('bash',['-n','standalone/service-upgrade.sh']);
+});

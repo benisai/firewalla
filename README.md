@@ -214,7 +214,7 @@ Start with the [deployment findings and closure tests](CHG-NOTES/upstream-audit-
 
 - [x] 16A — [Compare live firewall rules, routes, DNS paths and kill switches against configured policy on the primary LAN, VLANs, guest, bridge, bond and VPN. Test both IP families and reconnects.](CHG-NOTES/phase-16a.md)
 - [x] 16B — [Add versioned network and optional service backup, restore preview, interface remapping and a separate secret recovery procedure. Complete the 11D replacement-router drill.](CHG-NOTES/phase-16b.md)
-- [ ] 16C — Verify optional service health, startup order, upgrade and rollback. Include package and unit changes, dependency provenance and the pinned legacy bundle review.
+- [x] 16C — [Verify optional service health, startup order, upgrade and rollback. Include package and unit changes, dependency provenance and the pinned legacy bundle review.](CHG-NOTES/phase-16c.md)
 - [ ] 16D — Add optional local HTTPS, management source restrictions, secure session handling and a tested recovery path. Keep HTTP available for existing lab setups.
 
 ### Phase 17 — Local policy, DNS and visibility

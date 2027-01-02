@@ -9,6 +9,8 @@ Use `sudo bash install-firewalla-ubuntu.sh --phase16` on a confirmed Phase 15 ro
 - [ ] 16A — Verify primary LAN, VLAN, guest, bridge, bond, both VPN families, DNS resolution, reconnects and cold boot.
 - [x] 16B — [Add versioned network and optional service backup, restore preview, interface remapping and a separate secret recovery procedure. Complete the 11D replacement-router drill.](../CHG-NOTES/phase-16b.md)
 - [ ] 16B — Verify restore on an isolated replacement, deliberately fail one edit, verify rollback, reissue secrets, reboot and record 11D evidence.
+- [x] 16C — [Verify optional service health, startup order, upgrade and rollback. Include package and unit changes, dependency provenance and the pinned legacy bundle review.](../CHG-NOTES/phase-16c.md)
+- [ ] 16C — Verify listener failure, boot ordering, stale health, interrupted upgrade, restored units, package provenance and full OS snapshot recovery on Ubuntu.
 
 ## Phase 15 — WAN, interfaces and VPN routing
 

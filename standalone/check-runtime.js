@@ -76,6 +76,9 @@ async function check() {
   require('./vpn-routing');
   require('./openvpn');
   require('./standby');
+  require('./services');
+  require('./path-audit');
+  require('./network-recovery');
   require('./policy-routing');
   require('./main');
   require('./monitor');
