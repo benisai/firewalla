@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const {spawn,execFileSync}=require('node:child_process');
 const run=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:12000,stdio:'pipe'}).trim();
-const services={publicip:require('./public-ip'),radius:require('./radius-local'),guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
+const services={pppoe:require('./pppoe'),publicip:require('./public-ip'),radius:require('./radius-local'),guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
 const file=id=>'/etc/firewalla/service-'+id+'.json';
 const dir=id=>'/run/firewalla-extra-'+id+'/';
 const unit=id=>'firewalla-extra@'+id+'.service';
@@ -101,6 +101,7 @@ function start(id) {
       for (const [table,...args] of rules) ipt(table,'-I',args);
       last=JSON.stringify(rules);
     }
+    svc.ready?.(live);
     save(root+'status',live);
   }
   child.once('exit',()=>process.exit(1));
@@ -110,6 +111,6 @@ module.exports={handle,link,audit,referenced};
 if (require.main===module) {
   const [action,id]=process.argv.slice(2);
   if (!Object.hasOwn(services,id)) throw Error('Unknown LAN service');
-  if (action==='stop') reset(id);
+  if (action==='stop') {services[id].reset?.();reset(id);}
   else start(id);
 }

@@ -7,6 +7,8 @@
 Use `sudo bash install-firewalla-ubuntu.sh --phase15` on a confirmed Phase 14 router. Features start off.
 - [x] 15A — [Public address changes and double NAT diagnostics](../CHG-NOTES/phase-15a.md)
 - [ ] 15A — Verify direct and nested NAT, failed lookup, change notification and disabling probes on Ubuntu.
+- [x] 15B — [PPPoE WAN setup with connectivity checks and rollback](../CHG-NOTES/phase-15b.md)
+- [ ] 15B — Verify ISP login, bad password, reconnect, MTU, fallback, SSH reachability and rollback with a real PPPoE concentrator.
 
 ## Phase 14 — DNS and LAN services
 

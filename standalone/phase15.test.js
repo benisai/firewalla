@@ -14,3 +14,14 @@ test('WAN diagnostics distinguish unknown, upstream NAT, carrier NAT and direct 
   assert.equal(next.events.length,1);
   assert.equal(observe(next.state,{...sample,publicAddress:'1.1.1.1'},now).events.length,0);
 });
+test('PPPoE reuses quoted FireRouter template, keeps management default and runs policy before accept',()=>{
+  const p=require('./pppoe'),ctx={wan:'eth0',links:[{lan:'eth1',network:'10.0.0.0/24'}]};
+  const s=p.validate({wan:'eth0',mtu:'1492'},ctx);
+  assert.throws(()=>p.validate({...s,wan:'eth1'},ctx));
+  const conf=p.render(s,"a'b",'$&','pppoe.so');
+  assert.ok(conf.includes("user 'a\\'b'")&&conf.includes("password '$&'"));
+  assert.match(conf,/nodefaultroute/);
+  assert.doesNotMatch(conf,/usepeerdns|ktune/);
+  assert.throws(()=>p.render(s,'foo','a\nplugin bad','pppoe.so'));
+  assert.equal(p.rules(s,ctx)[0].at(-1),'FIREWALLA_POLICY');
+});

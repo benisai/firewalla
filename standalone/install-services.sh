@@ -13,6 +13,10 @@ install_package() {
     apt-get install -y --no-remove --no-install-recommends "$package"
   fi
 }
+if ! command -v pppd >/dev/null; then
+  apt-get update
+  apt-get install -y --no-install-recommends --no-remove ppp
+fi
 install_package freeradius freeradius.service
 install_package igmpproxy igmpproxy.service
 install_package avahi-daemon avahi-daemon.service avahi-daemon.socket
@@ -32,6 +36,6 @@ mv /etc/unbound/openwalla.{new,conf}
 install -m 0644 standalone/firewalla-unbound.service "$units/"
 install -m 0644 standalone/firewalla-extra@.service "$units/"
 systemctl daemon-reload
-for service in time publicip radius guest iptv mdns; do
+for service in time pppoe publicip radius guest iptv mdns; do
   systemctl add-wants firewalla-network.service "firewalla-extra@$service.service"
 done
