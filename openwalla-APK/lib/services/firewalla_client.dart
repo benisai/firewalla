@@ -39,6 +39,12 @@ class FirewallaClient {
 
   String get _authority => Uri.parse(router.baseUrl).authority;
 
+  String get _origin {
+    final address = router.address.trim().replaceAll(RegExp(r'/+$'), '');
+    final scheme = _useHttps ? 'https' : 'http';
+    return Uri.parse('$scheme://$address').origin;
+  }
+
   Uri _uri(String path) {
     final address = router.address.trim().replaceAll(RegExp(r'/+$'), '');
     final scheme = _useHttps ? 'https' : 'http';
@@ -58,6 +64,9 @@ class FirewallaClient {
   Options _options({bool post = false}) {
     final headers = <String, dynamic>{
       'Accept': 'application/json',
+      // The Firewalla LAN/WAN web proxy requires a same-origin POST and the
+      // FireApi backend rejects a mismatched Origin header.
+      'Origin': _origin,
       if (post) 'Content-Type': 'application/json',
       if (post) 'X-Firewalla': '1',
       if (_sessionCookie != null) 'Cookie': _sessionCookie!,
@@ -73,8 +82,13 @@ class FirewallaClient {
 
   bool _isCertificateError(DioException error) {
     final inner = error.error;
-    return inner is HandshakeException ||
-        error.message?.contains('CERTIFICATE_VERIFY_FAILED') == true;
+    final detail = inner is HandshakeException
+        ? inner.message
+        : inner?.toString() ?? '';
+    final text = '${error.message ?? ''} $detail'.toLowerCase();
+    return text.contains('certificate') ||
+        text.contains('cert_') ||
+        text.contains('verify failed');
   }
 
   Future<void> login({BuildContext? context}) async {
@@ -101,6 +115,22 @@ class FirewallaClient {
         try {
           await _loginWithCurrentProtocol();
           return;
+        } on FirewallaAuthException {
+          rethrow;
+        } catch (_) {
+          _useHttps = previous;
+        }
+      } else {
+        // Firewalla's LAN dashboard is HTTP on port 80. If the user entered
+        // an https:// address (or an old profile was saved as HTTPS), retry
+        // the plain HTTP endpoint instead of failing on connection refusal.
+        final previous = _useHttps;
+        _useHttps = false;
+        try {
+          await _loginWithCurrentProtocol();
+          return;
+        } on FirewallaAuthException {
+          rethrow;
         } catch (_) {
           _useHttps = previous;
         }
@@ -118,16 +148,32 @@ class FirewallaClient {
     );
     if (response.statusCode == 204 || response.statusCode == 200) {
       final rawCookies = response.headers.map['set-cookie'] ?? const <String>[];
-      final match = RegExp(r'firewalla_session=([^;]+)')
-          .firstMatch(rawCookies.join(','));
+      // Direct FireApi uses firewalla_session; the LAN/WAN web proxy rewrites
+      // it to firewalla_lan_session / firewalla_wan_session and expects that
+      // cookie name on subsequent requests.
+      final match = RegExp(
+        r'(firewalla_(?:lan_|wan_)?session)=([^;]+)',
+      ).firstMatch(rawCookies.join(','));
       if (match == null) {
         throw const FirewallaApiException(500, 'Session cookie was not returned.');
       }
-      _sessionCookie = 'firewalla_session=${match.group(1)}';
+      _sessionCookie = '${match.group(1)}=${match.group(2)}';
       return;
     }
     if (response.statusCode == 401) {
       throw const FirewallaAuthException();
+    }
+    if (response.statusCode == 403) {
+      throw const FirewallaApiException(
+        403,
+        'The Firewalla router refused the login request. Use the LAN gateway address (for example http://192.168.1.1) and make sure Firewalla local web access is enabled.',
+      );
+    }
+    if (response.statusCode == 404) {
+      throw const FirewallaApiException(
+        404,
+        'Firewalla local API was not found at this address. Enter the LAN gateway address without a port.',
+      );
     }
     throw FirewallaApiException(
       response.statusCode ?? 0,

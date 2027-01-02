@@ -15,3 +15,5 @@ Phase-by-phase notes for the Firewalla-only Openwalla APK update.
 - [Phase 11 — Verification and build status](phase-11-verification.md)
 
 The roadmap lives at [`../roadmap.md`](../roadmap.md).
+
+- [Fix — Firewalla LAN web login](fix-firewalla-lan-login.md)

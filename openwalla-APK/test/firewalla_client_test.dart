@@ -109,4 +109,89 @@ void main() {
     );
     expect(client.isAuthenticated, isFalse);
   });
+
+  test('HTTPS preference falls back to the plain HTTP LAN endpoint', () async {
+    final client = FirewallaClient(
+      FirewallaRouter(
+        id: 'https-pref',
+        name: 'Test router',
+        address: '127.0.0.1:${server.port}',
+        adminKey: 'secret',
+        useHttps: true,
+      ),
+    );
+    await client.login();
+    expect(client.isAuthenticated, isTrue);
+    expect(client.useHttps, isFalse);
+  });
+
+  test('login through LAN web proxy keeps lan session cookie and Origin', () async {
+    late String? seenCookie;
+    late String? seenOrigin;
+    late String? seenLogoutCookie;
+    final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final origin = 'http://127.0.0.1:${proxy.port}';
+    proxy.listen((request) async {
+      final body = await utf8.decoder.bind(request).join();
+      if (request.uri.path == '/v1/session' && request.method == 'POST') {
+        seenOrigin = request.headers.value('origin');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        if (data['key'] == 'secret' &&
+            seenOrigin == origin &&
+            request.headers.value('x-firewalla') == '1') {
+          request.response.statusCode = 204;
+          request.response.headers.add(
+            'set-cookie',
+            'firewalla_lan_session=lan123; Path=/; HttpOnly; SameSite=Strict',
+          );
+        } else {
+          request.response.statusCode = 403;
+        }
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/dashboard/json/stats.json') {
+        if (request.headers.value('cookie') != 'firewalla_lan_session=lan123') {
+          request.response.statusCode = 401;
+        } else {
+          seenCookie = request.headers.value('cookie');
+          request.response.statusCode = 200;
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(jsonEncode({'devices': []}));
+        }
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/v1/session/logout') {
+        seenLogoutCookie = request.headers.value('cookie');
+        request.response.statusCode = 204;
+        await request.response.close();
+        return;
+      }
+      request.response.statusCode = 404;
+      await request.response.close();
+    });
+    addTearDown(() => proxy.close(force: true));
+
+    final client = FirewallaClient(
+      FirewallaRouter(
+        id: 'lan-proxy',
+        name: 'Firewalla LAN proxy',
+        address: '127.0.0.1:${proxy.port}',
+        adminKey: 'secret',
+        useHttps: false,
+      ),
+    );
+    await client.login();
+    expect(client.isAuthenticated, isTrue);
+    expect(seenOrigin, origin);
+
+    final stats = await FirewallaApi(client).stats();
+    expect(stats['devices'], isEmpty);
+    expect(seenCookie, 'firewalla_lan_session=lan123');
+
+    await client.logout();
+    expect(seenLogoutCookie, 'firewalla_lan_session=lan123');
+    expect(client.isAuthenticated, isFalse);
+  });
 }
