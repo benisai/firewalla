@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const {spawn,execFileSync}=require('node:child_process');
 const run=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:12000,stdio:'pipe'}).trim();
-const services={vpn1:require('./vlan-vpn').service(1),ports:require('./port-lan'),balance:require('./balance'),pppoe:require('./pppoe'),publicip:require('./public-ip'),radius:require('./radius-local'),guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
+const services={vpn1:require('./vlan-vpn').service(1),vpn2:require('./vlan-vpn').service(2),vpn3:require('./vlan-vpn').service(3),ports:require('./port-lan'),balance:require('./balance'),pppoe:require('./pppoe'),publicip:require('./public-ip'),radius:require('./radius-local'),guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
 const file=id=>'/etc/firewalla/service-'+id+'.json';
 const dir=id=>'/run/firewalla-extra-'+id+'/';
 const unit=id=>'firewalla-extra@'+id+'.service';
@@ -31,6 +31,7 @@ function handle(input) {
     return {error:'Unsupported service or network trial in progress'};
   const svc=services[id],old=read(file(id),{revision:0,enabled:false});
   if (revision!==old.revision) return {error:'Refresh services first'};
+  if (svc.inUse?.()) return {error:'Remove this VPN from fallback selections before editing'};
   let next;
   try {
     if (enabled&&['balance','pppoe'].includes(id)&&read(file(id==='balance'?'pppoe':'balance'),{})?.enabled)

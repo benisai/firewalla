@@ -15,6 +15,8 @@ Use `sudo bash install-firewalla-ubuntu.sh --phase15` on a confirmed Phase 14 ro
 - [ ] 15D — Verify carrier and STP, LACP negotiation, bond failover, lease, isolation, management continuity and teardown on four-port hardware.
 - [x] 15E — [VPN routing and DNS selection by VLAN with IPv6 and kill switch checks](../CHG-NOTES/phase-15e.md)
 - [ ] 15E — Verify boot and tunnel failure captures on IPv4 and IPv6, both DNS modes, policy enforcement, kill switch and recovery.
+- [x] 15F — [Multiple active outbound VPN profiles with independent routing and failover](../CHG-NOTES/phase-15f.md)
+- [ ] 15F — Verify independent public IPs and DNS on three VLANs, primary loss, failback, both down, restart and packet captures on both IP families.
 
 ## Phase 14 — DNS and LAN services
 

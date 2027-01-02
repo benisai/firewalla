@@ -69,3 +69,18 @@ test('VLAN WireGuard uses strict declarative profiles and routes both families',
   assert.match(spec.lines[1],/-o fwout1/);
   assert.equal(spec.lines.at(-1),'-A FW6_ROUTE -j DROP');
 });
+test('VPN failover moves DNS and routes to the configured peer only, leaving the owning table independent',()=>{
+  const s={slot:1,lan:'fwv33',strict:true,dual:true,backup:3,dns:'10.1.0.1',backupDns:'10.3.0.1'};
+  assert.equal(vlanVPN.select(s,()=>true).target,1);
+  assert.equal(vlanVPN.select(s,n=>n===2),null);
+  assert.throws(()=>vlanVPN.select({...s,backup:1},()=>true));
+  const alternate=vlanVPN.select(s,n=>n===3);
+  assert.match(vlanVPN.guard(alternate,true),/fwout3/);
+  assert.match(vlanVPN.guard(alternate,true),/dnat ip to 10.3.0.1/);
+  const rows=vlanVPN.routes(alternate);
+  assert.ok(rows.every(r=>r.includes('30601')));
+  assert.ok(rows.filter(r=>r.includes('route')).every(r=>r.includes('fwout3')));
+  const rules=vlanVPN.service(1).rules(s,{links:[{lan:s.lan,network:'10.33.0.0/24'}]});
+  assert.equal(rules.filter(row=>row.includes('FIREWALLA_POLICY')).length,2);
+  assert.ok(!JSON.stringify(rules).includes('fwout2'));
+});
