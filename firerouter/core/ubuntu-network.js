@@ -120,6 +120,8 @@ function down() {
     catch (err) { console.error('NAT cleanup failed:',err.message); }
   }
   if (fs.existsSync('/etc/firewalla/addressing.json')) require('../../standalone/addressing').lifecycle(false);
+  // Keep inbound blocks until port forwards have been dismantled.
+  require('../../standalone/geo-inbound').cleanup();
   for (const file of ['active.json', 'pending.json', 'dnsmasq.conf', 'policies.json'])
     fs.rmSync(dir + '/' + file, {force:true});
   if (!fs.existsSync(journal)) return;

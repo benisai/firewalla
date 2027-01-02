@@ -64,7 +64,7 @@ function restricted({custom={items:[]},groups={items:[]}}) {
     if (r.disabled||r.action!=='block'||['ip','port'].includes(r.type)) continue;
     // The firewall-wide GeoIP list is IPv4 only. It must never turn into
     // a blanket IPv6 denial or be treated as a device MAC.
-    if (r.scope==='firewall' && ['country','region'].includes(r.type)) continue;
+    if ((r.scope==='firewall'||r.direction==='inbound') && ['country','region'].includes(r.type)) continue;
     const members=r.scope.startsWith('tag:')?groups.items.find(g=>'tag:'+g.uid===r.scope)?.members||[]:[r.scope];
     for (const mac of members) macs.add(mac);
   }

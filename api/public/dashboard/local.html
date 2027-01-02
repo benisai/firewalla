@@ -1104,13 +1104,16 @@
     </section>
 
   <section class="panel" data-pages="geo" hidden>
-    <h2>Outbound protection</h2>
+    <h2>Geographic protection</h2>
     <div class="bar" id="geoFields">
       <label>Apply to<select id="geoScope"></select></label>
+      <label>Direction<select id="geoDirection"><option value="outbound">Outbound</option><option value="inbound">Inbound</option><option value="bidirection">Both directions</option></select></label>
       <label>Block by<select id="geoType"><option value="country">Country or territory</option><option value="region">Region</option></select></label>
     </div>
     <label class="queueSwitch"><strong id="geoState">Protection off</strong><input id="geoPower" type="checkbox" role="switch" aria-label="Enable selected geographic list"></label>
     <small id="geoCoverage"></small>
+    <p id="geoDirections" class="historyHelp"></p>
+    <p id="geoPending" role="status" hidden></p>
     <p role="status" id="geoResult"></p>
   </section>
   <section class="panel" data-pages="geo" id="geoEditor" hidden>
@@ -1127,7 +1130,7 @@
     <div id="geoHits"></div>
     <p><span id="geoRelease"></span> · <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a></p>
     <details><summary>GeoIP data and rule priority</summary>
-      <p>The firewall checks daily for monthly releases. Lookups stay local. VPNs, shared hosting and unmapped addresses can affect results. Device rules take priority over groups, then firewall rules. At equal priority, allow wins. Country and region lists work independently.</p>
+      <p>The firewall checks daily for monthly releases. Lookups stay local. VPNs, shared hosting and unmapped addresses can affect results. For outbound traffic, device rules take priority over groups, then firewall rules. Inbound blocks apply independently of outbound exceptions. At equal priority, allow wins. Country and region lists work independently.</p>
       <a href="#/rules">Inspect individual rules and check a connection →</a>
     </details>
   </section>
@@ -1144,7 +1147,7 @@
   </dialog>
 
   <section data-pages="rules" data-section="Live rules" data-icon="rules" class="panel" id="liveRules">
-    <div class="bar"><h2>Live outbound rules</h2><button class="primary" id="newRule">New rule</button></div>
+    <div class="bar"><h2>Live rules</h2><button class="primary" id="newRule">New rule</button></div>
     <p>Device rules take priority over group rules. At the same level, allow wins. Pauses, quarantine, DNS protections and administrator rules still apply.</p>
     <p><a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a></p>
     <details id="connectionCheck">
@@ -1195,6 +1198,7 @@
       <label>Applies to<select id="ruleScope" required></select></label>
       <label>Action<select id="ruleAction"><option value="block">Block</option><option value="allow">Allow</option></select></label>
       <label>Match<select id="ruleType"><option value="app">Application</option><option value="category">Category</option><option value="country">Country or territory</option><option value="region">Region</option><option value="domain">Exact hostname</option><option value="ip">IPv4 address or subnet</option><option value="port">Port on any destination</option></select></label>
+      <label id="ruleDirectionLabel" hidden>Direction<select id="ruleDirection"><option value="outbound">Outbound</option><option value="inbound">Inbound</option><option value="bidirection">Both directions</option></select></label>
       <label id="catalogLabel" hidden><span id="catalogType">Application</span><select id="catalogTarget"></select></label>
       <p id="catalogHelp" hidden></p>
       <label id="targetLabel">Destination<input id="ruleTarget" maxlength="253" autocomplete="off"></label>

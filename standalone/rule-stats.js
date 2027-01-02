@@ -10,8 +10,10 @@ const runtime='/run/firewalla-network/';
 
 // One identity across group members, DNS expansions, protocols and pauses.
 // Editing the meaning of a rule starts a new series. No user text enters a tag.
-function identity({uid,scope,action,type,target,protocol,port}) {
-  return createHash('sha256').update(JSON.stringify([uid,scope,action,type,target,protocol,port])).digest('hex').slice(0,16);
+function identity({uid,scope,action,type,target,protocol,port,direction}) {
+  const fields=[uid,scope,action,type,target,protocol,port];
+  if (direction&&direction!=='outbound') fields.push(direction);
+  return createHash('sha256').update(JSON.stringify(fields)).digest('hex').slice(0,16);
 }
 
 // Only counter-bearing verdicts carry a comment. The preceding LOG action
@@ -21,7 +23,7 @@ function instrument(input,sample,epoch=randomBytes(6).toString('hex')) {
   if (sample) input=input.replace(/^(-A FIREWALLA_POLICY (?!.*--comment ow_).*?)-j DROP$/gm,
     (line,match)=>match+'-m hashlimit --hashlimit-name owpolicy --hashlimit-upto 12/minute --hashlimit-burst 3'+
       ' -j LOG --log-level debug --log-prefix OWB:policy:\n'+line);
-  return input.replace(/^(-A FIREWALLA_POLICY .+?)-m comment --comment ow_([a-f0-9]{16}) (-j (?:DROP|RETURN))$/gm,
+  return input.replace(/^(-A (?:FIREWALLA_POLICY|FW_GEO_IN) .+?)-m comment --comment ow_([a-f0-9]{16}) (-j (?:DROP|RETURN))$/gm,
     (_,match,id,verdict)=>{
       const line=match+'-m comment --comment ow_'+id+'_'+epoch+' '+verdict;
       if (!sample) return line;
@@ -131,10 +133,14 @@ function collect(state,reset,execute=run,now=Date.now()/1000,dir=runtime) {
   if (fs.existsSync(dir+'ipv6.json'))
     sets.v6=counters(read('ip6tables','FW6_POLICY'),fs.statSync(dir+'ipv6.json').mtimeMs);
   let logs=new Map();
-  const changed=[...sets.v4].some(([id,total])=>{
-    const old=previous.rows?.[id]?.v4;
+  if (state.items.some(r=>!r.disabled && ['inbound','bidirection'].includes(r.direction))) {
+    try { sets.inbound=counters(execute('/usr/sbin/iptables',['-w','2','-t','mangle','-nvxL','FW_GEO_IN'])); }
+    catch { /* The first activation has no inbound chain yet. */ }
+  }
+  const changed=Object.entries(sets).some(([family,totals])=>[...totals].some(([id,total])=>{
+    const old=previous.rows?.[id]?.[family];
     return total.packets && (old?.epoch!==total.epoch || old.packets!==total.packets);
-  });
+  }));
   if (changed) {
     try {
       logs=samples(execute('/usr/bin/journalctl',['-k','--no-pager','-o','json','--since=-3min','-n','1024','--grep=^OWR:']));

@@ -45,6 +45,7 @@ function trace(q,state,manual,now=Date.now()) {
   const groups=state.groups||{items:[]},cache=state.addresses||{};
   let country;
   for (const r of rules.orderedRules(state.custom||rules.empty,groups,validMac)) {
+    if (rules.direction(r)==='inbound') continue;
     if ((!r.members.includes(null) && !r.members.includes(mac)) || !service(r.protocol,r.port)) continue;
     const group=r.tag && groups.items.find(g=>'tag:'+g.uid===r.tag[0]);
     const source='Rule #'+r.uid+' · '+(group?group.name:r.members.includes(null)?'Firewall':'Device');

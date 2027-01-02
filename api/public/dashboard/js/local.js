@@ -1758,12 +1758,26 @@ function ruleScopes() {
 // separate from the live status so polling cannot silently rebase an edit.
 const firewallLabel='Firewall · All devices';
 let geoDraft, geoSelection;
+const geoDirection=el('geoDirection');
+const directionName={outbound:'Outbound',inbound:'Inbound',bidirection:'Both directions'};
+const geoWay=r=>r.direction||'outbound';
+function geoHelp(scope,direction) {
+  const firewall=scope==='firewall';
+  const help=[];
+  if (direction!=='inbound') help.push(firewall?'Outbound IPv4 destinations for all LANs and VLANs.':
+    'Outbound IPv4 destinations. The existing client policy also restricts IPv6 forwarding.');
+  if (direction!=='outbound') help.push(firewall?
+    'New IPv4 connections from WAN sources to the router and forwarded destinations, including port forwards. The approved administrator retains SSH and web access.':
+    'New IPv4 connections from WAN sources to reserved LAN addresses, including port forwards. Each device needs a DHCP reservation under Addressing.');
+  if (direction!=='outbound') help.push('Existing replies and LAN traffic are unaffected by the inbound block.');
+  return help.join(' ');
+}
 const geoScope=el('geoScope'), geoType=el('geoType'), geoPower=el('geoPower');
 function resetGeo() {
   geoDraft=geoSelection=null;
   el('geoPicker').close();
   el('geoConfirm').close();
-  for (const id of ['geoResult','geoSummary','geoList','geoChips','geoStatus']) el(id).replaceChildren();
+  for (const id of ['geoResult','geoSummary','geoList','geoChips','geoStatus','geoPending','geoDirections']) el(id).replaceChildren();
   el('geoSearch').value='';
 }
 function geoNames() {
@@ -1788,16 +1802,22 @@ function renderGeo() {
     geoScope.replaceChildren(...Array.from(scopes,([id,label])=>new Option(label,id)));
     if (scopes.has(scope)) geoScope.value=scope;
   }
-  geoScope.disabled=geoType.disabled=geoPower.disabled=!available||ruleSaving;
-  el('geoCoverage').textContent=geoScope.value==='firewall'?
-    'All current and future devices, including routed VLANs. Outbound IPv4 only. IPv6 and traffic from the router are unaffected.':
-    'Outbound IPv4 for this device or group. On dual-stack networks the existing policy also restricts IPv6 forwarding for these clients.';
-  const rows=items.filter(r=>r.scope===geoScope.value && r.type===type);
+  geoScope.disabled=geoType.disabled=geoDirection.disabled=geoPower.disabled=!available||ruleSaving;
+  const direction=geoDirection.value;
+  el('geoCoverage').textContent=geoHelp(geoScope.value,direction);
+  const lists=items.filter(r=>r.scope===geoScope.value && r.type===type);
+  const rows=lists.filter(r=>geoWay(r)===direction);
+  el('geoDirections').textContent='Independent lists · '+Object.entries(directionName)
+    .map(([key,label])=>label+' '+lists.filter(r=>geoWay(r)===key&&!r.disabled).length).join(' · ');
+  const pending=data.policies?.geoContext?.pending||{};
+  const missing=rows.filter(r=>pending[r.uid]);
+  el('geoPending').hidden=!missing.length;
+  el('geoPending').textContent=missing.length?'Incomplete inbound coverage. Only reserved addresses are protected. Add missing DHCP reservations under Addressing.':'';
   el('geoHits').replaceChildren();
   if (available) for (const rule of rows) {
     const line=document.createElement('div');
     line.className='bar';
-    line.append(geoLabel(rule.target)+(rule.disabled?' · Paused':''));
+    line.append(geoLabel(rule.target)+(rule.disabled?' · Paused':pending[rule.uid]?' · '+pending[rule.uid]+' unreserved':''));
     hitBadge(line,rule.uid);
     el('geoHits').append(line);
   }
@@ -1813,11 +1833,11 @@ function renderGeo() {
     el('geoEditor').hidden=true;
     return;
   }
-  if (!geoDraft?.dirty && !geoSelection) geoDraft={scope:geoScope.value,type,revision,targets:new Set(rows.map(r=>r.target)),enabled:active>0};
+  if (!geoDraft?.dirty && !geoSelection) geoDraft={scope:geoScope.value,type,direction,revision,targets:new Set(rows.map(r=>r.target)),enabled:active>0};
   const d=geoDraft, stale=d.revision!==revision||!scopes.has(d.scope);
   geoPower.checked=d.enabled;
   el('geoState').textContent=d.dirty ? (d.enabled?'Enable protection':'Pause protection')+' · Pending' :
-    active?'Protection enabled':'Protection off';
+    missing.length?'Reservations needed':active?'Protection enabled':'Protection off';
   el('geoEditor').hidden=!d.enabled&&!rows.length;
   el('geoHeading').textContent=el('geoTitle').textContent='Blocked '+noun;
   el('geoChoose').textContent='Select '+noun+' · '+d.targets.size;
@@ -1843,7 +1863,7 @@ function renderGeo() {
   el('geoApply').disabled=ruleSaving||stale||!d.dirty||(d.enabled?(over||(!rows.length&&!d.targets.size)):!active);
   el('geoReset').disabled=ruleSaving||!d.dirty;
 }
-geoScope.onchange=geoType.onchange=el('geoReset').onclick=()=>{ resetGeo(); renderGeo(); };
+geoScope.onchange=geoType.onchange=geoDirection.onchange=el('geoReset').onclick=()=>{ resetGeo(); renderGeo(); };
 geoPower.onchange=()=>{
   geoDraft.enabled=geoPower.checked;
   geoDraft.dirty=geoPower.checked||ruleState().items.some(r=>r.scope===geoDraft.scope&&r.type===geoDraft.type&&!r.disabled);
@@ -1900,15 +1920,15 @@ el('geoApply').onclick=()=>{
   const {scope,type,enabled,targets}=geoDraft;
   const change=!enabled?'Pause all saved '+type+' rules':!targets.size?'Delete all saved '+type+' rules':
     'Replace the '+type+' list and enable '+Array.from(targets,geoLabel).join(', ');
-  el('geoSummary').textContent=change+' for '+(scope==='firewall'?firewallLabel:ruleScopes().get(scope))+'? '+el('geoCoverage').textContent;
+  el('geoSummary').textContent=directionName[geoDraft.direction]+' · '+change+' for '+(scope==='firewall'?firewallLabel:ruleScopes().get(scope))+'? '+el('geoCoverage').textContent;
   el('geoConfirm').showModal();
 };
 el('geoBack').onclick=()=>el('geoConfirm').close();
 el('geoSave').onclick=async()=>{
   el('geoConfirm').close();
-  const {revision,scope,type,targets,enabled}=geoDraft;
-  const uids=ruleState().items.filter(r=>r.scope===scope&&r.type===type).map(r=>r.uid);
-  const edit=enabled?{revision,scope,geography:type,targets:[...targets]}:{revision,uids,operation:'disable'};
+  const {revision,scope,type,direction,targets,enabled}=geoDraft;
+  const uids=ruleState().items.filter(r=>r.scope===scope&&r.type===type&&geoWay(r)===direction).map(r=>r.uid);
+  const edit=enabled?{revision,scope,direction,geography:type,targets:[...targets]}:{revision,uids,operation:'disable'};
   await saveRule(edit,false,true);
 };
 
@@ -2016,7 +2036,7 @@ function showHits(uid) {
   const label=rule.scope==='firewall'?firewallLabel:ruleScopes().get(rule.scope)||rule.scope;
   const target=rule.type==='country'||rule.type==='region'?
     (rule.type==='country'?data.catalog.countries:data.catalog.regions)[rule.target]:rule.target;
-  el('hitTarget').textContent=[label,rule.type+' '+target,rule.protocol==='any'?'All protocols':rule.protocol.toUpperCase(),rule.port].filter(Boolean).join(' · ');
+  el('hitTarget').textContent=[label,['country','region'].includes(rule.type)?directionName[geoWay(rule)]:'',rule.type+' '+target,rule.protocol==='any'?'All protocols':rule.protocol.toUpperCase(),rule.port].filter(Boolean).join(' · ');
   el('hitMetrics').replaceChildren();
   for (const [title,value] of [['Packets',stat.hitCount.toLocaleString()],['Traffic',bytes(stat.bytes)]]) {
     const metric=document.createElement('div'),count=document.createElement('strong');
@@ -2097,6 +2117,7 @@ function renderRules() {
       if (!mapping?.ips.length) status='Awaiting DNS';
       else if (mapping.stale) status=action==='block'?'Using saved IPs':'Awaiting DNS';
     }
+    if (data.policies?.geoContext?.pending?.[uid]) status='Missing reservation';
     const match=data.appMatches?.[uid];
     if (status==='Active' && match) {
       if (!match.addresses) status='Awaiting DNS';
@@ -2107,11 +2128,13 @@ function renderRules() {
       type==='category'?data.catalog.categories[target]:type==='country'?data.catalog.countries[target]:
       type==='region'?data.catalog.regions[target]:target;
     if (filter==='disabled'?!disabled:filter!=='all'&&filter!==action) continue;
-    if (![uid,'#'+uid,action,scope,scopes.get(scope),type,target,label,status,proto,port,...(mapping?.ips||[])].join(' ').toLowerCase().includes(search)) continue;
+    const geographic=type==='country'||type==='region';
+    const way=geographic?directionName[geoWay(value)]:'';
+    if (![uid,'#'+uid,way,action,scope,scopes.get(scope),type,target,label,status,proto,port,...(mapping?.ips||[])].join(' ').toLowerCase().includes(search)) continue;
     visibleRules.push(uid);
     const tr=row('ruleRows',[action==='block'?'Block':'Allow',scopes.get(scope)||scope,label||'All destinations',status]);
     if (match) adLabel(tr.cells[3],match.resolved+'/'+match.total+' hosts · '+match.addresses+' IPs');
-    if (type==='country'||type==='region') adLabel(tr.cells[2],type==='region'?'Region':'Country · '+target);
+    if (geographic) adLabel(tr.cells[2],way+' · '+(type==='region'?'Region':'Country · '+target));
     if (type==='category'||type==='app') adLabel(tr.cells[2],type==='category'?'Category':'Application');
     adLabel(tr.cells[2],proto+(port?' · '+port:''));
     if (mapping?.ips.length) adLabel(tr.cells[2],mapping.ips.join(', '));
@@ -2150,7 +2173,7 @@ function describeCatalog() {
   if (type==='country'||type==='region') {
     const members=type==='region'?Object.keys(data.catalog.countries).filter(k=>data.catalog.membership[k]===id)
       .map(k=>data.catalog.countries[k]).sort().join(', ')+'. ':'';
-    el('catalogHelp').textContent=members+geoRelease()+unmapped(id)+'. Matches outbound IPv4 only. VPNs and shared hosting can affect results.';
+    el('catalogHelp').textContent=members+geoRelease()+unmapped(id)+'. '+geoHelp(el('ruleScope').value,el('ruleDirection').value)+' VPNs and shared hosting can affect results.';
     return;
   }
   const names=data.catalog.apps.filter(a=>el('ruleType').value==='category'?a.category===id:a.id===id);
@@ -2158,9 +2181,11 @@ function describeCatalog() {
     '. Blocks resolved IPv4 addresses across all ports. Shared hosting can affect other services. Some app traffic may still work.';
 }
 el('catalogTarget').onchange=describeCatalog;
+el('ruleDirection').onchange=el('ruleScope').onchange=()=>{if (!el('ruleDirectionLabel').hidden) describeCatalog();};
 function ruleFields(selected) {
   const type=el('ruleType').value;
   const target=el('ruleTarget');
+  el('ruleDirectionLabel').hidden=type!=='country'&&type!=='region';
   const scopes=el('ruleScope');
   const global=scopes.querySelector('option[value="firewall"]');
   if (type==='country'||type==='region') {
@@ -2220,6 +2245,7 @@ function openRule(uid=null,value={type:'domain',action:'block',protocol:'any'}) 
   select.value=value.scope||'';
   for (const id of ['Type','Action','Target','Protocol','Port']) el('rule'+id).value=value[id.toLowerCase()]||'';
   el('ruleEnabled').checked=!value.disabled;
+  el('ruleDirection').value=geoWay(value);
   ruleFields(value.target);
   ruleDialog.showModal();
 }
@@ -2232,6 +2258,7 @@ el('ruleForm').onsubmit=e=>{
   const value={type,scope:el('ruleScope').value,action:el('ruleAction').value,
     target:['app','category','country','region'].includes(type)?el('catalogTarget').value:type==='port'?'':el('ruleTarget').value.trim().toLowerCase().replace(/\.$/,''),
     protocol:el('ruleProtocol').value,port:el('rulePort').value.trim(),disabled:!el('ruleEnabled').checked};
+  if (type==='country'||type==='region') value.direction=el('ruleDirection').value;
   saveRule({...ruleEdit,value},true);
 };
 async function saveRule(edit,modal=false,geo=false) {

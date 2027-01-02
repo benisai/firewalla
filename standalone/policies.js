@@ -10,6 +10,7 @@ const quotaCore=require('./quotas');
 const qosCore=require('./qos');
 const stats = require('./rule-stats');
 const customCore = require('./custom-rules');
+const incoming = require('./geo-inbound');
 const groupsCore = require('./groups');
 const PolicyCore = require('../alarm/PolicyCore');
 const {Rule} = require('../net2/Iptables');
@@ -76,17 +77,31 @@ function compile(input) {
 function apply(plan, execute = execFileSync) {
   const restore=(input,args)=>execute('/usr/sbin/iptables-restore',['--wait','5','--noflush',...args],
     {input, timeout:10000,stdio:['pipe','pipe','pipe']});
-  let input=stats.instrument(plan.input,true);
-  try {
+  const {ingress=[],priorIngress=[]}=plan;
+  const guard=incoming.transaction(ingress,priorIngress);
+  const prepare=sample=>{
+    const input=stats.instrument(plan.input,sample);
+    const inbound=guard&&stats.instrument(guard,sample);
     restore(input,['--test']);
-    restore(input,[]);
-  }
+    if (inbound) restore(inbound,['--test']);
+    return {input,inbound};
+  };
+  let prepared;
+  try { prepared=prepare(true); }
   catch (err) {
-    if (!input.includes(' -j LOG ')) throw err;
+    if (!(stats.instrument(plan.input,true)+stats.instrument(guard,true)).includes(' -j LOG ')) throw err;
     console.error('Rule audit sampling unavailable. Using packet counters only.');
-    input=stats.instrument(plan.input,false);
-    restore(input,['--test']);
-    restore(input,[]);
+    prepared=prepare(false);
+  }
+  if (prepared.inbound) restore(prepared.inbound,[]);
+  try { restore(prepared.input,[]); }
+  catch (err) {
+    if (prepared.inbound) {
+      const rollback=incoming.transaction(priorIngress,ingress);
+      try { restore(stats.instrument(rollback,true),[]); }
+      catch { restore(stats.instrument(rollback,false),[]); }
+    }
+    throw err;
   }
 }
 
@@ -201,7 +216,8 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   let intrusion=priorIds;
   const priorHolds=current?.containment||[];
   let containment=changingIsolation?priorHolds:ids.active(priorHolds,now);
-  const previousGeo=current?.geoVersion || customCore.geo.legacy;
+  const applied=current||(action==='reload'&&fs.existsSync(status)?read(status):null);
+  const previousGeo=applied?.geoVersion || customCore.geo.legacy;
   const oldLines=ids.lines(priorHolds).concat(intel.lines(intel.effective(protect,current?.ipsum),previousMaps),customCore.expand(custom,priorGroups,cache,validMac,true,previousGeo));
   const previous=combined(base,saved,current?.scheduled,oldLines);
   const prior=configuring?priorIds:protecting?savedIntel:metering?priorQuotas:shaping?oldQos:editing?disk:grouping?priorGroups:scheduling?original:changingIsolation?priorIsolation:saved;
@@ -286,7 +302,8 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     try { stats.collect(state); }
     catch { console.error('Rule statistics unavailable. Keeping the last saved totals.'); }
   }
-  const same=action==='tick' && current.geoVersion===customCore.geo.info().digest && current.statVersion===2 && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
+  const geoContext=changingIsolation?current.geoContext:incoming.context(custom,groups,config,validMac);
+  const same=action==='tick' && JSON.stringify(current.geoContext||null)===JSON.stringify(geoContext) && current.geoVersion===customCore.geo.info().digest && current.statVersion===2 && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
     JSON.stringify(oldLines)===JSON.stringify(lines);
   if (same && JSON.stringify(current.ipsum)===JSON.stringify(ipsum) && JSON.stringify(previousMaps)===JSON.stringify(threatMaps) && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
       JSON.stringify(cache)===JSON.stringify(addresses)) {
@@ -297,7 +314,12 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   const rebuild=shaping || action==='init' || action==='reload' || (grouping && qos.enabled &&
     JSON.stringify(qosCore.classes(qos,groups))!==JSON.stringify(qosCore.classes(oldQos,priorGroups)));
   const geoData=changingIsolation?current.geoData:customCore.geo.info();
-  const next = {geoData,geoVersion:geoData?.digest,statVersion:changingIsolation?current.statVersion:2,intrusion,containment,protect,ipsum,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
+  if (!changingIsolation) {
+    plan.ingress=previous.priorIngress=incoming.render(custom,groups,geoContext,config,validMac,geoData.digest);
+    previous.ingress=plan.priorIngress=incoming.render(disk.custom,priorGroups,applied?.geoContext,config,validMac,previousGeo);
+  }
+  const geoIncoming=changingIsolation?current.geoIncoming:!!plan.ingress.length;
+  const next = {geoContext,geoIncoming,geoData,geoVersion:geoData?.digest,statVersion:changingIsolation?current.statVersion:2,intrusion,containment,protect,ipsum,threatMaps,quotas,qos,qosActive:!!current?.qosActive,count:plan.count,rules:plan.rules,custom,addresses,blocked,quarantined,auto,schedules,scheduled,groups,groupReasons:reasons,digest,appliedAt:Date.now()};
   const changed = action === 'device' && !containing;
   const content=configuring?intrusion:protecting?{protect,threatMaps}:metering?quotas:shaping?qos:editing?{custom,addresses}:grouping?groups:scheduling?schedules:changingIsolation?quarantined:blocked;
   if (changed) fs.writeFileSync(file+'.new',JSON.stringify(content),{mode:0o600});
@@ -436,6 +458,7 @@ function main(action, arg) {
     if (fs.readlinkSync('/proc/self/ns/net') === fs.readlinkSync('/proc/1/ns/net'))
       throw Error('Isolated network namespace required');
     quarantine.selftest();
+    incoming.selftest(apply,validMac);
     const example={uid:'1',type:'ip',target:'192.0.2.0/24',port:'8000-8100',protocol:'any',
       scope:'tag:1',action:'block',disabled:false};
     const lines=customCore.expand({items:[example]},
@@ -556,6 +579,10 @@ function main(action, arg) {
     message === 'status' ? JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json','utf8')) :
     message === 'sync' || message?.enabled !== undefined || message?.approve !== undefined || message?.revoke !== undefined ?
       automatic(message) : update(action,message);
+  // The socket already holds the policy lock. Reconcile newly assigned
+  // addresses or a changed WAN before the next periodic policy refresh.
+  if (!state?.error && (message?.addressing?.kind==='reservations'||typeof message?.standby==='object') &&
+      JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json')).geoContext) update('tick');
   const response = Buffer.from(JSON.stringify(state));
   let offset = 0;
   while (offset < response.length) offset += fs.writeSync(1,response,offset,response.length-offset);

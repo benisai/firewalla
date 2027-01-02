@@ -128,6 +128,7 @@ function collect() {
     }
     if (!suffix) {
       const policy=ipt('-S','FIREWALLA_POLICY');
+      if (state.geoIncoming && !ipt('-t','mangle','-S','FW_GEO_IN').includes(' -j LOG ')) issues.push('inbound GeoIP logging');
       if (policy.includes(' -j DROP')&&!policy.includes(' -j LOG ')) issues.push('policy logging');
     }
   }

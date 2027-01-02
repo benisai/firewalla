@@ -5,6 +5,8 @@
 ## Phase 12 — Firewall coverage
 
 - [x] 12A. [Blocked Traffic](../CHG-NOTES/phase-12a-blocked-traffic.md) with local history, device and direction filters, sample limits and collection status.
+- [x] 12B. [Bidirectional IPv4 Geo-Blocking](../CHG-NOTES/phase-12b-geo-blocking.md) for WAN services, forwarded destinations and reserved clients.
+- [ ] Verify Geo-Blocking against a real WAN and port forward on Ubuntu, including established replies, SSH, VLAN reservations, standby WAN and reboot.
 - [ ] Verify real inbound and outbound samples, firewall audit, chain cleanup, API permissions and history after reboot on Ubuntu.
 
 ## Project checklist through Phase 11

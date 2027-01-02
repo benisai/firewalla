@@ -14,8 +14,14 @@ const empty={revision:0,items:[]};
 const exact=(o,keys)=>o && Object.getPrototypeOf(o)===Object.prototype &&
   Object.keys(o).length===keys.length && keys.every(k=>Object.hasOwn(o,k));
 
+// Firewalla Policy.direction calls the combined mode "bidirection".
+// Pre-12B custom rules have no direction and must remain outbound.
+const direction=r=>r.direction===undefined?'outbound':r.direction;
+const directions=['outbound','inbound','bidirection'];
 function validate(v) {
-  if (!exact(v,['scope','action','type','target','protocol','port','disabled']) ||
+  const keys=['scope','action','type','target','protocol','port','disabled'];
+  if (geo.managed(v)&&Object.hasOwn(v,'direction')) keys.push('direction');
+  if (!exact(v,keys) || !directions.includes(direction(v)) ||
       typeof v.scope!=='string'||!['block','allow'].includes(v.action)||typeof v.disabled!=='boolean'||
       typeof v.target!=='string'||!['any','tcp','udp'].includes(v.protocol)||typeof v.port!=='string')
     throw Error('Invalid custom rule');
@@ -43,7 +49,9 @@ function validate(v) {
 function change(state,edit,groups,known,validMac) {
   // Replace one geographic list through the same validator and policy transaction
   // as Rules. Keep existing IDs and never touch a different scope or rule type.
-  if (exact(edit,['revision','scope','geography','targets'])) {
+  const listKeys=['revision','scope','geography','targets'];
+  if (exact(edit,listKeys)||exact(edit,[...listKeys,'direction'])) {
+    if (!directions.includes(direction(edit))) throw Error('Invalid direction');
     const {revision,scope,geography:type,targets}=edit;
     if (revision!==state.revision || !geo.managed({type}) || typeof scope!=='string' ||
         !Array.isArray(targets) || targets.length>128 || new Set(targets).size!==targets.length)
@@ -54,12 +62,12 @@ function change(state,edit,groups,known,validMac) {
       next=change(next,{revision:next.revision,uid,value},groups,known,validMac);
     };
     for (const {uid,...rule} of state.items) {
-      if (rule.scope!==scope || rule.type!==type) continue;
+      if (rule.scope!==scope || rule.type!==type || direction(rule)!==direction(edit)) continue;
       if (!remaining.delete(rule.target)) write(uid,null);
       else if (rule.disabled) write(uid,{...rule,disabled:false});
     }
     for (const target of remaining)
-      write(null,{scope,type,target,action:'block',disabled:false,port:'',protocol:'any'});
+      write(null,{scope,type,target,...(edit.direction?{direction:edit.direction}:{}),action:'block',disabled:false,port:'',protocol:'any'});
     return next;
   }
   if (exact(edit,['revision','uids','operation'])) {
@@ -180,6 +188,7 @@ function expand(state,groups,cache,validMac,tag=false,geoVersion) {
   const lines=[];
   const ids=tag && new Map(state.items.map(r=>[r.uid,require('./rule-stats').identity(r)]));
   for (const r of orderedRules(state,groups,validMac)) {
+    if (direction(r)==='inbound') continue;
     const targets=destinations(r,cache);
     const protocols=r.protocol!=='any'?[r.protocol]:r.port?['tcp','udp']:[null];
     for (const mac of r.members) for (const target of targets) for (const proto of protocols) {
@@ -196,4 +205,4 @@ function expand(state,groups,cache,validMac,tag=false,geoVersion) {
   }
   return lines;
 }
-module.exports={empty,change,orderedRules,destinations,expand,refresh,lookup,apps,geo};
+module.exports={direction,empty,change,orderedRules,destinations,expand,refresh,lookup,apps,geo};

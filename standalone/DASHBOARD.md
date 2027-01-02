@@ -171,7 +171,8 @@ commands are exposed by this API.
 ## Geo-Blocking
 
 Open **Geo-Blocking** from the Dashboard menu. Under **Apply to**, choose
-**Firewall · All devices**, a LAN device or a group. Select **Country or
+**Firewall · All devices**, a LAN device or a group. Choose **Outbound**,
+**Inbound** or **Both directions**, then **Country or
 territory** or **Region**. Turn protection
 on, choose entries by name or code, then select **Done → Apply changes**.
 Review the scope and list before confirming.
@@ -181,12 +182,29 @@ including paused ones. Clear the selection and apply to remove the list.
 To keep entries for later, switch protection off and apply. Check **Rules**
 for individual exceptions, group policies and connection diagnostics.
 
-Firewall rules cover current and future clients on forwarded IPv4 paths
-through FIREWALLA_POLICY, including routed VLANs. Device and group exceptions
-take priority. Router-originated traffic and inbound source addresses are
-outside this filter. Global rules leave IPv6 unchanged, so destinations may
-remain reachable over IPv6. The existing device and group restrictions can
-also deny IPv6 forwarding to prevent bypass.
+Each direction has an independent list. Selecting a different direction opens
+that list. To convert an existing rule, use **Rules → Edit → Direction**.
+Existing rules default to outbound. Changing a rule’s direction starts a fresh
+counter. A **Both directions** badge combines packets from both paths.
+
+- **Outbound** matches IPv4 destinations for forwarded traffic, including
+  routed VLANs. Device and group exceptions take priority over global rules.
+  The router’s own requests stay outside this filter.
+- **Inbound** matches the source of new WAN IPv4 connections, including port
+  forwards. Firewall scope covers the router and all forwarded destinations.
+  Device and group scopes cover only reserved addresses on the matching LAN
+  or VLAN. Under **Addressing**, reserve an IP and confirm the device uses it.
+  Check for missing reservations in **Geo-Blocking**.
+- **Both directions** combines these checks. Existing sessions and replies
+  to outbound connections continue. The approved administrator’s SSH and
+  dashboard traffic to the router still passes through the normal host firewall.
+  WAN dashboard access must already be enabled. Keep LAN access available
+  when managing the firewall from another WAN address.
+
+IPv6 country matching is pending. Global and inbound-only rules leave IPv6
+unchanged. Existing outbound device and group policies can restrict IPv6 forwarding.
+Connection diagnostics simulate outbound traffic. See **Blocked Traffic** for
+sampled inbound events.
 
 Router status shows the active [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite)
 release, enabled rules and live packet badges. The firewall checks daily for monthly updates.
@@ -732,7 +750,7 @@ FireApi keeps the newest 10,000 security events for up to 30 days in alerts.sqli
 
 In **Rules → New rule**, choose a device or group. Under **Match**, select
 **Country or territory** or **Region**. Selecting a region shows its members.
-Save to block outbound IPv4 traffic across all ports. Use **Disable** to pause it.
+Select the direction and save to block matching IPv4 traffic across all ports. Use **Disable** to pause it.
 
 The editor uses the applied local GeoIP database. IP reassignment, proxies, VPNs and
 shared hosting can make the mapped location differ from the service location.
@@ -869,7 +887,7 @@ the default. Upgrading alone leaves IPv6 forwarding off.
    match and saved rules can resume if the old prefix returns.
 
 Device pauses, schedules, enforced quota blocks and compatible service rules
-apply to IPv6. Clients with Family Protect, SafeSearch, domain, app or country
+apply to IPv6. Clients with Family Protect, SafeSearch, domain, app or outbound country
 blocks use IPv4 to retain filtering. Inter-LAN grants on the VLAN page also
 apply to participating IPv6 networks. WAN failover, WAN preferences and
 IPv4 threat address lists remain IPv4-specific.

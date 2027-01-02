@@ -141,6 +141,7 @@ function main() {
       require('./policy-routing').audit(JSON.parse(read('wan-policies.json')),status,run);
   }
   firewall(read('network.json'),JSON.parse(read('hardening.json')),lan,wan,run,vlans,state.access,backup,require('./addressing').audit(),require('./nat').audit(),require('./ipv6').audit(),[...require('./wireguard').audit(),...require('./openvpn').audit()]);
+  require('./geo-inbound').audit(JSON.parse(fs.readFileSync('/run/firewalla-network/policies.json')),run);
   require('./vpn-routing').audit();
   require('./local-dns').audit();
   listeners(run('ss','-H','-lnt'),[lan.gateway,...(wan?[wan.gateway]:[])]);
