@@ -48,3 +48,24 @@ test('bridge and bond exclude management, VLAN parents and numbered ports, rejec
   assert.throws(()=>p.validate({...s,first:'eth0'},ctx,{},links,[]));
   assert.throws(()=>p.validate({...s,gateway:'10.0.0.1'},ctx,{},links,[]));
 });
+const vlanVPN=require('./vlan-vpn');
+const conf='[Interface]\nAddress = 10.77.0.2/32, fd12::2/128\nDNS = 10.77.0.1\nPrivateKey = '+Buffer.alloc(32,1).toString('base64')+
+  '\n[Peer]\nPublicKey = '+Buffer.alloc(32,2).toString('base64')+'\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = 192.0.2.1:51820\n';
+test('VLAN WireGuard uses strict declarative profiles and routes both families',()=>{
+  const ctx={links:[{lan:'fwv3',network:'10.0.0.0/24'}]};
+  const p=vlanVPN.parse(conf,ctx);
+  assert.equal(p.v6,'fd12::2');
+  assert.equal(p.dns,'10.77.0.1');
+  assert.throws(()=>vlanVPN.parse(conf+'PostUp = echo x',ctx));
+  assert.throws(()=>vlanVPN.parse(conf.replace(', ::/0',''),ctx));
+  const s={dual:true,slot:1,lan:'fwv3',dns:p.dns,strict:true};
+  assert.equal(vlanVPN.routes(s).length,4);
+  assert.match(vlanVPN.guard(s,true),/dnat ip to 10.77.0.1/);
+  assert.match(vlanVPN.guard(s,false),/iifname "fwv3" drop/);
+  assert.doesNotMatch(vlanVPN.guard(s,false),/return/);
+  assert.equal(vlanVPN.guard({...s,strict:false,dual:false},false),null);
+  const spec={lines:['-A FW6_ROUTE -i fwv3 -j FW6_POLICY','-A FW6_ROUTE -j DROP']};
+  vlanVPN.ipv6(spec,new Map([[3,{lan:'fwv3',network:'fd33::/64'}]]),[s]);
+  assert.match(spec.lines[1],/-o fwout1/);
+  assert.equal(spec.lines.at(-1),'-A FW6_ROUTE -j DROP');
+});

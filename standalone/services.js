@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const {spawn,execFileSync}=require('node:child_process');
 const run=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:12000,stdio:'pipe'}).trim();
-const services={ports:require('./port-lan'),balance:require('./balance'),pppoe:require('./pppoe'),publicip:require('./public-ip'),radius:require('./radius-local'),guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
+const services={vpn1:require('./vlan-vpn').service(1),ports:require('./port-lan'),balance:require('./balance'),pppoe:require('./pppoe'),publicip:require('./public-ip'),radius:require('./radius-local'),guest:require('./guest'),iptv:require('./iptv'),mdns:require('./lan-mdns'),time:require('./lan-time')};
 const file=id=>'/etc/firewalla/service-'+id+'.json';
 const dir=id=>'/run/firewalla-extra-'+id+'/';
 const unit=id=>'firewalla-extra@'+id+'.service';
@@ -42,6 +42,7 @@ function handle(input) {
   } catch(e) {return {error:e.message};}
   const apply=s=>{
     run('/usr/bin/systemctl',s.enabled?'restart':'stop',unit(id));
+    if (svc.vpn&&fs.existsSync('/run/firewalla-network/ipv6.json')) require('./ipv6').sync();
     if (!s.enabled) svc.remove?.();
   };
   save(file(id),next);
@@ -103,7 +104,7 @@ function start(id) {
       for (const [table,...args] of rules) ipt(table,'-I',args);
       last=JSON.stringify(rules);
     }
-    svc.ready?.(live);
+    svc.ready?.(live,s);
     save(root+'status',live);
   }
   child?.once('exit',()=>process.exit(1));

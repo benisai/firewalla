@@ -200,7 +200,7 @@ Phase 12 is in progress. Phases 13–15 are proposed work. The Phase 11 release 
 - [x] 15B — [PPPoE WAN setup with connectivity checks and rollback](CHG-NOTES/phase-15b.md)
 - [x] 15C — [Weighted multi-WAN load balancing alongside existing failover](CHG-NOTES/phase-15c.md)
 - [x] 15D — [LAN bridges and link aggregation on compatible hardware](CHG-NOTES/phase-15d.md)
-- [ ] 15E — VPN routing and DNS selection by VLAN with IPv6 and kill switch checks
+- [x] 15E — [VPN routing and DNS selection by VLAN with IPv6 and kill switch checks](CHG-NOTES/phase-15e.md)
 - [ ] 15F — Multiple active outbound VPN profiles with independent routing and failover
 
 ---

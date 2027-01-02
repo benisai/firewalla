@@ -12,6 +12,7 @@ Environment=NODE_PATH=/opt/firewalla/firerouter/node_modules
 ExecStart=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/services.js start %i
 ExecStopPost=/opt/firewalla/bin/node --no-addons /opt/firewalla/standalone/services.js stop %i
 ProtectSystem=strict
+ReadWritePaths=/run/firewalla-network
 ProtectHome=yes
 NoNewPrivileges=yes
 PrivateTmp=yes

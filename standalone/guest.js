@@ -5,6 +5,7 @@ const form=()=>({title:'Guest portal',note:'Use a dedicated DHCP VLAN. Guests ac
   fields:[['lan','Guest VLAN','vlan'],['minutes','Access minutes (1–1440)','number','60']]});
 function validate({lan,minutes},ctx,old={}) {
   const l=require('./services').link(ctx,lan);
+  if (require('./vlan-vpn').active().some(s=>s.lan===lan)) throw Error('Choose a VLAN without VPN routing');
   if (!l.vid||!/^fwv[1-9]\d{0,3}$/.test(lan)) throw Error('Choose a dedicated guest VLAN');
   if (old.enabled&&old.lan!==lan) throw Error('Disable the previous guest portal first');
   if (!/^\d{1,4}$/.test(minutes)||+minutes<1||+minutes>1440) throw Error('Choose 1–1440 minutes');

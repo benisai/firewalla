@@ -198,6 +198,7 @@ function snapshot(s,input,status) {
   const policy=input??run('/usr/sbin/iptables','-w','5','-S','FIREWALLA_POLICY');
   const dns=read('/etc/firewalla/adblock/devices.json',{});
   const spec=firewall(plan,s,nets,v.access,policy,dns,upstream,status??read(dir+'policies.json',{}));
+  require('./vlan-vpn').ipv6(spec,nets);
   return {spec,upstream,networks:[...nets.values()]};
 }
 const forwarding='/proc/sys/net/ipv6/conf/all/forwarding';

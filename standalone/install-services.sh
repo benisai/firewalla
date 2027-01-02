@@ -13,6 +13,10 @@ install_package() {
     apt-get install -y --no-remove --no-install-recommends "$package"
   fi
 }
+if ! command -v wg >/dev/null; then
+  apt-get update
+  apt-get install -y --no-install-recommends --no-remove wireguard-tools
+fi
 if ! command -v pppd >/dev/null; then
   apt-get update
   apt-get install -y --no-install-recommends --no-remove ppp
@@ -36,6 +40,6 @@ mv /etc/unbound/openwalla.{new,conf}
 install -m 0644 standalone/firewalla-unbound.service "$units/"
 install -m 0644 standalone/firewalla-extra@.service "$units/"
 systemctl daemon-reload
-for service in time ports balance pppoe publicip radius guest iptv mdns; do
+for service in time vpn1 ports balance pppoe publicip radius guest iptv mdns; do
   systemctl add-wants firewalla-network.service "firewalla-extra@$service.service"
 done
