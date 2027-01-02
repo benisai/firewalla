@@ -274,7 +274,7 @@ class DashboardNetworkPanel extends StatelessWidget {
             context,
             icon: Icons.account_tree_outlined,
             count: networks?.length,
-            label: 'Networks',
+            label: 'LAN',
             tooltip: 'LAN and VLAN networks',
             onTap: onNetwork,
           ),

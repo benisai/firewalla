@@ -146,7 +146,7 @@ void main() {
     'counts LAN networks and active APs, not WAN, VPN, loopback or repeaters',
     (tester) async {
       await mount(tester, sample());
-      expect(find.text('1 Networks'), findsOneWidget);
+      expect(find.text('1 LAN'), findsOneWidget);
       expect(find.text('2 Wi-Fi'), findsOneWidget);
       expect(find.byTooltip('LAN 2: Down'), findsOneWidget);
       expect(find.byTooltip('WAN: Unknown'), findsOneWidget);
@@ -167,7 +167,7 @@ void main() {
       onWifi: () => wifi++,
     );
     await tester.tap(find.byKey(const ValueKey('dashboard-network-open')));
-    await tester.tap(find.byKey(const ValueKey('dashboard-network-Networks')));
+    await tester.tap(find.byKey(const ValueKey('dashboard-network-LAN')));
     await tester.tap(find.byKey(const ValueKey('dashboard-network-Wi-Fi')));
     expect(network, 2);
     expect(wifi, 1);
@@ -221,7 +221,7 @@ void main() {
         ],
       };
       await mount(tester, data);
-      expect(find.text('6 Networks'), findsOneWidget);
+      expect(find.text('6 LAN'), findsOneWidget);
       expect(find.text('2 Wi-Fi'), findsOneWidget);
       expect(find.byTooltip('LAN and VLAN networks'), findsOneWidget);
     },
@@ -257,7 +257,7 @@ void main() {
         'wireless': <String, dynamic>{},
       };
       await mount(tester, data);
-      expect(find.text('2 Networks'), findsOneWidget);
+      expect(find.text('2 LAN'), findsOneWidget);
       expect(find.text('0 Wi-Fi'), findsOneWidget);
       expect(find.byKey(const ValueKey('network-port-enp3s0')), findsOneWidget);
       expect(find.byKey(const ValueKey('network-port-enp4s0')), findsOneWidget);
@@ -275,7 +275,7 @@ void main() {
       );
       expect(find.byTooltip('Active Wi-Fi access points'), findsNothing);
       expect(find.byIcon(Icons.wifi_rounded), findsNothing);
-      expect(find.text('1 Networks'), findsOneWidget);
+      expect(find.text('1 LAN'), findsOneWidget);
       expect(find.byKey(const ValueKey('network-port-lan1')), findsOneWidget);
       expect(tester.takeException(), isNull);
       final path = Platform.environment['NETWORK_PANEL_HIDDEN_SCREENSHOT'];
@@ -310,7 +310,7 @@ void main() {
             i <= 4 ? findsOneWidget : findsNothing,
           );
         }
-        expect(find.text('1 Networks'), findsOneWidget);
+        expect(find.text('1 LAN'), findsOneWidget);
         expect(find.text('2 Wi-Fi'), findsOneWidget);
         if (count > 4) {
           expect(find.text('+${count - 4}'), findsOneWidget);
@@ -341,13 +341,13 @@ void main() {
     tester,
   ) async {
     await mount(tester, {});
-    expect(find.text('-- Networks'), findsOneWidget);
+    expect(find.text('-- LAN'), findsOneWidget);
     expect(find.text('-- Wi-Fi'), findsOneWidget);
     await mount(tester, {
       'interfaceDump': {'interface': []},
       'wireless': {},
     });
-    expect(find.text('0 Networks'), findsOneWidget);
+    expect(find.text('0 LAN'), findsOneWidget);
     expect(find.text('0 Wi-Fi'), findsOneWidget);
   });
 
@@ -375,7 +375,7 @@ void main() {
           },
         },
       });
-      expect(find.text('20 Networks'), findsOneWidget);
+      expect(find.text('20 LAN'), findsOneWidget);
       expect(find.text('+16'), findsNothing);
       expect(find.text('Ports unavailable'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -403,7 +403,7 @@ void main() {
             find.byKey(const ValueKey('dashboard-network-open')),
           );
           final counts = tester.getRect(
-            find.byKey(const ValueKey('dashboard-network-Networks')),
+            find.byKey(const ValueKey('dashboard-network-LAN')),
           );
           final wifi = tester.getRect(
             find.byKey(const ValueKey('dashboard-network-Wi-Fi')),
