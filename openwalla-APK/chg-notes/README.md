@@ -19,3 +19,5 @@ The roadmap lives at [`../roadmap.md`](../roadmap.md).
 - [Fix — Firewalla LAN web login](fix-firewalla-lan-login.md)
 
 - [Phase 12 — Flows screen and flow block actions](phase-12-flows.md)
+
+- [Phase 13 — Services, DNS block list and firewall overview](phase-13-services-dns-firewall.md)

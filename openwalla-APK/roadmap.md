@@ -378,6 +378,23 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
       screens, OpenVPN/site-to-site/VPN routing UI, quotas/intrusion UI where
       added, and remaining unported OpenWrt-only screen gating.
 
+### Phase 13 — Services, DNS block list and firewall overview
+
+- [x] Reuse existing Services screen with `/v1/system/diagnostics`:
+  - [x] Map Firewalla service rows (`name`, `state`, `restarts`) into
+        `OpenwallaServiceStatus` cards.
+  - [x] Service enable/disable and start/stop/restart actions report a clear
+        unsupported message (no Firewalla API for unit control).
+- [x] Reuse DNS screen Blocked Domains panel with `/v1/adblock` manual block
+      list:
+  - [x] List blocked domains as `127.0.0.1` DNS entries.
+  - [x] Add/edit/delete blocked domains through `add`/`remove` `block` actions.
+- [x] Reuse Interfaces firewall overview with Firewalla snapshot interfaces:
+  - [x] Map `lan`/`wan` interfaces into existing firewall zone cards.
+  - [x] Firewall zone editing reports unsupported instead of calling UCI.
+- [x] CPU/Memory process screens return a clean empty list on Firewalla rather
+      than attempting SSH/LuCI process commands.
+
 ---
 
 ## Firewalla endpoint map

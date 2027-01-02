@@ -98,6 +98,7 @@ void main() {
   late List<Map<String, dynamic>> adblockRequests;
   late Map<String, dynamic> localDns;
   late List<Map<String, dynamic>> dnsRequests;
+  late List<String> adblockBlockList;
   late Map<String, dynamic> wgServer;
   late Map<String, dynamic> wgClient;
   late String? wgServerPublicKey;
@@ -247,6 +248,7 @@ void main() {
       'servers': <dynamic>[],
     };
     dnsRequests = [];
+    adblockBlockList = ['ads.example.com'];
     wgServer = {
       'revision': 0,
       'enabled': false,
@@ -616,6 +618,34 @@ void main() {
               'devices': <String, dynamic>{},
             },
           });
+        }
+        if (action == 'list') {
+          final list = data['list']?.toString() ?? 'block';
+          final search = (data['search'] ?? '').toString().toLowerCase();
+          final entries = (list == 'block' ? adblockBlockList : <String>[])
+              .where((entry) => search.isEmpty || entry.contains(search))
+              .toList();
+          return json({
+            'list': list,
+            'page': data['page'] ?? 0,
+            'total': entries.length,
+            'matched': entries.length,
+            'entries': entries,
+          });
+        }
+        if (action == 'add') {
+          final list = data['list']?.toString() ?? 'block';
+          final domain = data['domain'].toString().toLowerCase();
+          if (list == 'block' && !adblockBlockList.contains(domain)) {
+            adblockBlockList.add(domain);
+          }
+          return json({'busy': false});
+        }
+        if (action == 'remove') {
+          final list = data['list']?.toString() ?? 'block';
+          final domain = data['domain'].toString().toLowerCase();
+          if (list == 'block') adblockBlockList.remove(domain);
+          return json({'busy': false});
         }
         if (action == 'default') {
           adblock['default'] = data['value'] == 'on';
@@ -1517,10 +1547,18 @@ void main() {
     await login();
 
     var entries = await state.fetchDnsHostEntries();
-    expect(entries, hasLength(1));
-    expect(entries.single.section, 'firewalla:0');
-    expect(entries.single.hostname, 'printer.home.arpa');
-    expect(entries.single.ipAddress, '192.168.1.10');
+    final localEntries = entries
+        .where((entry) => entry.section.startsWith('firewalla:'))
+        .toList();
+    expect(localEntries, hasLength(1));
+    expect(localEntries.single.section, 'firewalla:0');
+    expect(localEntries.single.hostname, 'printer.home.arpa');
+    expect(localEntries.single.ipAddress, '192.168.1.10');
+    final blockedEntries = entries
+        .where((entry) => entry.section.startsWith('firewalla-block:'))
+        .toList();
+    expect(blockedEntries.single.section, 'firewalla-block:ads.example.com');
+    expect(blockedEntries.single.ipAddress, '127.0.0.1');
 
     await state.saveDnsHostEntry(
       const OpenwrtDnsHostEntry(
@@ -1535,10 +1573,12 @@ void main() {
       'ip': '192.168.1.20',
     });
     entries = await state.fetchDnsHostEntries();
-    expect(entries.map((entry) => entry.hostname), [
-      'printer.home.arpa',
-      'nas.home.arpa',
-    ]);
+    expect(
+      entries
+          .where((entry) => entry.section.startsWith('firewalla:'))
+          .map((entry) => entry.hostname),
+      ['printer.home.arpa', 'nas.home.arpa'],
+    );
 
     await state.saveDnsHostEntry(
       const OpenwrtDnsHostEntry(
@@ -1553,15 +1593,101 @@ void main() {
       'ip': '192.168.1.11',
     });
     entries = await state.fetchDnsHostEntries();
-    expect(entries.map((entry) => entry.hostname), [
-      'nas.home.arpa',
-      'printer2.home.arpa',
-    ]);
+    expect(
+      entries
+          .where((entry) => entry.section.startsWith('firewalla:'))
+          .map((entry) => entry.hostname),
+      ['nas.home.arpa', 'printer2.home.arpa'],
+    );
 
-    await state.deleteDnsHostEntry(entries.first.section);
+    final firstLocal = entries.firstWhere(
+      (entry) => entry.section.startsWith('firewalla:'),
+    );
+    await state.deleteDnsHostEntry(firstLocal.section);
     entries = await state.fetchDnsHostEntries();
-    expect(entries, hasLength(1));
-    expect(entries.single.hostname, 'printer2.home.arpa');
+    final remainingLocal = entries
+        .where((entry) => entry.section.startsWith('firewalla:'))
+        .toList();
+    expect(remainingLocal, hasLength(1));
+    expect(remainingLocal.single.hostname, 'printer2.home.arpa');
+  });
+
+  test('Firewalla DNS blocked-domain list maps to /v1/adblock block actions', () async {
+    await login();
+    var entries = await state.fetchDnsHostEntries();
+    expect(
+      entries.any((entry) => entry.section == 'firewalla-block:ads.example.com'),
+      isTrue,
+    );
+
+    await state.saveDnsHostEntry(
+      const OpenwrtDnsHostEntry(
+        section: '',
+        hostname: 'tracker.test',
+        ipAddress: '127.0.0.1',
+      ),
+    );
+    expect(adblockRequests.last['action'], 'add');
+    expect(adblockRequests.last['list'], 'block');
+    expect(adblockRequests.last['domain'], 'tracker.test');
+    entries = await state.fetchDnsHostEntries();
+    expect(
+      entries.any((entry) => entry.section == 'firewalla-block:tracker.test'),
+      isTrue,
+    );
+
+    await state.deleteDnsHostEntry('firewalla-block:tracker.test');
+    expect(adblockRequests.last['action'], 'remove');
+    expect(adblockRequests.last['domain'], 'tracker.test');
+    entries = await state.fetchDnsHostEntries();
+    expect(
+      entries.any((entry) => entry.section == 'firewalla-block:tracker.test'),
+      isFalse,
+    );
+  });
+
+  test('Firewalla services and firewall overview map to diagnostics/snapshot', () async {
+    await login();
+
+    final services = await state.fetchOpenwallaServices();
+    expect(services, hasLength(1));
+    expect(services.single.name, 'firewalla-main');
+    expect(services.single.label, 'Firewalla Main');
+    expect(services.single.category, 'Firewalla');
+    expect(services.single.installed, isTrue);
+    expect(services.single.running, isTrue);
+    expect(services.single.statusText, 'active · restarts: 0');
+
+    await expectLater(
+      state.setOpenwallaServiceEnabled('firewalla-main', false),
+      throwsA(isA<StateError>()),
+    );
+    await expectLater(
+      state.runOpenwallaServiceAction('firewalla-main', action: 'restart'),
+      throwsA(isA<StateError>()),
+    );
+
+    final overview = await state.fetchFirewallOverview();
+    expect(overview.zones.map((zone) => zone.name), ['lan', 'wan']);
+    expect(overview.zones.first.networks, contains('lan0'));
+    expect(overview.zones.last.networks, contains('wan0'));
+    expect(overview.zones.last.masquerading, isTrue);
+
+    await expectLater(
+      state.updateFirewallZone(
+        zone: overview.zones.first,
+        networks: const ['lan0'],
+        input: 'ACCEPT',
+        output: 'ACCEPT',
+        forward: 'ACCEPT',
+        masquerading: false,
+        mtuFix: false,
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(await state.fetchTopCpuProcesses(), isEmpty);
+    expect(await state.fetchTopMemoryProcesses(), isEmpty);
   });
 
   test('Firewalla AdBlock settings, reports and exclusions', () async {

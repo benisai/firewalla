@@ -6872,6 +6872,9 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
     BuildContext? context,
   }) async {
     final safeLimit = limit.clamp(1, 25).toInt();
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return const [];
+    }
     if (_reviewerModeEnabled) {
       return const [
         ProcessMemoryUsage(
@@ -6975,6 +6978,9 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     final safeLimit = limit.clamp(1, 25).toInt();
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return const [];
+    }
     if (_reviewerModeEnabled) {
       return const [
         ProcessCpuUsage(
@@ -8948,6 +8954,59 @@ done | sort -nr | head -n ''' +
         zones: _mockFirewallZones(),
       );
     }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final snapshot = _firewallaSnapshot ?? await _firewallaApi!.snapshot();
+        _firewallaSnapshot = snapshot;
+        List<String> namesFor(String type) => snapshot.interfaces
+            .where((iface) => (iface.type ?? '').toLowerCase() == type)
+            .map((iface) => iface.name)
+            .where((name) => name.isNotEmpty)
+            .toList();
+        final zones = <OpenwrtFirewallZone>[];
+        final lanNames = namesFor('lan');
+        final wanNames = namesFor('wan');
+        if (lanNames.isNotEmpty) {
+          zones.add(
+            OpenwrtFirewallZone(
+              section: 'firewalla-lan',
+              name: 'lan',
+              networks: lanNames.join(' '),
+              input: 'ACCEPT',
+              output: 'ACCEPT',
+              forward: 'ACCEPT',
+              masquerading: false,
+              mtuFix: false,
+            ),
+          );
+        }
+        if (wanNames.isNotEmpty) {
+          zones.add(
+            OpenwrtFirewallZone(
+              section: 'firewalla-wan',
+              name: 'wan',
+              networks: wanNames.join(' '),
+              input: 'REJECT',
+              output: 'ACCEPT',
+              forward: 'REJECT',
+              masquerading: true,
+              mtuFix: true,
+            ),
+          );
+        }
+        return OpenwrtFirewallOverview(
+          defaults: fallbackDefaults,
+          zones: zones,
+        );
+      } catch (error, stack) {
+        Logger.warning('Firewalla firewall overview fetch failed: $error');
+        Logger.debug('Firewalla firewall overview stack: $stack');
+        return const OpenwrtFirewallOverview(
+          defaults: fallbackDefaults,
+          zones: [],
+        );
+      }
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -9015,6 +9074,11 @@ done | sort -nr | head -n ''' +
     required bool mtuFix,
     BuildContext? context,
   }) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Firewall zone editing is not exposed by the Firewalla local API.',
+      );
+    }
     if (_reviewerModeEnabled) {
       await Future.delayed(const Duration(milliseconds: 450));
       notifyListeners();
@@ -9943,6 +10007,29 @@ done | sort -nr | head -n ''' +
             ),
           );
         }
+        try {
+          final rawList = await _firewallaApi!.post('/v1/adblock', {
+            'action': 'list',
+            'list': 'block',
+            'search': '',
+            'page': 0,
+          });
+          if (rawList is Map && rawList['entries'] is List) {
+            for (final entry in (rawList['entries'] as List)) {
+              final domain = entry.toString().trim();
+              if (domain.isEmpty) continue;
+              result.add(
+                OpenwrtDnsHostEntry(
+                  section: 'firewalla-block:$domain',
+                  hostname: domain,
+                  ipAddress: '127.0.0.1',
+                ),
+              );
+            }
+          }
+        } catch (error) {
+          Logger.debug('Firewalla blocked-domain list read failed: $error');
+        }
         return result;
       } catch (error, stack) {
         Logger.warning('Firewalla DNS host entries fetch failed: $error');
@@ -10048,6 +10135,28 @@ done | sort -nr | head -n ''' +
       final ipAddress = entry.ipAddress.trim();
       if (hostname.isEmpty || ipAddress.isEmpty) {
         throw ArgumentError('Enter a DNS name and IP address.');
+      }
+      if (ipAddress == '127.0.0.1') {
+        if (entry.section.startsWith('firewalla-block:')) {
+          final previous = entry.section.substring('firewalla-block:'.length);
+          if (previous != hostname) {
+            await api.post('/v1/adblock', {
+              'action': 'remove',
+              'list': 'block',
+              'domain': previous,
+            });
+          }
+        }
+        final result = await api.post('/v1/adblock', {
+          'action': 'add',
+          'list': 'block',
+          'domain': hostname,
+        });
+        if (result is Map && result['error'] != null) {
+          throw StateError(result['error'].toString());
+        }
+        notifyListeners();
+        return;
       }
       Future<Map<String, dynamic>> readState() async {
         final raw = await api.get('/v1/localDns');
@@ -10216,6 +10325,19 @@ done | sort -nr | head -n ''' +
     if (isFirewallaSelected && _firewallaApi != null) {
       final api = _firewallaApi!;
       final trimmed = section.trim();
+      if (trimmed.startsWith('firewalla-block:')) {
+        final domain = trimmed.substring('firewalla-block:'.length);
+        final result = await api.post('/v1/adblock', {
+          'action': 'remove',
+          'list': 'block',
+          'domain': domain,
+        });
+        if (result is Map && result['error'] != null) {
+          throw StateError(result['error'].toString());
+        }
+        notifyListeners();
+        return;
+      }
       if (!trimmed.startsWith('firewalla:')) {
         throw StateError('The selected DNS entry no longer exists.');
       }
@@ -14831,6 +14953,52 @@ done | sort -nr | head -n ''' +
       }).toList();
     }
 
+    if (isFirewallaSelected && _firewallaApi != null) {
+      try {
+        final diagnostics = await _firewallaApi!.systemDiagnostics();
+        final services = diagnostics['services'];
+        final rows = services is Map && services['rows'] is List
+            ? services['rows'] as List
+            : const [];
+        String labelFor(String name) => name
+            .split('-')
+            .where((part) => part.isNotEmpty)
+            .map(
+              (part) => part[0].toUpperCase() + part.substring(1),
+            )
+            .join(' ');
+        final result = <OpenwallaServiceStatus>[];
+        for (final raw in rows.whereType<Map>()) {
+          final name = raw['name']?.toString().trim() ?? '';
+          if (name.isEmpty) continue;
+          final state = raw['state']?.toString().trim() ?? 'unknown';
+          final normalized = state.toLowerCase();
+          final running = normalized == 'active' || normalized == 'running';
+          final restarts = raw['restarts'];
+          result.add(
+            OpenwallaServiceStatus(
+              name: name,
+              label: labelFor(name),
+              category: name.startsWith('firewalla-')
+                  ? 'Firewalla'
+                  : 'System',
+              installed: true,
+              enabled: running,
+              running: running,
+              statusText: restarts != null
+                  ? '$state · restarts: $restarts'
+                  : state,
+            ),
+          );
+        }
+        return result;
+      } catch (error, stack) {
+        Logger.warning('Firewalla services fetch failed: $error');
+        Logger.debug('Firewalla services stack: $stack');
+        return const [];
+      }
+    }
+
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     if (router == null || sysauth == null || _apiService == null) {
@@ -15096,6 +15264,11 @@ done | sort -nr | head -n ''' +
     bool enabled, {
     BuildContext? context,
   }) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Service enable/disable is not exposed by the Firewalla local API.',
+      );
+    }
     if (!_isManagedService(serviceName)) {
       throw Exception('Unsupported service: $serviceName');
     }
@@ -15122,6 +15295,11 @@ done | sort -nr | head -n ''' +
     required String action,
     BuildContext? context,
   }) async {
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      throw StateError(
+        'Service actions are not exposed by the Firewalla local API.',
+      );
+    }
     if (!_isManagedService(serviceName)) {
       throw Exception('Unsupported service: $serviceName');
     }
