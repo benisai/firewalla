@@ -1136,11 +1136,12 @@
       <p>Preferences follow failover when a WAN is unavailable. They can use metered data. Remove a preference before deleting its group or VLAN.</p>
     </section>
     <section class="panel" data-pages="network" data-section="DNS" data-icon="dns">
-      <div class="bar"><h2>DNS over HTTPS</h2><span id="dohState" role="status"></span></div>
-      <p>Encrypt upstream lookups from the LAN resolver, including devices exempt from ad blocking. If the provider goes offline, uncached lookups fail until it recovers or you switch providers.</p>
+      <div class="bar"><h2>DNS upstream</h2><span id="dohState" role="status"></span></div>
+      <p>Choose encrypted DNS over HTTPS or local DNSSEC validation. Unbound queries authoritative servers directly over unencrypted DNS. This applies to filtered and exempt devices. If the provider goes offline, uncached lookups fail until it recovers or you switch providers.</p>
       <form id="dohForm" class="dnsTools">
-        <select id="dohProvider" aria-label="DNS over HTTPS provider" disabled>
-          <option value="off">Off · Router DNS</option>
+        <select id="dohProvider" aria-label="DNS provider" disabled>
+          <option value="off">Router DNS</option>
+          <option value="unbound">Unbound · Local recursion + DNSSEC</option>
           <option value="cloudflare">Cloudflare</option>
           <option value="google">Google</option>
           <option value="quad9">Quad9</option>

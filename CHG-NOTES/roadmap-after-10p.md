@@ -40,7 +40,7 @@ hardware, stability, recovery and release checks open.
 
 | Item | Proposed integration | Original code to review |
 | --- | --- | --- |
-| 14A | Offer recursion as a DNS upstream alongside existing custom resolvers and DoH. Verify local records, ad blocking, family policies and DNSSEC failures. | [Unbound plugin](../sensor/UnboundPlugin.js), [resolver templates](../extension/unbound/) |
+| [14A ✓](phase-14a.md) | Offer recursion as a DNS upstream alongside existing custom resolvers and DoH. Verify local records, ad blocking, family policies and DNSSEC failures. | [Unbound plugin](../sensor/UnboundPlugin.js), [resolver templates](../extension/unbound/) |
 | 14B | Provide LAN time with chrony and optional redirection. Show upstream clock health before enforcing it. | [NTPRedirectPlugin](../sensor/NTPRedirectPlugin.js), [chrony](../extension/chrony/) |
 | 14C | Reflect discovery only between selected networks. Discovery must not grant access to the advertised services. | [FireRouter mDNS reflector](../firerouter/plugins/mdns_reflector/) |
 | 14D | Configure multicast sources and downstream interfaces explicitly. Check VLAN isolation. | [IGMP proxy](../firerouter/plugins/igmp_proxy/), [multicast routes](../firerouter/plugins/mroute/) |

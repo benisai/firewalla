@@ -151,7 +151,7 @@ function start() {
         if (stderr.includes('Parent domain allowed')) lastError='Remove the parent allow rule in Ad Block first.';
         if (stderr.includes('Normal update failed')) lastError='Normal failed to update. Previous Normal rules retained.';
         if (['family','safeSearch'].includes(args[0])) lastError='Family policy was not applied. Check native DNS, Internet access and filter updates.';
-        if (args[0]==='doh') lastError='DoH change failed. Check the provider and DNS services.';
+        if (args[0]==='doh') lastError='DNS upstream change failed. Check the provider and DNS services.';
         if (args[0]==='subscribe') lastError=stderr.includes('Duplicate or too many')?
           'This URL already exists or all eight slots are in use.':'Could not add list. Check the public HTTPS URL, format and size.';
         console.error('Ad block command failed:',args[0],err.code);

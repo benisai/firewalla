@@ -886,7 +886,7 @@ if (process.env.FIREWALLA_BROWSER_TEST === '1') test('browser sign-in, safe devi
   await page.waitForSelector('#dohProvider:enabled');
   await page.selectOption('#dohProvider','cloudflare');
   await page.click('#dohApply');
-  await page.waitForSelector('#dohState:text("Proxy running")');
+  await page.waitForSelector('#dohState:text("Running")');
   await page.selectOption('#dohProvider','off');
   await page.click('#dohApply');
   await page.waitForSelector('#dohState:text("Off")');

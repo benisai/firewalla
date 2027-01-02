@@ -3532,7 +3532,7 @@ async function refreshDoh(value) {
     dohLabel();
     const name=Array.from(provider.options).find(o=>o.value===s.provider)?.textContent;
     state.textContent=!s.installed?'Not installed':!s.ready?'Reboot required':s.busy?'Applying DNS settings…':
-      s.provider==='off'?'Off':name+(s.running?' · Proxy running':' · Proxy offline');
+      s.provider==='off'?'Off':name+(s.running?' · Running':' · Offline');
     note.textContent=!s.installed?'Run the Ubuntu installer with --doh.':!s.ready?'Reboot once to attach the DNS controls.':
       s.lastError || 'The router’s own lookups and clients using other resolvers are outside this setting.';
     if (s.busy) dohTimer=setTimeout(()=>refreshDoh(),1200);
@@ -4968,7 +4968,7 @@ function drawLocalDns({revision,records,servers,active,pending,provider}) {
     records.length?records.length+' of 128 records':'No local records yet.';
   upstreamFields.forEach((id,i)=>{el(id).value=servers[i]||'';});
   el('localDnsActive').textContent=provider==='off'?'Active upstreams · '+active.join(', '):
-    'DoH is selected · '+provider+'. Saved servers will be used when DoH is off.';
+    'Selected upstream · '+provider+'. Choose Router DNS to use saved servers.';
 }
 async function loadLocalDns(edit) {
   if (localDnsBusy) return;

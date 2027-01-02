@@ -90,3 +90,19 @@ test('boot keeps DHCP, changes both DNS paths together and restores only the sav
   assert.deepEqual(started,['google']);
   assert.equal(fs.readFileSync(dir+'upstream','utf8'),target('google',original));
 });
+
+test('Unbound uses the local DNSSEC template and rejects insecure resolver switches',async()=>{
+  const {render,verify}=require('./unbound');
+  const conf=render();
+  assert.match(conf,/trust-anchor-file: "\/usr\/share\/dns\/root.key"/);
+  assert.match(conf,/harden-dnssec-stripped: yes/);
+  assert.doesNotMatch(conf,/\/home\/pi|{{|control-enable|tcp-upstream: yes/);
+  const address=target('unbound',original);
+  assert.equal(selected(address),'unbound');
+  assert.match(conf,/port: 8953/);
+  assert.deepEqual(commands(replace(rules+original,address)),commands(rules));
+  const ok=';; status: NOERROR\n;; flags: qr rd ra ad;';
+  verify(d=>d==='.'?ok:'status: SERVFAIL');
+  assert.throws(()=>verify(()=>ok));
+  assert.throws(()=>verify(()=>ok.replace(' ad','')));
+});

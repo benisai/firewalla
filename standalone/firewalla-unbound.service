@@ -1,0 +1,16 @@
+[Unit]
+Description=Firewalla local validating DNS recursion
+After=network.target
+PartOf=firewalla-network.service
+[Service]
+DynamicUser=yes
+ExecStart=/usr/sbin/unbound -d -p -c /etc/unbound/openwalla.conf
+Restart=on-failure
+RestartSec=3
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+MemoryMax=192M

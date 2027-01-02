@@ -6,10 +6,10 @@ const {isIP,isIPv4}=require('node:net');
 const {DNSCryptConfig}=require('../extension/dnscrypt/config');
 const {servers}=require('../extension/dnscrypt/defaultServers.json');
 const {publish}=require('../sensor/adblockCore');
-const ports={cloudflare:8854,google:8855,quad9:8856};
+const ports={cloudflare:8854,google:8855,quad9:8856,unbound:8953};
 const root='/etc/firewalla/adblock/';
 const config='/run/firewalla-network/dnsmasq.conf';
-const unit=name=>'firewalla-doh@'+name+'.service';
+const unit=name=>name==='unbound'?'firewalla-unbound.service':'firewalla-doh@'+name+'.service';
 const run=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:12000,stdio:'pipe'}).trim();
 const ctl=(...args)=>run('/usr/bin/systemctl',...args);
 const read=file=>fs.readFileSync(file,'utf8');
@@ -103,6 +103,8 @@ function status() {
   return {installed,ready,provider,running};
 }
 function probe(name) {
+  if (name==='unbound') require('./unbound').verify((domain,type)=>run('/usr/bin/dig','-r','@127.0.0.1',
+    '-p','8953','+dnssec','+timeout=4','+tries=1','+noall','+comments',domain,type));
   for (const protocol of ['+notcp','+tcp']) {
     const result=run('/usr/bin/dig','-r','@127.0.0.1','-p',String(ports[name]),protocol,
       '+timeout=3','+tries=3','+noall','+answer','example.com.','A');

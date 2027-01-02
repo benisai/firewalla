@@ -2,6 +2,12 @@
 
 **[Start here for a fresh two-NIC firewall](../INSTALL.md)**
 
+## Phase 14 — DNS and LAN services
+
+Use `sudo bash install-firewalla-ubuntu.sh --phase14` on a confirmed Phase 13 router. Features start off.
+- [x] 14A — [Local recursive DNS with Unbound and DNSSEC validation](../CHG-NOTES/phase-14a.md)
+- [ ] 14A — Verify local records, blocked ads, family rules, exempt devices, DNSSEC rejection and reboot on Ubuntu.
+
 ## Phase 13 — Device insights, alerts and family controls
 
 [Upgrade and verification guide](../CHG-NOTES/phase-13-device-insights.md)
