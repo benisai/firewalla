@@ -6,7 +6,9 @@ Compared the Firewalla and FireRouter source in commit `3befea51e` with the
 This is a source review of the local checkout. It does not establish parity with a
 particular appliance firmware or mobile app release.
 
-Start with **12A**. The dashboard can already show rule totals and sampled matches.
+**Historical planning note.** For the current audit and proposed Phases 16–19, see the [post-15 review](upstream-audit-15.md) and [roadmap](../README.md#roadmap).
+
+The original recommendation was to start with **12A**. The dashboard can already show rule totals and sampled matches.
 A blocked traffic history would let an operator explain a specific connection and
 verify the directional and IPv6 changes that follow. Keep 7G and the Phase 11
 hardware, stability, recovery and release checks open.

@@ -24,6 +24,11 @@ hardware checks separately. **Phase 11 — production readiness in progress.** S
 [operations guide](standalone/OPERATIONS.md) and [release gates](standalone/README.md#phase-11-release-checklist).
 No stable release has been declared.
 
+**Next up: 16A.** Verify that firewall, DNS and VPN policies apply on each network path.
+The [post-15 source audit](CHG-NOTES/upstream-audit-15.md) and [155-component inventory](CHG-NOTES/upstream-inventory-15.csv)
+compare both official repositories with the bundled Ubuntu installer. Phases 16–19 are proposals.
+The live checks for 7G, 11B, 11C, 11D and 11G remain open.
+
 ### Phase 1 — Repository audit
 
 - [x] Original Firewalla architecture
@@ -164,7 +169,7 @@ No stable release has been declared.
 
 The [feature review](CHG-NOTES/roadmap-after-10p.md) maps each proposal to the
 original Firewalla or FireRouter code and explains what Openwalla already handles.
-Phase 12 is in progress. Phases 13–15 are proposed work. The Phase 11 release gates remain unchanged.
+Phases 12–15 have initial implementations. The [deployment findings](CHG-NOTES/upstream-audit-15.md#findings-that-affect-deployment) document remaining limits.
 
 - [x] 12A — [Sampled blocked traffic by device, destination, direction and matching rule](CHG-NOTES/phase-12a-blocked-traffic.md)
 - [x] 12B — [Inbound, outbound and bidirectional IPv4 Geo-Blocking, including port forwards](CHG-NOTES/phase-12b-geo-blocking.md)
@@ -197,11 +202,42 @@ Phase 12 is in progress. Phases 13–15 are proposed work. The Phase 11 release 
 ### Phase 15 — WAN, interfaces and VPN routing
 
 - [x] 15A — [Public address changes and double NAT diagnostics](CHG-NOTES/phase-15a.md)
-- [x] 15B — [PPPoE WAN setup with connectivity checks and rollback](CHG-NOTES/phase-15b.md)
-- [x] 15C — [Weighted multi-WAN load balancing alongside existing failover](CHG-NOTES/phase-15c.md)
+- [x] 15B — [PPPoE overlay for main LAN IPv4 on an existing management uplink](CHG-NOTES/phase-15b.md)
+- [x] 15C — [Weighted two-WAN routing for main LAN IPv4 alongside failover](CHG-NOTES/phase-15c.md)
 - [x] 15D — [LAN bridges and link aggregation on compatible hardware](CHG-NOTES/phase-15d.md)
 - [x] 15E — [VPN routing and DNS selection by VLAN with IPv6 and kill switch checks](CHG-NOTES/phase-15e.md)
-- [x] 15F — [Multiple active outbound VPN profiles with independent routing and failover](CHG-NOTES/phase-15f.md)
+- [x] 15F — [Three concurrent VLAN WireGuard profiles with explicit failover](CHG-NOTES/phase-15f.md)
+
+### Phase 16 — Enforcement and recovery
+
+Start with the [deployment findings and closure tests](CHG-NOTES/upstream-audit-15.md#findings-that-affect-deployment). Keep an isolated console and the previous installer available for live testing.
+
+- [ ] 16A — Compare live firewall rules, routes, DNS paths and kill switches against configured policy on the primary LAN, VLANs, guest, bridge, bond and VPN. Test both IP families and reconnects.
+- [ ] 16B — Add versioned network and optional service backup, restore preview, interface remapping and a separate secret recovery procedure. Complete the 11D replacement-router drill.
+- [ ] 16C — Verify optional service health, startup order, upgrade and rollback. Include package and unit changes, dependency provenance and the pinned legacy bundle review.
+- [ ] 16D — Add optional local HTTPS, management source restrictions, secure session handling and a tested recovery path. Keep HTTP available for existing lab setups.
+
+### Phase 17 — Local policy, DNS and visibility
+
+- [ ] 17A — Record administrator actions with redacted before-and-after changes. Explain conflicting rules and show simulated decisions alongside observed matches.
+- [ ] 17B — Trace effective DNS per device and network. Detect forwarding loops and test split DNS, encrypted upstreams, family filtering and tunnel overrides.
+- [ ] 17C — Add offline ASN attribution, local anomaly evidence, feed freshness and review of aging automatic blocks.
+- [ ] 17D — Improve identity across networks, household assignments, inherited policies, shared time budgets and revocable exceptions.
+- [ ] 17E — Add per-network capture coverage, deduplication, app evidence, long-term aggregates and export with explicit retention limits.
+
+### Phase 18 — Network and VPN coverage
+
+- [ ] 18A — Support static and PPPoE-first WAN setup, rollback and per-uplink DNS, address and health checks. Validate policy routing during failover.
+- [ ] 18B — Integrate bridges and bonds with VLANs, DHCP options, reservations, IPv6 delegation, exposure reporting and per-network controls.
+- [ ] 18C — Extend selective discovery, multicast, guest session revocation and local RADIUS identities across multiple networks.
+- [ ] 18D — Unify device, group and VLAN VPN selection. Verify tunnel egress, DNS and failover across WireGuard and OpenVPN profiles.
+- [ ] 18E — Evaluate optional Linux Wi-Fi uplink and AP management on compatible hardware, including rollback after association failure.
+
+### Phase 19 — Client compatibility and release evidence
+
+- [ ] 19A — Compare Android and dashboard capabilities against the local API. Test administration, LAN services, VPN, blocked traffic, exposure, budgets and offline behavior.
+- [ ] 19B — Benchmark forwarding, latency, capture losses, database growth and resource use with protection enabled. Record hardware and version metadata for 11B and 11C.
+- [ ] 19C — Run clean install, reboot, interrupted safeguard, upgrade and recovery on one pinned candidate. Attach results to 7G and Phase 11 before deciding on 11G.
 
 ---
 

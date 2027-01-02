@@ -1,0 +1,156 @@
+repository,upstream_path,registry,local_source_blob,area,assessment,local_review_path,roadmap
+firewalla,sensor/ACLAlarmLogPlugin.js,sensors,same,Audit history,Partial,standalone/blocked.js,17A
+firewalla,sensor/ACLAuditLogPlugin.js,sensors,different,Audit history,Partial,standalone/blocked.js,17A
+firewalla,sensor/APCMsgSensor.js,sensors,same,Appliance control,Excluded,,Excluded
+firewalla,sensor/APFeaturesPlugin.js,sensors,same,Appliance control,Excluded,,Excluded
+firewalla,sensor/ARPSensor.js,sensors,same,Discovery,Partial,standalone/discovery.js,17D
+firewalla,sensor/ASNIntelPlugin.js,sensors,same,Network metadata,Gap,standalone/geo.js,17C
+firewalla,sensor/AcaLogPlugin.js,sensors,same,Local anomalies,Gap,standalone/insights.js,17C
+firewalla,sensor/AccessRequestSensor.js,apiSensors,same,Access and time,Partial,standalone/budgets.js,17D
+firewalla,sensor/ActionPlugin.js,apiSensors,different,Audit history,Gap,api/local-server.js,17A
+firewalla,sensor/ActiveProtectSensor.js,sensors,same,Intelligence,Partial,standalone/protect.js,17C
+firewalla,sensor/AdblockPlugin.js,sensors+apiSensors,different,Resolver controls,Partial,standalone/dns-policy.js,17B
+firewalla,sensor/AdditionalPairPlugin.js,apiSensors,same,Cloud or pairing,Excluded,,Excluded
+firewalla,sensor/AdvancedNmapSensor.js,sensors,same,Scanning,Excluded,,Excluded
+firewalla,sensor/AlarmSensor.js,apiSensors,same,Alerts,Partial,standalone/alerts.js,17A
+firewalla,sensor/AmneziaWgConnSensor.js,sensors,same,Optional protocols,Deferred,,Deferred
+firewalla,sensor/AppTimeUsageSensor.js,sensors,same,Access and time,Partial,standalone/budgets.js,17D
+firewalla,sensor/AuthLogPlugin.js,sensors,same,Authentication events,Partial,api/local-server.js,17A
+firewalla,sensor/AutoBlocksRevalidationSensor.js,sensors,same,Intelligence,Partial,standalone/protect.js,17C
+firewalla,sensor/BlockAlarmSensor.js,sensors,same,Audit history,Partial,standalone/blocked.js,17A
+firewalla,sensor/BlockStatsSensor.js,sensors,same,Audit history,Partial,standalone/blocked.js,17A
+firewalla,sensor/BoneSensor.js,sensors+apiSensors,different,Cloud or pairing,Excluded,,Excluded
+firewalla,sensor/BonjourSensor.js,sensors,same,Discovery,Partial,standalone/discovery.js,17D
+firewalla,sensor/BoxAliasSensor.js,sensors,same,Appliance-specific,Review,,Excluded
+firewalla,sensor/CPUSensor.js,sensors,same,Health,Partial,standalone/watchdog.js,16C
+firewalla,sensor/CaptivePortalPlugin.js,sensors+apiSensors,same,LAN services,Partial,standalone/services.js,18C
+firewalla,sensor/CategoryExaminerPlugin.js,sensors,same,App classifications,Partial,standalone/apps.js,17C
+firewalla,sensor/CategoryUpdateSensor.js,sensors,same,App classifications,Partial,standalone/apps.js,17C
+firewalla,sensor/ClashDNSPlugin.js,sensors,same,Optional protocols,Deferred,,Deferred
+firewalla,sensor/ClashPlugin.js,sensors,same,Optional protocols,Deferred,,Deferred
+firewalla,sensor/CountryIntelPlugin.js,sensors,same,Network metadata,Partial,standalone/geo.js,17C
+firewalla,sensor/DHCPSensor.js,sensors,same,Host lifecycle,Partial,standalone/hosts.js,17D
+firewalla,sensor/DHCPServerSensor.js,sensors,same,LAN addressing,Partial,standalone/addressing.js,18B
+firewalla,sensor/DNSCryptPlugin.js,sensors+apiSensors,same,Resolver controls,Partial,standalone/dns-policy.js,17B
+firewalla,sensor/DNSMASQSensor.js,sensors,same,Resolver controls,Partial,standalone/dns-policy.js,17B
+firewalla,sensor/DNSProxyPlugin.js,sensors,same,Resolver controls,Partial,standalone/dns-policy.js,17B
+firewalla,sensor/DapSensor.js,sensors+apiSensors,same,Appliance-specific,Review,,Excluded
+firewalla,sensor/DataMigrationSensor.js,sensors,different,Storage,Partial,standalone/backup.js,16B
+firewalla,sensor/DataUsageSensor.js,sensors+apiSensors,different,Traffic accounting,Partial,standalone/zeek/history.js,17E
+firewalla,sensor/DeviceIdentificationSensor.js,sensors,different,Host lifecycle,Partial,standalone/hosts.js,17D
+firewalla,sensor/DeviceMonitorSensor.js,sensors+apiSensors,same,Additional identity,Review,standalone/identity.js,17D
+firewalla,sensor/DeviceNameUpdateSensor.js,sensors,same,Discovery,Partial,standalone/discovery.js,17D
+firewalla,sensor/DeviceOfflineSensor.js,sensors,different,Host lifecycle,Partial,standalone/hosts.js,17D
+firewalla,sensor/DeviceSTPSensor.js,sensors,same,Appliance control,Excluded,,Excluded
+firewalla,sensor/DeviceServiceScanSensor.js,sensors,same,Scanning,Excluded,,Excluded
+firewalla,sensor/DigitalFenceSensor.js,sensors+apiSensors,same,Appliance control,Excluded,,Excluded
+firewalla,sensor/DnsLoopAvoidanceSensor.js,sensors,different,DNS safety,Review,standalone/local-dns.js,17B
+firewalla,sensor/DnsmasqDhcpSensor.js,sensors,different,Host lifecycle,Partial,standalone/hosts.js,17D
+firewalla,sensor/DockerPlugin.js,apiSensors,same,Optional protocols,Deferred,,Deferred
+firewalla,sensor/DockerSensor.js,sensors,same,Optional protocols,Deferred,,Deferred
+firewalla,sensor/EncipherPlugin.js,apiSensors,same,Cloud or pairing,Excluded,,Excluded
+firewalla,sensor/EventSensor.js,sensors+apiSensors,same,Alerts,Partial,standalone/alerts.js,17A
+firewalla,sensor/EventSummarySensor.js,sensors,same,Alerts,Partial,standalone/alerts.js,17A
+firewalla,sensor/ExternalScanSensor.js,apiSensors,same,Scanning,Excluded,,Excluded
+firewalla,sensor/FamilyProtectPlugin.js,sensors+apiSensors,different,Resolver controls,Partial,standalone/dns-policy.js,17B
+firewalla,sensor/FanSensor.js,sensors,same,Appliance control,Excluded,,Excluded
+firewalla,sensor/FastIntelPlugin.js,sensors,same,Intelligence,Partial,standalone/protect.js,17C
+firewalla,sensor/FlowAggregationSensor.js,sensors,different,Traffic accounting,Partial,standalone/zeek/history.js,17E
+firewalla,sensor/FlowCompressionSensor.js,sensors+apiSensors,same,Traffic accounting,Partial,standalone/zeek/history.js,17E
+firewalla,sensor/FreeRadiusSensor.js,sensors+apiSensors,same,LAN services,Partial,standalone/services.js,18C
+firewalla,sensor/GuardianSensor.js,apiSensors,different,Cloud or pairing,Excluded,,Excluded
+firewalla,sensor/ICMP6Sensor.js,sensors,same,IPv6,Partial,standalone/ipv6.js,18B
+firewalla,sensor/IPChangeSensor.js,sensors,same,WAN observation,Partial,standalone/public-ip.js,18A
+firewalla,sensor/IPv6DiscoverySensor.js,sensors,different,Host lifecycle,Partial,standalone/hosts.js,17D
+firewalla,sensor/IntelLocalCachePlugin.js,sensors,same,Intelligence,Partial,standalone/protect.js,17C
+firewalla,sensor/IntelReportSensor.js,sensors,same,Cloud or pairing,Excluded,,Excluded
+firewalla,sensor/IntelRevalidationSensor.js,sensors,same,Intelligence,Partial,standalone/protect.js,17C
+firewalla,sensor/IntelSensor.js,apiSensors,same,Intelligence,Partial,standalone/protect.js,17C
+firewalla,sensor/InternalScanSensor.js,sensors+apiSensors,same,Scanning,Excluded,,Excluded
+firewalla,sensor/InternetSpeedtestPlugin.js,sensors+apiSensors,different,WAN monitoring,Partial,standalone/monitor.js,18A
+firewalla,sensor/Iperf3Sensor.js,apiSensors,same,WAN monitoring,Partial,standalone/monitor.js,18A
+firewalla,sensor/KernelCrashReportSensor.js,sensors,same,Crash diagnostics,Review,standalone/system-log.js,16C
+firewalla,sensor/LEDSensor.js,sensors,same,Appliance control,Excluded,,Excluded
+firewalla,sensor/LiveStatsPlugin.js,apiSensors,different,Traffic accounting,Partial,standalone/zeek/history.js,17E
+firewalla,sensor/LocalDomainSensor.js,sensors,same,DNS safety,Review,standalone/local-dns.js,17B
+firewalla,sensor/LogScanSensor.js,sensors,same,Alerts,Partial,standalone/alerts.js,17A
+firewalla,sensor/NTPRedirectPlugin.js,sensors+apiSensors,same,LAN services,Partial,standalone/services.js,18C
+firewalla,sensor/NaughtyMonkeySensor.js,sensors,same,Lab or vendor runtime,Excluded,,Excluded
+firewalla,sensor/NetconsolePlugin.js,sensors,same,Lab or vendor runtime,Excluded,,Excluded
+firewalla,sensor/NetworkMonitorSensor.js,sensors+apiSensors,different,WAN monitoring,Partial,standalone/monitor.js,18A
+firewalla,sensor/NetworkStatsSensor.js,sensors,same,Traffic accounting,Partial,standalone/zeek/history.js,17E
+firewalla,sensor/NewDeviceTagSensor.js,sensors,same,Host lifecycle,Partial,standalone/hosts.js,17D
+firewalla,sensor/NicCalibrationSensor.js,sensors,same,Appliance control,Excluded,,Excluded
+firewalla,sensor/NicStateSensor.js,sensors,same,Health,Partial,standalone/watchdog.js,16C
+firewalla,sensor/NmapSensor.js,sensors,same,Scanning,Excluded,,Excluded
+firewalla,sensor/NoiseDomainsSensor.js,sensors+apiSensors,same,App classifications,Partial,standalone/apps.js,17C
+firewalla,sensor/NseScanPlugin.js,sensors+apiSensors,same,Scanning,Excluded,,Excluded
+firewalla,sensor/OSIPlugin.js,sensors+apiSensors,different,Appliance-specific,Review,,Excluded
+firewalla,sensor/OldDataCleanSensor.js,sensors,different,Storage,Partial,standalone/backup.js,16B
+firewalla,sensor/OpenPortByInboundFlowSensor.js,sensors,same,Exposure,Partial,standalone/exposure.js,18B
+firewalla,sensor/OtaSensor.js,apiSensors,same,Deployment,Partial,standalone/updates.py,16C
+firewalla,sensor/OvpnConnSensor.js,sensors,same,Tunnel state,Partial,standalone/vlan-vpn.js,18D
+firewalla,sensor/PairedAppSensor.js,apiSensors,same,Cloud or pairing,Excluded,,Excluded
+firewalla,sensor/PcapSuricataPlugin.js,sensors+apiSensors,same,IDS,Partial,standalone/insights.js,17C
+firewalla,sensor/PcapZeekPlugin.js,sensors+apiSensors,same,Observation,Partial,standalone/zeek/capture.js,17E
+firewalla,sensor/PolicyDisturbSensor.js,sensors,same,Policy diagnostics,Partial,standalone/diagnostics.js,17A
+firewalla,sensor/PublicIPSensor.js,sensors,same,WAN observation,Partial,standalone/public-ip.js,18A
+firewalla,sensor/PurposeDeviceAutoSecurePlugin.js,sensors,different,Additional identity,Review,standalone/identity.js,17D
+firewalla,sensor/QuicLogPlugin.js,sensors,same,Observation,Partial,standalone/zeek/capture.js,17E
+firewalla,sensor/RemoteNotificationSensor.js,apiSensors,same,Cloud or pairing,Excluded,,Excluded
+firewalla,sensor/ResourcePlugin.js,sensors+apiSensors,same,Health,Partial,standalone/watchdog.js,16C
+firewalla,sensor/RuleCheckSensor.js,sensors,same,Policy diagnostics,Partial,standalone/diagnostics.js,17A
+firewalla,sensor/RuleStatsPlugin.js,sensors,different,Policy diagnostics,Partial,standalone/diagnostics.js,17A
+firewalla,sensor/RuntimeConfigSensor.js,sensors,same,Deployment,Partial,standalone/updates.py,16C
+firewalla,sensor/SSDPSensor.js,sensors,same,Discovery,Partial,standalone/discovery.js,17D
+firewalla,sensor/STUNSensor.js,apiSensors,same,NAT classification,Gap,standalone/public-ip.js,18A
+firewalla,sensor/SafeSearchPlugin.js,sensors+apiSensors,different,Resolver controls,Partial,standalone/dns-policy.js,17B
+firewalla,sensor/SlackSensor.js,sensors,same,External notifications,Deferred,standalone/alerts.js,Deferred
+firewalla,sensor/SuricataRuleSetSensor.js,sensors,same,IDS,Partial,standalone/insights.js,17C
+firewalla,sensor/SysPatchSensor.js,sensors,same,Deployment,Partial,standalone/updates.py,16C
+firewalla,sensor/SyslogSensor.js,sensors,same,Crash diagnostics,Review,standalone/system-log.js,16C
+firewalla,sensor/SystemDNSSensor.js,sensors+apiSensors,same,Resolver controls,Partial,standalone/dns-policy.js,17B
+firewalla,sensor/SystemRebootSensor.js,sensors,same,Health,Partial,standalone/watchdog.js,16C
+firewalla,sensor/UPNPSensor.js,sensors,same,Exposure,Partial,standalone/exposure.js,18B
+firewalla,sensor/UnboundPlugin.js,sensors+apiSensors,different,Resolver controls,Partial,standalone/dns-policy.js,17B
+firewalla,sensor/VPNCheckPlugin.js,apiSensors,same,Tunnel state,Partial,standalone/vlan-vpn.js,18D
+firewalla,sensor/WOLSensor.js,apiSensors,same,Discovery,Partial,standalone/discovery.js,17D
+firewalla,sensor/WgvpnConnSensor.js,sensors,same,Tunnel state,Partial,standalone/vlan-vpn.js,18D
+firewalla,sensor/WireGuardPlugin.js,sensors+apiSensors,same,Tunnel state,Partial,standalone/vlan-vpn.js,18D
+firewalla,sensor/ZeekDPISensor.js,sensors,same,Observation,Partial,standalone/zeek/capture.js,17E
+firewalla,sensor/ZssidsEnginePlugin.js,sensors+apiSensors,same,Lab or vendor runtime,Excluded,,Excluded
+firerouter,plugins/interface/phy_intf_plugin.js,plugins,same,Router links,Partial,standalone/routed-lan.js,18B
+firerouter,plugins/interface/bond_intf_plugin.js,plugins,same,Spare links,Partial,standalone/port-lan.js,18B
+firerouter,plugins/interface/vlan_intf_plugin.js,plugins,different,Router links,Partial,standalone/routed-lan.js,18B
+firerouter,plugins/interface/wlan_intf_plugin.js,plugins,different,Wi-Fi,Gap,,18E
+firerouter,plugins/interface/pppoe_intf_plugin.js,plugins,same,WAN paths,Partial,standalone/pppoe.js,18A
+firerouter,plugins/interface/bridge_intf_plugin.js,plugins,same,Spare links,Partial,standalone/port-lan.js,18B
+firerouter,plugins/interface/openvpn_intf_plugin.js,plugins,same,VPN,Partial,standalone/openvpn.js,18D
+firerouter,plugins/interface/tun_intf_plugin.js,plugins,same,VPN,Partial,standalone/openvpn.js,18D
+firerouter,plugins/interface/docker_intf_plugin.js,plugins,same,Optional protocols,Deferred,,Deferred
+firerouter,plugins/routing/routing_plugin.js,plugins,different,WAN paths,Partial,standalone/standby.js,18A
+firerouter,plugins/interface/wireguard_intf_plugin.js,plugins,different,VPN,Partial,standalone/wireguard.js,18D
+firerouter,plugins/interface/amneziawg_intf_plugin.js,plugins,same,Optional protocols,Deferred,,Deferred
+firerouter,plugins/nat/nat_plugin.js,plugins,different,NAT,Partial,standalone/nat.js,18B
+firerouter,plugins/dns/dns_plugin.js,plugins,different,Router services,Partial,standalone/addressing.js,18B
+firerouter,plugins/dhcp/dhcp_plugin.js,plugins,different,Router services,Partial,standalone/addressing.js,18B
+firerouter,plugins/dhcp/dhcp6_plugin.js,plugins,same,Router IPv6,Partial,standalone/ipv6.js,18B
+firerouter,plugins/sshd/sshd_plugin.js,plugins,same,Admin access,Review,standalone/hardening.js,16D
+firerouter,plugins/upnp/upnp_plugin.js,plugins,same,Exposure,Partial,standalone/exposure.js,18B
+firerouter,plugins/nat_passthrough/nat_passthrough_plugin.js,plugins,same,Optional protocols,Deferred,,Deferred
+firerouter,plugins/mdns_reflector/mdns_reflector_plugin.js,plugins,same,LAN services,Partial,standalone/lan-mdns.js,18C
+firerouter,plugins/igmp_proxy/igmp_proxy_plugin.js,plugins,same,LAN services,Partial,standalone/iptv.js,18C
+firerouter,plugins/mroute/mroute_plugin.js,plugins,same,LAN services,Partial,standalone/iptv.js,18C
+firerouter,plugins/icmp/icmp_plugin.js,plugins,same,Router IPv6,Partial,standalone/ipv6.js,18B
+firerouter,plugins/hostapd/hostapd_plugin.js,plugins,same,Wi-Fi,Gap,,18E
+firerouter,plugins/docker/docker_plugin.js,plugins,same,Optional protocols,Deferred,,Deferred
+firerouter,plugins/apc/apc_plugin.js,plugins,same,Hardware and controller,Excluded,,Excluded
+firerouter,sensors/ifplug_sensor.js,sensors,same,Link lifecycle,Review,firerouter/core/standalone.js,18A
+firerouter,sensors/ipchange_sensor.js,sensors,same,Link lifecycle,Review,firerouter/core/standalone.js,18A
+firerouter,sensors/kern_netdev_sensor.js,sensors,same,Link lifecycle,Review,firerouter/core/standalone.js,18A
+firerouter,sensors/wan_conn_check_sensor.js,sensors,different,WAN paths,Partial,standalone/standby.js,18A
+firerouter,sensors/if_presence_sensor.js,sensors,same,Link lifecycle,Review,firerouter/core/standalone.js,18A
+firerouter,sensors/wpa_connection_sensor.js,sensors,same,Wi-Fi,Gap,,18E
+firerouter,sensors/rtw_sensor.js,sensors,same,Hardware and controller,Excluded,,Excluded
+firerouter,sensors/wlan_conf_update_sensor.js,sensors,same,Wi-Fi,Gap,,18E
+firerouter,sensors/pdo_sensor.js,sensors,same,Hardware and controller,Excluded,,Excluded
