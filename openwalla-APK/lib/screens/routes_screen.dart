@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:openwalla/main.dart';
+import 'package:openwalla/models/router.dart' as model;
 import 'package:openwalla/state/app_state.dart';
 import 'package:openwalla/widgets/luci_app_bar.dart';
 import 'package:openwalla/widgets/luci_toast.dart';
@@ -89,13 +90,72 @@ class _RoutesScreenState extends ConsumerState<RoutesScreen>
   }
 
   Future<void> _showAddRouteSheet() async {
+    final appState = ref.read(appStateProvider);
+    final isFirewalla =
+        appState.selectedRouter?.backendType == model.RouterBackendType.firewalla;
+    final links = isFirewalla
+        ? await appState.fetchFirewallaAddressingLinks()
+        : null;
+    if (!mounted) return;
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => const _AddRouteSheet(),
+      builder: (context) => _AddRouteSheet(linkOptions: links),
     );
     if (saved == true) await _loadRoutes();
+  }
+
+  Future<void> _showAddWanPreferenceSheet() async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => const _AddWanPreferenceSheet(),
+    );
+    if (saved == true) await _loadRoutes();
+  }
+
+  Future<void> _deleteRoute(OpenwrtStaticRoute route) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete static route?'),
+        content: Text('Delete route "${route.target}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await ref.read(appStateProvider).deleteStaticRoute(route);
+      if (!mounted) return;
+      setState(
+        () => _routes = _routes
+            .where((item) => item.section != route.section)
+            .toList(),
+      );
+      context.showToastSuccess(
+        'Static route deleted',
+        subtitle: route.target,
+        actionKey: 'route-${route.section}',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      context.showToastError(
+        'Static route could not be deleted',
+        subtitle: error.toString().replaceFirst('Bad state: ', ''),
+        actionKey: 'route-${route.section}',
+      );
+    }
   }
 
   Future<void> _showAddPbrSheet() async {
@@ -231,6 +291,25 @@ class _RoutesScreenState extends ConsumerState<RoutesScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isFirewalla =
+        ref.watch(appStateProvider).selectedRouter?.backendType ==
+        model.RouterBackendType.firewalla;
+    if (isFirewalla) {
+      return Scaffold(
+        appBar: LuciAppBar(
+          title: 'Routing',
+          showBack: true,
+          actions: [
+            IconButton(
+              tooltip: 'Add route',
+              onPressed: _showAddRouteSheet,
+              icon: const Icon(Icons.add_rounded),
+            ),
+          ],
+        ),
+        body: SafeArea(top: false, child: _buildFirewallaRouting()),
+      );
+    }
     return Scaffold(
       appBar: LuciAppBar(
         title: 'Routing',
@@ -266,6 +345,102 @@ class _RoutesScreenState extends ConsumerState<RoutesScreen>
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildFirewallaRouting() {
+    final colors = Theme.of(context).colorScheme;
+    return RefreshIndicator(
+      onRefresh: _loadRoutes,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        children: [
+          if (_isLoading)
+            const _PbrCheckingCard(label: 'Loading routes')
+          else if (_error != null)
+            _RouteEmptyCard(message: _error!, onRefresh: _loadRoutes)
+          else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Static Routes',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _showAddRouteSheet,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add route'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Route a network or host through a directly connected router.',
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            if (_routes.isEmpty)
+              _RouteEmptyCard(
+                message: 'No static routes found.',
+                onRefresh: _loadRoutes,
+              )
+            else
+              ..._routes.map(
+                (route) => _RouteCard(
+                  route: route,
+                  onDelete: () => _deleteRoute(route),
+                ),
+              ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Policy-based Routing',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _showAddWanPreferenceSheet,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add preference'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Prefer a WAN for IPv4 internet traffic. WAN failover must be configured first.',
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            if (_pbrPolicies.isEmpty)
+              _RouteEmptyCard(
+                message: 'No WAN preferences found.',
+                onRefresh: _loadRoutes,
+              )
+            else
+              ..._pbrPolicies.map(
+                (policy) => _PbrPolicyCard(
+                  policy: policy,
+                  showToggle: false,
+                  onChanged: (_) {},
+                  onDelete: () => _deletePbrPolicy(policy),
+                ),
+              ),
+          ],
+        ],
       ),
     );
   }
@@ -457,11 +632,13 @@ class _PbrPolicyCard extends StatelessWidget {
   final OpenwrtPbrPolicy policy;
   final ValueChanged<bool> onChanged;
   final VoidCallback onDelete;
+  final bool showToggle;
 
   const _PbrPolicyCard({
     required this.policy,
     required this.onChanged,
     required this.onDelete,
+    this.showToggle = true,
   });
 
   @override
@@ -514,7 +691,8 @@ class _PbrPolicyCard extends StatelessWidget {
               ],
             ),
           ),
-          Switch(value: policy.enabled, onChanged: onChanged),
+          if (showToggle)
+            Switch(value: policy.enabled, onChanged: onChanged),
           IconButton(
             tooltip: 'Delete policy',
             onPressed: onDelete,
@@ -774,10 +952,235 @@ class _AddPbrPolicySheetState extends ConsumerState<_AddPbrPolicySheet> {
   }
 }
 
+class _AddWanPreferenceSheet extends ConsumerStatefulWidget {
+  const _AddWanPreferenceSheet();
+
+  @override
+  ConsumerState<_AddWanPreferenceSheet> createState() =>
+      _AddWanPreferenceSheetState();
+}
+
+class _AddWanPreferenceSheetState
+    extends ConsumerState<_AddWanPreferenceSheet> {
+  List<({String scope, String label})> _targets = const [];
+  String? _backup;
+  String? _scope;
+  String _wan = 'primary';
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final result = await ref
+          .read(appStateProvider)
+          .fetchFirewallaWanPolicyTargets();
+      if (!mounted) return;
+      setState(() {
+        _targets = result.targets;
+        _backup = result.backup;
+        _scope = _targets.isEmpty ? null : _targets.first.scope;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Unable to load WAN preference targets.';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    if (_scope == null || _backup == null || _saving) return;
+    final target = _targets
+        .where((item) => item.scope == _scope)
+        .firstOrNull;
+    setState(() => _saving = true);
+    try {
+      await ref.read(appStateProvider).addPbrPolicy(
+        name: target?.label ?? _scope!,
+        destination: _scope!,
+        interfaceName: _wan,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString().replaceFirst('Bad state: ', '');
+        _saving = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    return FractionallySizedBox(
+      heightFactor: 0.72,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 10, 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    Icons.alt_route_rounded,
+                    color: colors.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'New WAN Preference',
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      Text(
+                        'Prefer a WAN for a device, group or VLAN.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: _saving
+                      ? null
+                      : () => Navigator.of(context).pop(false),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(20, 18, 20, bottomInset + 20),
+              children: [
+                if (_loading)
+                  const Center(child: CircularProgressIndicator())
+                else if (_error != null)
+                  Text(_error!)
+                else ...[
+                  if (_backup == null || _backup!.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        'Enable WAN failover first. WAN preferences require a backup WAN.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.error,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  DropdownButtonFormField<String>(
+                    initialValue: _scope,
+                    borderRadius: BorderRadius.circular(8),
+                    dropdownColor: colors.surfaceContainerHigh,
+                    decoration: const InputDecoration(
+                      labelText: 'Device, group or VLAN',
+                      prefixIcon: Icon(Icons.devices_other_rounded),
+                    ),
+                    items: _targets
+                        .map(
+                          (target) => DropdownMenuItem(
+                            value: target.scope,
+                            child: Text(
+                              target.label,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: _saving
+                        ? null
+                        : (value) => setState(() => _scope = value),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: _wan,
+                    borderRadius: BorderRadius.circular(8),
+                    dropdownColor: colors.surfaceContainerHigh,
+                    decoration: const InputDecoration(
+                      labelText: 'Preferred WAN',
+                      prefixIcon: Icon(Icons.swap_horiz_rounded),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'primary', child: Text('Primary')),
+                      DropdownMenuItem(value: 'backup', child: Text('Backup')),
+                    ],
+                    onChanged: _saving || _backup == null
+                        ? null
+                        : (value) => setState(() => _wan = value ?? 'primary'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (!_loading && _error == null) ...[
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: _saving
+                        ? null
+                        : () => Navigator.of(context).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  const Spacer(),
+                  FilledButton.icon(
+                    onPressed: _saving || _scope == null || _backup == null
+                        ? null
+                        : _save,
+                    icon: _saving
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.add_rounded),
+                    label: Text(_saving ? 'Saving' : 'Save preference'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _RouteCard extends StatelessWidget {
   final OpenwrtStaticRoute route;
+  final VoidCallback? onDelete;
 
-  const _RouteCard({required this.route});
+  const _RouteCard({required this.route, this.onDelete});
 
   @override
   Widget build(BuildContext context) {
@@ -826,6 +1229,13 @@ class _RouteCard extends StatelessWidget {
                   letterSpacing: 0,
                 ),
               ),
+              if (onDelete != null)
+                IconButton(
+                  tooltip: 'Delete route',
+                  onPressed: onDelete,
+                  color: colorScheme.error,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -921,7 +1331,9 @@ class _RouteEmptyCard extends StatelessWidget {
 }
 
 class _AddRouteSheet extends ConsumerStatefulWidget {
-  const _AddRouteSheet();
+  final List<({String lan, String label})>? linkOptions;
+
+  const _AddRouteSheet({this.linkOptions});
 
   @override
   ConsumerState<_AddRouteSheet> createState() => _AddRouteSheetState();
@@ -935,13 +1347,24 @@ class _AddRouteSheetState extends ConsumerState<_AddRouteSheet> {
   var _interfaceName = 'lan';
   var _routeType = 'unicast';
   var _interfaces = const ['lan', 'wan'];
+  Map<String, String> _interfaceLabels = const {};
   bool _isSaving = false;
+
+  bool get _isFirewalla => widget.linkOptions != null;
 
   @override
   void initState() {
     super.initState();
-    final names = ref.read(appStateProvider).dashboardInterfaceNames();
-    _interfaces = names.isEmpty ? _interfaces : names;
+    final options = widget.linkOptions;
+    if (options != null && options.isNotEmpty) {
+      _interfaces = options.map((option) => option.lan).toList();
+      _interfaceLabels = {
+        for (final option in options) option.lan: option.label,
+      };
+    } else {
+      final names = ref.read(appStateProvider).dashboardInterfaceNames();
+      _interfaces = names.isEmpty ? _interfaces : names;
+    }
     _interfaceName = _interfaces.first;
   }
 
@@ -955,6 +1378,10 @@ class _AddRouteSheetState extends ConsumerState<_AddRouteSheet> {
 
   Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_isFirewalla && _gatewayController.text.trim().isEmpty) {
+      context.showToastError('Next hop is required', actionKey: 'add-route');
+      return;
+    }
     final target = _targetController.text.trim();
     setState(() => _isSaving = true);
     try {
@@ -1058,36 +1485,38 @@ class _AddRouteSheetState extends ConsumerState<_AddRouteSheet> {
                               : null,
                           textInputAction: TextInputAction.next,
                         ),
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<String>(
-                          initialValue: _routeType,
-                          borderRadius: BorderRadius.circular(8),
-                          dropdownColor: colors.surfaceContainerHigh,
-                          iconEnabledColor: colors.primary,
-                          decoration: const InputDecoration(
-                            labelText: 'Route Type',
-                            prefixIcon: Icon(Icons.signpost_rounded),
+                        if (!_isFirewalla) ...[
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: _routeType,
+                            borderRadius: BorderRadius.circular(8),
+                            dropdownColor: colors.surfaceContainerHigh,
+                            iconEnabledColor: colors.primary,
+                            decoration: const InputDecoration(
+                              labelText: 'Route Type',
+                              prefixIcon: Icon(Icons.signpost_rounded),
+                            ),
+                            items:
+                                const [
+                                      'unicast',
+                                      'blackhole',
+                                      'unreachable',
+                                      'prohibit',
+                                    ]
+                                    .map(
+                                      (type) => DropdownMenuItem(
+                                        value: type,
+                                        child: Text(type),
+                                      ),
+                                    )
+                                    .toList(),
+                            onChanged: _isSaving
+                                ? null
+                                : (value) => setState(
+                                    () => _routeType = value ?? _routeType,
+                                  ),
                           ),
-                          items:
-                              const [
-                                    'unicast',
-                                    'blackhole',
-                                    'unreachable',
-                                    'prohibit',
-                                  ]
-                                  .map(
-                                    (type) => DropdownMenuItem(
-                                      value: type,
-                                      child: Text(type),
-                                    ),
-                                  )
-                                  .toList(),
-                          onChanged: _isSaving
-                              ? null
-                              : (value) => setState(
-                                  () => _routeType = value ?? _routeType,
-                                ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -1114,7 +1543,7 @@ class _AddRouteSheetState extends ConsumerState<_AddRouteSheet> {
                               .map(
                                 (name) => DropdownMenuItem(
                                   value: name,
-                                  child: Text(name),
+                                  child: Text(_interfaceLabels[name] ?? name),
                                 ),
                               )
                               .toList(),
@@ -1129,29 +1558,35 @@ class _AddRouteSheetState extends ConsumerState<_AddRouteSheet> {
                         TextField(
                           controller: _gatewayController,
                           enabled: !_isSaving,
-                          decoration: const InputDecoration(
-                            labelText: 'Gateway',
+                          decoration: InputDecoration(
+                            labelText: _isFirewalla ? 'Next hop' : 'Gateway',
                             hintText: '192.168.0.1',
-                            prefixIcon: Icon(Icons.hub_outlined),
-                            helperText:
-                                'Optional for directly connected routes',
+                            prefixIcon: const Icon(Icons.hub_outlined),
+                            helperText: _isFirewalla
+                                ? 'Directly connected router IPv4 address'
+                                : 'Optional for directly connected routes',
                           ),
-                          textInputAction: TextInputAction.next,
+                          textInputAction: _isFirewalla
+                              ? TextInputAction.done
+                              : TextInputAction.next,
+                          onSubmitted: _isFirewalla ? (_) => _save() : null,
                         ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _metricController,
-                          enabled: !_isSaving,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Metric',
-                            hintText: '0',
-                            prefixIcon: Icon(Icons.low_priority_rounded),
-                            helperText: 'Lower values are preferred',
+                        if (!_isFirewalla) ...[
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _metricController,
+                            enabled: !_isSaving,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Metric',
+                              hintText: '0',
+                              prefixIcon: Icon(Icons.low_priority_rounded),
+                              helperText: 'Lower values are preferred',
+                            ),
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => _save(),
                           ),
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => _save(),
-                        ),
+                        ],
                       ],
                     ),
                   ),

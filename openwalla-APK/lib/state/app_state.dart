@@ -9543,7 +9543,41 @@ done | sort -nr | head -n ''' +
   }) async {
     if (_reviewerModeEnabled) return _mockStaticRoutes();
     if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
-      return const [];
+      if (!isFirewallaSelected || _firewallaApi == null) return const [];
+      try {
+        final raw = await _firewallaApi!.addressing();
+        final links = raw['links'] is List ? raw['links'] as List : const [];
+        final labels = <String, String>{};
+        for (final link in links.whereType<Map>()) {
+          final lan = link['lan']?.toString() ?? '';
+          if (lan.isEmpty) continue;
+          labels[lan] = link['label']?.toString() ?? lan;
+        }
+        final routes = raw['routes'] is List ? raw['routes'] as List : const [];
+        final result = <OpenwrtStaticRoute>[];
+        for (var index = 0; index < routes.length; index++) {
+          final entry = routes[index];
+          if (entry is! Map) continue;
+          final lan = entry['lan']?.toString() ?? '';
+          result.add(
+            OpenwrtStaticRoute(
+              section: 'firewalla:$index',
+              interfaceName: labels[lan] ?? lan,
+              routeType: entry['active'] == true ? 'Active' : 'Inactive',
+              target: entry['dst']?.toString() ?? '',
+              netmask: '',
+              gateway: entry['via']?.toString() ?? '',
+              metric: '',
+              enabled: true,
+            ),
+          );
+        }
+        return result;
+      } catch (error, stack) {
+        Logger.warning('Firewalla static routes fetch failed: $error');
+        Logger.debug('Firewalla static routes stack: $stack');
+        return const [];
+      }
     }
 
     final router = _routerService?.selectedRouter;
@@ -9596,9 +9630,50 @@ done | sort -nr | head -n ''' +
       return;
     }
     if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
-      throw StateError(
-        'Static routes are not exposed by the Firewalla local API.',
-      );
+      if (!isFirewallaSelected || _firewallaApi == null) {
+        throw StateError('Firewalla session is not available.');
+      }
+      final api = _firewallaApi!;
+      final raw = await api.addressing();
+      final links = raw['links'] is List ? raw['links'] as List : const [];
+      String? lanName;
+      for (final link in links.whereType<Map>()) {
+        final lan = link['lan']?.toString() ?? '';
+        if (lan.isEmpty) continue;
+        if (link['online'] == false) continue;
+        if (link['label']?.toString() == interfaceName ||
+            lan == interfaceName) {
+          lanName = lan;
+          break;
+        }
+      }
+      lanName ??= links
+          .whereType<Map>()
+          .where((link) => link['online'] != false)
+          .map((link) => link['lan']?.toString())
+          .whereType<String>()
+          .firstOrNull;
+      if (lanName == null || lanName.isEmpty) {
+        throw StateError('No online LAN interface is available for a route.');
+      }
+      final revision = raw['revision'] is num
+          ? (raw['revision'] as num).round()
+          : 0;
+      final result = await api.post('/v1/addressing', {
+        'revision': revision,
+        'kind': 'routes',
+        'index': null,
+        'item': {
+          'lan': lanName,
+          'dst': target.trim(),
+          'via': gateway.trim(),
+        },
+      });
+      if (result is Map && result['error'] != null) {
+        throw StateError(result['error'].toString());
+      }
+      notifyListeners();
+      return;
     }
 
     final router = _routerService?.selectedRouter;
@@ -9651,6 +9726,131 @@ done | sort -nr | head -n ''' +
     notifyListeners();
   }
 
+  Future<void> deleteStaticRoute(OpenwrtStaticRoute route) async {
+    if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      if (!isFirewallaSelected || _firewallaApi == null) {
+        throw StateError('Firewalla session is not available.');
+      }
+      final api = _firewallaApi!;
+      final section = route.section.trim();
+      if (!section.startsWith('firewalla:')) {
+        throw StateError('The selected static route no longer exists.');
+      }
+      final index = int.tryParse(section.substring('firewalla:'.length));
+      if (index == null) {
+        throw StateError('The selected static route no longer exists.');
+      }
+      final raw = await api.addressing();
+      final revision = raw['revision'] is num
+          ? (raw['revision'] as num).round()
+          : 0;
+      final result = await api.post('/v1/addressing', {
+        'revision': revision,
+        'kind': 'routes',
+        'index': index,
+        'item': null,
+      });
+      if (result is Map && result['error'] != null) {
+        throw StateError(result['error'].toString());
+      }
+      notifyListeners();
+      return;
+    }
+    final router = _routerService?.selectedRouter;
+    final sysauth = _authService?.sysauth;
+    if (router == null || sysauth == null || _apiService == null) {
+      throw StateError('No selected router connection is available');
+    }
+    await _apiService!.call(
+      router.ipAddress,
+      sysauth,
+      router.useHttps,
+      object: 'uci',
+      method: 'delete',
+      params: {'config': 'network', 'section': route.section},
+    );
+    await _apiService!.uciCommit(
+      router.ipAddress,
+      sysauth,
+      router.useHttps,
+      config: 'network',
+    );
+    await _apiService!.systemExec(
+      router.ipAddress,
+      sysauth,
+      router.useHttps,
+      command: '/etc/init.d/network reload 2>/dev/null || true',
+    );
+    notifyListeners();
+  }
+
+  Future<List<({String lan, String label})>>
+  fetchFirewallaAddressingLinks() async {
+    if (!isFirewallaSelected || _firewallaApi == null) return const [];
+    try {
+      final raw = await _firewallaApi!.addressing();
+      final links = raw['links'] is List ? raw['links'] as List : const [];
+      return links
+          .whereType<Map>()
+          .where((link) => link['online'] != false)
+          .map(
+            (link) => (
+              lan: link['lan']?.toString() ?? '',
+              label: link['label']?.toString() ?? link['lan']?.toString() ?? '',
+            ),
+          )
+          .where((link) => link.lan.isNotEmpty)
+          .toList();
+    } catch (error, stack) {
+      Logger.warning('Firewalla addressing links fetch failed: $error');
+      Logger.debug('Firewalla addressing links stack: $stack');
+      return const [];
+    }
+  }
+
+  Future<({String? backup, List<({String scope, String label})> targets})>
+  fetchFirewallaWanPolicyTargets() async {
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      return (backup: null, targets: const <({String scope, String label})>[]);
+    }
+    final api = _firewallaApi!;
+    final raw = await api.policyRoutes();
+    final backup = raw['backup']?.toString();
+    final targets = <({String scope, String label})>[];
+    final seen = <String>{};
+    void add(String scope, String label) {
+      if (scope.isEmpty || !seen.add(scope)) return;
+      targets.add((scope: scope, label: label));
+    }
+
+    final snapshot = _firewallaSnapshot ?? await api.snapshot();
+    _firewallaSnapshot = snapshot;
+    for (final device in snapshot.allDevices) {
+      final mac = device.mac.toUpperCase();
+      add(mac, device.displayName);
+    }
+    final policies = snapshot.raw['policies'];
+    final groups = policies is Map ? policies['groups'] : null;
+    if (groups is Map && groups['items'] is List) {
+      for (final group in (groups['items'] as List).whereType<Map>()) {
+        final uid = group['uid']?.toString() ?? '';
+        final name = group['name']?.toString() ?? 'Group';
+        add('tag:$uid', 'Group · $name');
+      }
+    }
+    final vlans = raw['vlans'] is List ? raw['vlans'] as List : const [];
+    for (final vlan in vlans.whereType<Map>()) {
+      final vid = vlan['vid']?.toString() ?? '';
+      final name = vlan['name']?.toString() ?? '';
+      add('vlan:$vid', 'VLAN $vid · $name');
+    }
+    return (backup: backup, targets: targets);
+  }
+
   Future<bool> hasPbrSupport({BuildContext? context}) async {
     if (_reviewerModeEnabled) return true;
     if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
@@ -9700,16 +9900,36 @@ done | sort -nr | head -n ''' +
         final rules = state is Map && state['rules'] is List
             ? state['rules'] as List
             : const [];
+        final snapshot = _firewallaSnapshot ?? await _firewallaApi!.snapshot();
+        _firewallaSnapshot = snapshot;
+        final labels = <String, String>{};
+        for (final device in snapshot.allDevices) {
+          labels[device.mac.toUpperCase()] = device.displayName;
+        }
+        final policies = snapshot.raw['policies'];
+        final groups = policies is Map ? policies['groups'] : null;
+        if (groups is Map && groups['items'] is List) {
+          for (final group in (groups['items'] as List).whereType<Map>()) {
+            labels['tag:${group['uid']}'] =
+                'Group · ${group['name'] ?? 'Group'}';
+          }
+        }
+        final vlans = raw['vlans'] is List ? raw['vlans'] as List : const [];
+        for (final vlan in vlans.whereType<Map>()) {
+          final vid = vlan['vid']?.toString() ?? '';
+          labels['vlan:$vid'] = 'VLAN $vid · ${vlan['name'] ?? ''}';
+        }
         return rules
             .whereType<Map>()
             .map((rule) {
               final scope = rule['scope']?.toString() ?? '';
               final wan = rule['wan']?.toString() ?? 'primary';
+              final wanLabel = wan == 'primary' ? 'Primary' : 'Backup';
               return OpenwrtPbrPolicy(
                 section: scope,
-                name: 'Firewalla WAN preference ($wan)',
-                destination: scope,
-                interfaceName: wan,
+                name: labels[scope] ?? scope,
+                destination: 'Preferred WAN',
+                interfaceName: wanLabel,
                 enabled: true,
               );
             })
@@ -9754,9 +9974,46 @@ done | sort -nr | head -n ''' +
       return;
     }
     if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
-      throw StateError(
-        'Firewalla policy routing targets devices, groups or VLANs; domain policies are not supported by the local API.',
+      if (!isFirewallaSelected || _firewallaApi == null) {
+        throw StateError('Firewalla session is not available.');
+      }
+      final api = _firewallaApi!;
+      final wan = interfaceName.trim().toLowerCase();
+      if (wan != 'primary' && wan != 'backup') {
+        throw ArgumentError('Preferred WAN must be primary or backup.');
+      }
+      final raw = await api.policyRoutes();
+      final state = raw['state'];
+      final revision = state is Map && state['revision'] is num
+          ? (state['revision'] as num).round()
+          : 0;
+      final rules = state is Map && state['rules'] is List
+          ? (state['rules'] as List)
+                .whereType<Map>()
+                .map((rule) => Map<String, dynamic>.from(rule))
+                .toList()
+          : <Map<String, dynamic>>[];
+      final index = rules.indexWhere(
+        (rule) => rule['scope']?.toString() == destination,
       );
+      final entry = {'scope': destination, 'wan': wan};
+      if (index >= 0) {
+        rules[index] = entry;
+      } else {
+        if (rules.length >= 64) {
+          throw StateError('Remove a preference before adding another.');
+        }
+        rules.add(entry);
+      }
+      final result = await api.post('/v1/policy/routes', {
+        'revision': revision,
+        'rules': rules,
+      });
+      if (result is Map && result['error'] != null) {
+        throw StateError(result['error'].toString());
+      }
+      notifyListeners();
+      return;
     }
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;

@@ -924,16 +924,18 @@ void main() {
             (addressingState['revision'] as num?)?.round()) {
           return json({'error': 'Refresh addressing'}, status: 409);
         }
-        final kind = data['kind']?.toString();
-        if (kind != 'reservations') {
+        final kind = data['kind']?.toString() ?? '';
+        if (kind != 'reservations' && kind != 'routes') {
           return json({'error': 'Invalid addressing edit'}, status: 400);
         }
-        final list = (addressingState['reservations'] as List)
+        final list = (addressingState[kind] as List)
             .map((item) => Map<String, dynamic>.from(item as Map))
             .toList();
         final index = data['index'];
         if (index == null) {
-          list.add(Map<String, dynamic>.from(data['item'] as Map));
+          final item = Map<String, dynamic>.from(data['item'] as Map);
+          if (kind == 'routes') item['active'] = true;
+          list.add(item);
         } else if (index is int && index >= 0 && index < list.length) {
           list.removeAt(index);
         } else {
@@ -942,7 +944,7 @@ void main() {
         addressingState = {
           ...addressingState,
           'revision': (addressingState['revision'] as int) + 1,
-          'reservations': list,
+          kind: list,
         };
         return json(addressingState);
       }
@@ -953,7 +955,9 @@ void main() {
         if (request.method == 'GET') {
           return json({
             'state': policyRoutesState,
-            'vlans': <dynamic>[],
+            'vlans': [
+              {'vid': 20, 'name': 'IoT'},
+            ],
             'backup': standbyState['backup'],
             'health': null,
           });
@@ -2173,38 +2177,79 @@ void main() {
     expect(vlan.kind, VlanKind.taggedDevice);
 
     expect(await state.fetchStaticRoutes(), isEmpty);
-    await expectLater(
-      state.addStaticRoute(
-        interfaceName: 'wan0',
-        routeType: 'unicast',
-        target: '10.0.0.0/8',
-        gateway: '192.168.1.2',
-      ),
-      throwsA(isA<StateError>()),
+    await state.addStaticRoute(
+      interfaceName: 'lan0',
+      routeType: 'unicast',
+      target: '10.0.0.0/8',
+      gateway: '192.168.1.2',
     );
+    expect(addressingRequests.last['kind'], 'routes');
+    expect(addressingRequests.last['item'], {
+      'lan': 'lan0',
+      'dst': '10.0.0.0/8',
+      'via': '192.168.1.2',
+    });
+    var staticRoutes = await state.fetchStaticRoutes();
+    expect(staticRoutes, hasLength(1));
+    expect(staticRoutes.single.section, 'firewalla:0');
+    expect(staticRoutes.single.interfaceName, 'Main LAN');
+    expect(staticRoutes.single.routeType, 'Active');
+    expect(staticRoutes.single.target, '10.0.0.0/8');
+    expect(staticRoutes.single.gateway, '192.168.1.2');
+    await state.deleteStaticRoute(staticRoutes.single);
+    expect(addressingRequests.last['item'], isNull);
+    expect(await state.fetchStaticRoutes(), isEmpty);
 
     expect(await state.hasPbrSupport(), isTrue);
     var policies = await state.fetchPbrPolicies();
     expect(policies, hasLength(1));
     expect(policies.single.section, '12:0B:E6:DE:42:35');
-    expect(policies.single.destination, '12:0B:E6:DE:42:35');
-    expect(policies.single.interfaceName, 'backup');
+    expect(policies.single.name, 'Pixel-9a');
+    expect(policies.single.destination, 'Preferred WAN');
+    expect(policies.single.interfaceName, 'Backup');
 
-    await expectLater(
-      state.addPbrPolicy(
-        name: 'Streaming',
-        destination: 'example.com',
-        interfaceName: 'wwan0',
+    final targets = await state.fetchFirewallaWanPolicyTargets();
+    expect(targets.backup, 'wan1');
+    expect(
+      targets.targets.any(
+        (target) =>
+            target.scope == '12:0B:E6:DE:42:35' &&
+            target.label == 'Pixel-9a',
       ),
-      throwsA(isA<StateError>()),
+      isTrue,
     );
+    expect(
+      targets.targets.any(
+        (target) =>
+            target.scope == 'tag:1' && target.label.contains('Kids'),
+      ),
+      isTrue,
+    );
+    expect(
+      targets.targets.any(
+        (target) =>
+            target.scope == 'vlan:20' && target.label.contains('IoT'),
+      ),
+      isTrue,
+    );
+
+    await state.addPbrPolicy(
+      name: 'Pixel-9a',
+      destination: '12:0B:E6:DE:42:35',
+      interfaceName: 'primary',
+    );
+    expect(policyRouteRequests.last['rules'], [
+      {'scope': '12:0B:E6:DE:42:35', 'wan': 'primary'},
+    ]);
+    policies = await state.fetchPbrPolicies();
+    expect(policies.single.interfaceName, 'Primary');
+
     await expectLater(
       state.setPbrPolicyEnabled(policies.single.section, false),
       throwsA(isA<StateError>()),
     );
 
     await state.deletePbrPolicy(policies.single.section);
-    expect(policyRouteRequests.last['revision'], 1);
     expect(policyRouteRequests.last['rules'], isEmpty);
     expect(await state.fetchPbrPolicies(), isEmpty);
   });
