@@ -17,9 +17,13 @@ class SystemResourceMetrics {
   }) {
     final load = _parseLoad(sysInfo);
     final directCpu = _parseDirectCpu(sysInfo);
+    final hasExplicitCpuPercent =
+        sysInfo != null && sysInfo.containsKey('cpuUsagePercent');
     final cpuUsage =
         directCpu ??
-        _estimateCpuUsage(load.$1, _detectCpuCores(sysInfo, boardInfo));
+        (hasExplicitCpuPercent
+            ? 0.0
+            : _estimateCpuUsage(load.$1, _detectCpuCores(sysInfo, boardInfo)));
     final memory = sysInfo?['memory'];
     final memoryMap = memory is Map ? memory : null;
     final totalMemory = _asInt(
@@ -115,8 +119,14 @@ class SystemResourceMetrics {
   }
 
   static double? _parseDirectCpu(Map<String, dynamic>? sysInfo) {
+    // Firewalla's /v1/system/resources returns cpuUsagePercent already as a
+    // 0–100 percentage. Never apply the OpenWrt fractional heuristic to it
+    // (1% must remain 1%, not become 100%).
+    if (sysInfo != null && sysInfo.containsKey('cpuUsagePercent')) {
+      final explicit = _asDouble(sysInfo['cpuUsagePercent']);
+      return explicit?.clamp(0, 100).toDouble();
+    }
     final raw =
-        sysInfo?['cpuUsagePercent'] ??
         sysInfo?['cpu'] ??
         sysInfo?['cpu_usage'] ??
         sysInfo?['cpuload'] ??

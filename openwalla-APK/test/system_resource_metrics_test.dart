@@ -61,4 +61,21 @@ void main() {
     expect(metrics.memoryUsagePercent, closeTo(38, 0.01));
     expect(metrics.uptimeSeconds, 12345);
   });
+
+  test('keeps Firewalla cpuUsagePercent values as whole percentages', () {
+    for (final (raw, expected) in [(0.4, 0.4), (1, 1.0), (19, 19.0), (100, 100.0)]) {
+      final metrics = SystemResourceMetrics.fromRouterData({
+        'cpuUsagePercent': raw,
+        'cpuCoreCount': 4,
+        'load': [0.4, 0.3, 0.2],
+      });
+      expect(metrics.cpuUsagePercent, closeTo(expected, 0.001));
+    }
+    final missing = SystemResourceMetrics.fromRouterData({
+      'cpuUsagePercent': null,
+      'cpuCoreCount': 4,
+      'load': [0.4, 0.3, 0.2],
+    });
+    expect(missing.cpuUsagePercent, 0);
+  });
 }

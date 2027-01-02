@@ -35,3 +35,5 @@ The roadmap lives at [`../roadmap.md`](../roadmap.md).
 - [Fix — Firewalla live traffic counters and interface traffic](fix-live-traffic.md)
 
 - [Fix — Always show Dashboard Flows card on Firewalla](fix-firewalla-flows-card.md)
+
+- [Fix — Firewalla CPU percentage displayed 100x too high](fix-cpu-percent-parsing.md)
