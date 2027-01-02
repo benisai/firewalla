@@ -2,7 +2,7 @@
 
 const fs=require('node:fs');
 const {createHash}=require('node:crypto');
-const {isIPv4}=require('node:net');
+const {isIPv4,isIPv6}=require('node:net');
 const {Address4}=require('ip-address');
 const {portInRange}=require('../alarm/PolicyMatch');
 const {validMac,orderedManual}=require('./policies');
@@ -11,21 +11,42 @@ const intel=require('./protect');
 const ids=require('./intrusion');
 
 function valid(q) {
-  return q && Object.keys(q).length===4 && validMac(q.mac) && q.mac===q.mac.toUpperCase() &&
-    isIPv4(q.ip) && ['tcp','udp'].includes(q.protocol) && Number.isInteger(q.port) && q.port>0 && q.port<=65535;
+  if (!q) return false;
+  const six=isIPv6(q.ip)&&/^[a-f0-9:]+$/i.test(q.ip);
+  if (q.mac==='firewall') return Object.keys(q).length===2 && six;
+  return Object.keys(q).length===4 && validMac(q.mac) && q.mac===q.mac.toUpperCase() &&
+    (isIPv4(q.ip)||six) && ['tcp','udp'].includes(q.protocol) && Number.isInteger(q.port) && q.port>0 && q.port<=65535;
 }
 
-// Simulate a new outbound connection. No lookup, packet transmission or policy writes.
+// Simulate an outbound connection or a firewall-wide IPv6 source check. No lookup, packet transmission or policy writes.
 function trace(q,state,manual,now=Date.now()) {
   if (!valid(q)) throw Error('Invalid connection');
   const {mac,ip,protocol,port}=q;
-  const address=new Address4(ip);
+  const six=isIPv6(ip),address=six?null:new Address4(ip);
   const matches=[],notes=[];
   const add=(source,action,detail)=>matches.push({source,action,detail});
-  const target=t=>!t || (t.includes('/')?address.isInSubnet(new Address4(t)):ip===t);
+  const target=t=>!t || !six && (t.includes('/')?address.isInSubnet(new Address4(t)):ip===t);
   const service=(proto,range)=>(!proto || proto==='any' || proto===protocol) &&
     (!range || portInRange(String(range),port));
   const auto=state.auto;
+  let country;
+  if (six) {
+    if (!state.geoData?.digest6) throw Error('IPv6 GeoIP pending policy refresh');
+    country=rules.geo.country(ip,state.geoData.digest6);
+    notes.push('IPv6 · '+(rules.geo.catalog.countries[country]||'No mapped country')+' · DB-IP '+state.geoData.release6);
+    if (mac==='firewall') {
+      notes.push('New WAN IPv6 source against firewall-wide Geo-Blocking only. Other firewall checks still apply.');
+      for (const r of rules.orderedRules(state.custom,state.groups,validMac)) {
+        if (!rules.geo.managed(r)||!r.members.includes(null)||rules.direction(r)==='outbound') continue;
+        if ((r.type==='country'?country:rules.geo.catalog.membership[country])===r.target)
+          add('Rule #'+r.uid+' · Firewall','block',r.target+' · Inbound');
+      }
+      return {decision:matches.length?'block':'pass',matches,notes,appliedAt:state.appliedAt,revision:state.custom.revision};
+    }
+    notes.push('Simulates routed IPv6 only. IPv4 address exceptions do not apply.');
+    if (require('./ipv6').restricted(state).some(line=>line.includes(' '+mac+' ')))
+      add('IPv6 forwarding guard','block','A domain or application policy keeps this device on IPv4');
+  }
   if (state.quarantined?.includes(mac)) add('Quarantine','block','Device isolated');
   else if (auto?.enabled?!auto.approved.includes(mac):auto?.pending.includes(mac))
     add('Automatic quarantine','block','Approval required');
@@ -37,13 +58,12 @@ function trace(q,state,manual,now=Date.now()) {
       add('Administrator #'+p.number,p.action,p.target+' · priority '+p.seq);
   }
   if (protocol==='tcp') for (const r of ids.active(state.containment||[],now)) {
-    if (r.mac===mac && (r.host===ip || r.port===port))
+    if (r.mac===mac && (r.host ? r.host===ip : r.port===port))
       add('Intrusion prevention','block','Until '+new Date(r.until).toISOString());
   }
   if (intel.destinations(intel.effective(state.protect||intel.empty,state.ipsum),state.threatMaps||{}).includes(ip))
     add('Active Protect','block',ip);
   const groups=state.groups||{items:[]},cache=state.addresses||{};
-  let country;
   for (const r of rules.orderedRules(state.custom||rules.empty,groups,validMac)) {
     if (rules.direction(r)==='inbound') continue;
     if ((!r.members.includes(null) && !r.members.includes(mac)) || !service(r.protocol,r.port)) continue;
@@ -53,6 +73,7 @@ function trace(q,state,manual,now=Date.now()) {
       if (country===undefined) country=rules.geo.country(ip,state.geoVersion);
       if ((r.type==='country'?country:rules.geo.catalog.membership[country])!==r.target) continue;
     } else {
+      if (six && r.type!=='port') continue;
       const targets=rules.destinations(r,cache);
       if (!targets.length) {
         notes.push(source+' · No active address for '+r.target);
@@ -72,6 +93,9 @@ function read(query,config='/etc/firewalla/',runtime='/run/firewalla-network/') 
   const manual=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):[];
   const digest=createHash('sha256').update(JSON.stringify(manual)).digest('hex');
   if (digest!==state.digest) return {mismatch:true};
-  return trace(query,state,manual);
+  const result=trace(query,state,manual);
+  if (isIPv6(query.ip)&&!fs.existsSync(runtime+'ipv6.json'))
+    result.notes.unshift('IPv6 routing is inactive. This is a policy preview.');
+  return result;
 }
 module.exports={valid,trace,read};

@@ -51,7 +51,7 @@ test('install once, preserve old sets on failed replacement, remove after last r
     if (command==='list') return [...active].join('\n');
     if (command==='restore') {
       uploads++;
-      assert.match(input,/^add fw_build_[a-f0-9]+ [0-9.]+\/\d+/);
+      assert.match(input,/^add fw_build_[a-f0-9]+ [0-9a-f:.]+\/\d+/);
       if (fail) throw Error('upload failed');
     }
     if (command==='create') active.add(name);
@@ -65,7 +65,7 @@ test('install once, preserve old sets on failed replacement, remove after last r
   const edit=(revision,value,install=()=>{})=>update('device',{rule:{revision,uid:revision?'1':null,value}},{...options,install});
   edit(0,rule);
   update('init',null,options);
-  assert.equal(uploads,1);
+  assert.equal(uploads,2);
   // Simulate upgrading a live 2020 set without editing the rule itself.
   const legacy=geo.setName(rule,geo.legacy);
   const state=JSON.parse(fs.readFileSync(root+'policies.json'));
@@ -82,7 +82,7 @@ test('install once, preserve old sets on failed replacement, remove after last r
   const applied=update('tick',null,options);
   assert.equal(applied.geoData.release,'2027-01');
   assert.deepEqual(applied.custom,state.custom);
-  assert.deepEqual([...active],['unrelated',geo.setName(rule)]);
+  assert.deepEqual([...active],['unrelated',geo.setName(rule),geo.setName(rule,undefined,true)]);
   const prior=fs.readFileSync(root+'policies.json','utf8');
   const next={...rule,target:'MC'};
   fail=true;
@@ -90,7 +90,7 @@ test('install once, preserve old sets on failed replacement, remove after last r
   fail=false;
   assert.throws(()=>edit(1,next,()=>{throw Error('iptables failed');}),/iptables failed/);
   assert.equal(fs.readFileSync(root+'policies.json','utf8'),prior);
-  assert.deepEqual([...active],['unrelated',geo.setName(rule)]);
+  assert.deepEqual([...active],['unrelated',geo.setName(rule),geo.setName(rule,undefined,true)]);
   edit(1,null);
   assert.deepEqual([...active],['unrelated']);
   active.add(geo.setName(rule));
@@ -130,4 +130,28 @@ test('firewall geography covers unknown clients after specific exceptions withou
   assert.throws(()=>custom.change(custom.empty,{revision:0,uid:null,value:{...allow,scope:'firewall'}},groups,null,validMac));
   const paused=custom.change(state,{revision:1,uids:['1'],operation:'disable'},groups,null,validMac);
   assert.deepEqual(custom.expand(paused,groups,{},validMac),[]);
+});
+
+test('country6 preserves 128-bit endpoints, truncation checks and region membership',()=>{
+  const {eachNetwork6,number6}=require('../vendor_lib/geoip-lite/countryRecord');
+  const row=Buffer.alloc(34);
+  row.writeBigUInt64BE(0x2001000000000000n);
+  row.writeBigUInt64BE(0xfffffffffffffffen,8);
+  row.writeBigUInt64BE(0x2001000000000001n,16);
+  row.writeBigUInt64BE(2n,24);
+  row.write('AD',32);
+  const got=[];
+  eachNetwork6(row,(c,n,p)=>got.push([c,n,p]));
+  assert.deepEqual(got,[['AD',number6('2001::ffff:ffff:ffff:fffe'),127],['AD',number6('2001:0:0:1::'),127],['AD',number6('2001:0:0:1::2'),128]]);
+  assert.throws(()=>eachNetwork6(row.subarray(1),()=>{}));
+  assert.throws(()=>eachNetwork6(Buffer.concat([row,row]),()=>{}));
+  for (const ip of ['::','fe80::1','fd00::1','ff02::1','4000::']) assert.equal(geo.country(ip),null);
+  const name=r=>geo.setName(r,undefined,true);
+  const sets=geo.networks([name(rule),name(region)]);
+  const europe=new Set(sets.get(name(region)));
+  assert.ok(sets.get(name(rule)).length);
+  for (const cidr of sets.get(name(rule))) {
+    assert.ok(europe.has(cidr));
+    assert.equal(geo.country(cidr.split('/')[0]),'AD');
+  }
 });

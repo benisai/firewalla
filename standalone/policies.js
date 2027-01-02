@@ -303,7 +303,7 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
     catch { console.error('Rule statistics unavailable. Keeping the last saved totals.'); }
   }
   const geoContext=changingIsolation?current.geoContext:incoming.context(custom,groups,config,validMac);
-  const same=action==='tick' && JSON.stringify(current.geoContext||null)===JSON.stringify(geoContext) && current.geoVersion===customCore.geo.info().digest && current.statVersion===2 && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
+  const same=action==='tick' && JSON.stringify(current.geoContext||null)===JSON.stringify(geoContext) && current.geoData?.digest6===customCore.geo.info().digest6 && current.geoVersion===customCore.geo.info().digest && current.statVersion===2 && JSON.stringify(current.scheduled||{})===JSON.stringify(scheduled) &&
     JSON.stringify(oldLines)===JSON.stringify(lines);
   if (same && JSON.stringify(current.ipsum)===JSON.stringify(ipsum) && JSON.stringify(previousMaps)===JSON.stringify(threatMaps) && JSON.stringify(current.groupReasons||{})===JSON.stringify(reasons) &&
       JSON.stringify(cache)===JSON.stringify(addresses)) {
@@ -326,8 +326,8 @@ function update(action, request, {config='/etc/firewalla/', runtime='/run/firewa
   // Restore quarantine before replacing FireRouter's initial forwarding guard.
   if ((!changed && !containing && action!=='tick') || changingIsolation) isolate(quarantined,action,auto);
   const replaceFirewall=!changingIsolation && !same;
-  const wanted=customCore.geo.required(custom,groups);
-  const priorSets=customCore.geo.required(disk.custom,priorGroups,previousGeo);
+  const wanted=customCore.geo.required(custom,groups,geoData?.digest,geoData?.digest6);
+  const priorSets=customCore.geo.required(disk.custom,priorGroups,previousGeo,applied?.geoData?.digest6);
   if (replaceFirewall) {
     try {
       geography.prepare(wanted);

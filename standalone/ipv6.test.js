@@ -83,11 +83,12 @@ test('optional RDNSS only opens link-local DNS on participating LANs and checks 
   }
   assert.ok(!v6.firewall(plan,s,nets,[],'',{},true).lines.some(l=>l.includes('--dport 53')));
 });
-test('domain, application and country blocks retain protected groups on IPv4',()=>{
+test('domain and application blocks retain protected groups on IPv4 during GeoIP upgrades',()=>{
   const mac='02:00:00:00:00:01';
   const groups={items:[{uid:'2',members:[mac]}]};
   const rules=type=>v6.restricted({custom:{items:[{type,action:'block',scope:'tag:2'}]},groups});
   assert.deepEqual(rules('domain'),['-A FW6_POLICY -m mac --mac-source '+mac+' -j DROP']);
+  assert.deepEqual(rules('country'),rules('domain'));
   assert.deepEqual(rules('port'),[]);
   assert.deepEqual(rules('ip'),[]);
 });
@@ -99,4 +100,35 @@ test('optional static WAN keeps IPv4, accepts an on-link next hop and rejects ov
   assert.throws(()=>core.check({...manual,wanAddress:'2001:db8::2/64'},[20]));
   assert.throws(()=>core.check({...manual,wanGateway:'2001:db8:2::1'},[20]));
   assert.throws(()=>core.check({...manual,wanAddress:'2001:db8:1::2/64\nDNS=::1'},[20]));
+});
+
+test('IPv6 Geo-Blocking translates ordered sets, tags both directions and never widens a client inbound rule',()=>{
+  const custom=require('./custom-rules'),stats=require('./rule-stats');
+  const mac='02:00:00:00:00:01';
+  const all={uid:'1',type:'country',scope:'firewall',action:'block',target:'US',direction:'bidirection',disabled:false,protocol:'any',port:''};
+  const scoped={...all,uid:'2',type:'region',scope:'tag:1',target:'europe'};
+  const status={custom:{revision:1,items:[all,scoped]},groups:{items:[{uid:'1',members:[mac]}]},geoData:custom.geo.info()};
+  status.geoVersion=status.geoData.digest;
+  const compiled=custom.expand(status.custom,status.groups,{},()=>true,true).join('\n');
+  const build=input=>v6.firewall(plan,{...s,rules:[rule]},nets,[],input,{},true,status).lines;
+  const lines=build(compiled);
+  const name=r=>custom.geo.setName(r,status.geoData.digest6,true);
+  const tag=r=>'ow_'+stats.identity(r);
+  assert.equal(lines.filter(l=>l.includes(tag(all))).length,3);
+  assert.equal(lines.filter(l=>l.includes(tag(scoped))).length,1);
+  assert.equal(lines[0],'-A FW6_POLICY -m mac --mac-source '+mac+' -m set --match-set '+name(scoped)+' dst -m comment --comment '+tag(scoped)+' -j DROP');
+  assert.ok(lines[1].includes(name(all)+' dst'));
+  for (const chain of ['FW6_HOST','FW6_ROUTE']) {
+    const i=lines.findIndex(l=>l.startsWith('-A '+chain+' -i wan0')&&l.includes(name(all)+' src'));
+    assert.ok(i>=0);
+    if (chain==='FW6_HOST') for (const match of ['-p udp --sport 547 --dport 546','-p ipv6-icmp'])
+      assert.ok(lines.slice(0,i).includes('-A FW6_HOST -i wan0 '+match+' -j RETURN'));
+    assert.match(lines[i],/--ctdir ORIGINAL --ctstate NEW .* -j DROP$/);
+    assert.ok(i<lines.findIndex(l=>l.includes('--dport 443')&&l.endsWith('ACCEPT')));
+  }
+  assert.deepEqual(build(stats.instrument(compiled,true)),lines);
+  assert.throws(()=>build(compiled.replace('country_US','country_CA')),/Unexpected geographic/);
+  all.disabled=true;
+  scoped.direction='inbound';
+  assert.ok(!build('').some(l=>l.includes('fw_geo6_')));
 });

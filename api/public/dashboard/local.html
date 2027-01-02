@@ -186,7 +186,7 @@
     <div class="bar"><h2>IPv6 routing</h2><button id="v6Refresh">Refresh</button></div>
     <p id="v6Status" role="status"></p>
     <div id="v6Networks"></div>
-    <p>Use a delegated prefix from the primary WAN or a separate prefix routed to this firewall. Each LAN gets a /64. DNS uses IPv4 by default. Optional IPv6 DNS uses the LAN resolver without per-device ad blocking overrides. Devices with family, SafeSearch, domain, app or country blocks stay on IPv4.</p>
+    <p>Use a delegated prefix from the primary WAN or a separate prefix routed to this firewall. Each LAN gets a /64. DNS uses IPv4 by default. Optional IPv6 DNS uses the LAN resolver without per-device ad blocking overrides. Devices with family, SafeSearch, domain or app blocks stay on IPv4.</p>
     <form id="ipv6Form">
       <div class="bar">
         <label>Mode <select id="v6Mode"><option value="off">Off</option><option value="auto">DHCPv6 prefix delegation</option><option value="static">Static routed prefix</option></select></label>
@@ -1152,10 +1152,10 @@
     <p><a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a></p>
     <details id="connectionCheck">
       <summary>Check a connection</summary>
-      <p>Simulate a new outbound connection against the applied policy snapshot. This sends no traffic. DNS filtering, routing and other firewall chains can still affect access.</p>
+      <p>Check an outbound destination for a device, or choose Firewall to check an inbound IPv6 source against global Geo-Blocking. This sends no traffic. DNS filtering, routing and other firewall chains can still affect access.</p>
       <form id="traceForm" class="bar">
-        <label>LAN device<select id="traceMac" required></select></label>
-        <label>Destination IPv4<input id="traceIp" required maxlength="15" placeholder="192.0.2.10"></label>
+        <label>Check for<select id="traceMac" required></select></label>
+        <label>IPv4 or IPv6 address<input id="traceIp" required maxlength="39" placeholder="192.0.2.10"></label>
         <label>Protocol<select id="traceProto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
         <label>Port<input type="number" min="1" max="65535" id="tracePort" value="443" required></label>
         <button class="primary" id="traceRun">Check</button>

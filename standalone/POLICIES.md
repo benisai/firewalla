@@ -148,10 +148,12 @@ a block. Device overrides take precedence over group membership for queue select
 
 The existing authenticated rule endpoint accepts `type` values `country` and
 `region`. Use a catalog key such as `CA` or `northAmerica` for `target` and
-the existing device MAC or group tag for `scope`. These rules require `block`,
+a device MAC, group tag or `firewall` for `scope`. These rules require `block`,
 protocol `any` and an empty port. Regular device and group ordering still applies.
 
-The compiler matches destination IPv4 networks using shared hash:net sets.
+The compiler matches IPv4 and routed IPv6 destinations using separate shared
+hash:net sets. Use `direction` values `outbound` (default), `inbound` or
+`bidirection`. Inbound IPv6 source matching requires firewall scope.
 Only enabled rules with members need a set. The policy lock covers set creation,
 iptables validation, publication and cleanup. Country and region IDs persist
 in custom rules and encrypted backups. Kernel sets are rebuilt at startup.
@@ -174,13 +176,18 @@ reconciles every 15 seconds. The schedule timer also releases expired pauses.
 
 ## Outbound connection diagnostics
 
-Authenticated `POST /v1/policy/diagnose` accepts a single new outbound IPv4
+Authenticated `POST /v1/policy/diagnose` accepts a single new outbound IPv4 or IPv6
 connection description. The destination must be a literal IP and the port
 must be an integer from 1 to 65535.
 
 ```json
 {"mac":"02:00:00:00:00:01","ip":"192.0.2.10","protocol":"tcp","port":443}
 ```
+
+To preview new inbound IPv6 sources against firewall-wide geographic rules,
+send only `{"mac":"firewall","ip":"2001:db8::1"}`. This checks country and
+region policy independently of service exceptions. An inactive IPv6 router
+reports the simulation as a preview.
 
 The device service reads the applied snapshot under the policy lock. A manual
 file digest mismatch returns HTTP 409. Review the administrator file before

@@ -1,6 +1,6 @@
 'use strict';
 
-// DB-IP Country Lite, CC BY 4.0. Convert only IPv4 to Firewalla's ten-byte
+// DB-IP Country Lite, CC BY 4.0. Convert IPv4 and IPv6 to Firewalla's
 // geoip-lite records. Never send an address or a policy to the publisher.
 const fs=require('node:fs');
 const {execFileSync}=require('node:child_process');
@@ -10,7 +10,9 @@ const {isIPv4}=require('node:net');
 const countries=require('../extension/countryCodes/en.json');
 const folder='/var/lib/firewalla-geoip';
 const bundled={release:'2027-01',digest:'2dc0f410433856de70b5f9b6ba994aa89ea7e8d2e27e4e913d3183cbd774ab82'};
-const file=v=>v.release+'-'+v.digest+'.dat';
+const bundled6={release:bundled.release,digest:'c94dc1ca6a1a450adbef16eb3b6e57e62fac8931ba08be091f1a366eacad7926'};
+const {number6}=require('../vendor_lib/geoip-lite/countryRecord');
+const file=(v,six)=>v.release+'-'+v.digest+(six?'.dat6':'.dat');
 const sha=(buffer,algorithm='sha256')=>createHash(algorithm).update(buffer).digest('hex');
 const releasePattern=/^(\d{4}-(?:0[1-9]|1[012]))-([a-f0-9]{64})\.dat$/;
 const number=ip=>ip.split('.').reduce((n,x)=>n*256+Number(x),0);
@@ -24,11 +26,12 @@ function manifest(html) {
 const localRanges=['10.0.0.0 10.255.255.255','100.64.0.0 100.127.255.255','127.0.0.0 127.255.255.255',
   '169.254.0.0 169.254.255.255','172.16.0.0 172.31.255.255','192.168.0.0 192.168.255.255']
   .map(range=>range.split(' ').map(number));
-function convert(archive,checksum) {
+function convert(archive,checksum,six=false) {
   const raw=gunzipSync(archive,{maxOutputLength:96*1024*1024});
   // DB-IP publishes SHA1SUM for the decompressed CSV. HTTPS authenticates
   // the source. A separate SHA-256 pins each locally converted table.
   if (sha(raw,'sha1')!==checksum) throw Error('DB-IP CSV checksum mismatch');
+  if (six) return convert6(raw);
   const table=Buffer.alloc(10000000),seen=new Set();
   let previous=-1,offset=0,mapped=0;
   for (let start=0;start<raw.length;) {
@@ -56,20 +59,52 @@ function convert(archive,checksum) {
   return table.subarray(0,offset);
 }
 
-function versions(dir=folder) {
+function convert6(raw) {
+  const table=Buffer.alloc(34*600000),seen=new Set();
+  let previous=-1n,offset=0;
+  const first=2n<<124n,last=(4n<<124n)-1n;
+  for (let start=0;start<raw.length;) {
+    const end=raw.indexOf(10,start);
+    const line=raw.toString('ascii',start,end===-1?raw.length:end).trimEnd();
+    start=end===-1?raw.length:end+1;
+    if (!line.includes(':') && previous===-1n) continue;
+    const [from,to,code,...rest]=line.split(',');
+    const a=number6(from),b=number6(to);
+    if (rest.length||a!==previous+1n||b<a||!(code==='ZZ'||Object.hasOwn(countries,code)))
+      throw Error('Invalid IPv6 coverage');
+    previous=b;
+    // The publisher assigns some reserved space to a registry country.
+    // Only install global unicast 2000::/3, never ULA, multicast or link-local.
+    if (code==='ZZ'||a>last||b<first) continue;
+    for (const n of [a<first?first:a,b>last?last:b]) {
+      table.writeBigUInt64BE(n>>64n,offset);
+      table.writeBigUInt64BE(BigInt.asUintN(64,n),offset+8);
+      offset+=16;
+    }
+    table.write(code,offset,2,'ascii');
+    offset+=2;
+    seen.add(code);
+  }
+  if (previous!==(1n<<128n)-1n||offset<34*100000||seen.size<200) throw Error('Incomplete DB-IP IPv6 table');
+  return table.subarray(0,offset);
+}
+
+function versions(dir=folder,six=false) {
+  const base=six?bundled6:bundled;
   const result=[];
   if (fs.existsSync(dir)) for (const name of fs.readdirSync(dir).sort().reverse()) {
-    const m=name.match(releasePattern);
-    if (m && m[1]>bundled.release) result.push({release:m[1],digest:m[2]});
+    if (six&&!name.endsWith('.dat6')) continue;
+    const m=(six?name.slice(0,-1):name).match(releasePattern);
+    if (m && m[1]>base.release) result.push({release:m[1],digest:m[2]});
   }
-  return [...result,bundled];
+  return [...result,base];
 }
-function load(dir=folder,requested) {
-  for (const v of versions(dir)) {
+function load(dir=folder,requested,six=false) {
+  for (const v of versions(dir,six)) {
     if (requested && v.digest!==requested) continue;
     try {
-      const path=v===bundled?__dirname+'/geoip-country.dat':dir+'/'+file(v);
-      if (fs.statSync(path).size>10000000) continue;
+      const path=v===(six?bundled6:bundled)?__dirname+(six?'/geoip-country6.dat':'/geoip-country.dat'):dir+'/'+file(v,six);
+      if (fs.statSync(path).size>(six?34*600000:10000000)) continue;
       const table=fs.readFileSync(path);
       if (sha(table)===v.digest) return {...v,table};
     } catch { /* Also handles an old version pruned during a read. */ }
@@ -83,21 +118,28 @@ function download(url,limit) {
 }
 function refresh(dir=folder,get=download,now=new Date()) {
   const meta=manifest(get('https://db-ip.com/db/download/ip-to-country-lite',512*1024).toString());
-  const current=load(dir);
+  const prior=[load(dir),load(dir,undefined,true)];
   if (meta.release>now.toISOString().slice(0,7)) throw Error('Future GeoIP release. Check the system clock.');
-  if (meta.release<=current.release) return current.release;
+  if (prior.every(v=>meta.release<=v.release)) return prior[0].release;
   const csv=get('https://download.db-ip.com/free/dbip-country-lite-'+meta.release+'.csv.gz',20*1024*1024);
-  const table=convert(csv,meta.checksum);
-  const next={release:meta.release,digest:sha(table)};
-  const path=dir+'/'+file(next);
-  fs.writeFileSync(path+'.new',table,{mode:0o644,flush:true});
-  fs.renameSync(path+'.new',path);
+  // Validate both families before publishing either. Each file is immutable
+  // and atomic. A retry completes a partially published pair after power loss.
+  const tables=[convert(csv,meta.checksum),convert(csv,meta.checksum,true)];
   const applied='/run/firewalla-network/policies.json';
-  const active=fs.existsSync(applied)?JSON.parse(fs.readFileSync(applied)).geoVersion:null;
-  for (const v of versions(dir)) {
-    if (v!==bundled && ![active,next.digest,current.digest].includes(v.digest)) fs.unlinkSync(dir+'/'+file(v));
+  const state=fs.existsSync(applied)?JSON.parse(fs.readFileSync(applied)):{};
+  for (const [i,current] of prior.entries()) {
+    if (meta.release<=current.release) continue;
+    const six=i===1,table=tables[i],next={release:meta.release,digest:sha(table)};
+    const path=dir+'/'+file(next,six);
+    fs.writeFileSync(path+'.new',table,{mode:0o644,flush:true});
+    fs.renameSync(path+'.new',path);
+    const active=six?state.geoData?.digest6:state.geoVersion;
+    for (const v of versions(dir,six)) {
+      if (v!==(six?bundled6:bundled) && ![active,next.digest,current.digest].includes(v.digest))
+        fs.unlinkSync(dir+'/'+file(v,six));
+    }
   }
-  return next.release;
+  return meta.release;
 }
-module.exports={manifest,convert,load,refresh,versions,bundled,sha};
+module.exports={manifest,convert,load,refresh,versions,bundled,bundled6,sha};
 if (require.main===module) console.log('Verified DB-IP Country Lite',refresh());

@@ -48,23 +48,55 @@ function prepare() {
   }
 }
 
-function policies(input) {
-  // Mirror the compiled MAC and service rules, including pauses, schedules,
-  // quota enforcement and groups. IPv4 destination matches cannot be copied.
+// Preserve the IPv4 compiler's ordering, MAC scopes, port exceptions and
+// statistic identities. Only translate a known destination set from this snapshot.
+function policies(input,status={}) {
+  const geo=require('./geo'),names=new Map();
+  const digest=status.geoData?.digest6;
+  if (digest) for (const r of status.custom.items) {
+    if (geo.managed(r)&&!r.disabled&&r.direction!=='inbound')
+      names.set(geo.setName(r,status.geoVersion),geo.setName(r,digest,true));
+  }
   return input.split('\n').filter(l=>l.startsWith('-A FIREWALLA_POLICY ')&&
-    !/ -(?:s |d |m set )/.test(l)&&/ -j (DROP|RETURN)$/.test(l))
-    .map(l=>l.replace('FIREWALLA_POLICY','FW6_POLICY')
-      .replace(/--comment "?ow_([a-f0-9]{16})(?:_[a-f0-9]{12})?"? /,'--comment ow_$1 '));
+    !/ -(?:s |d )/.test(l)&&/ -j (DROP|RETURN)$/.test(l))
+    .flatMap(line=>{
+      if (line.includes(' -m set ')) {
+        const name=line.match(/--match-set (fw_geo_\w+) dst /)?.[1];
+        if (!name||!digest) return [];
+        if (!names.has(name)) throw Error('Unexpected geographic policy set');
+        line=line.replace(name,names.get(name));
+      }
+      return [line.replace('FIREWALLA_POLICY','FW6_POLICY')
+        .replace(/--comment "?ow_([a-f0-9]{16})(?:_[a-f0-9]{12})?"? /,'--comment ow_$1 ')];
+    });
 }
-// Name, app and country decisions currently resolve to IPv4 destinations.
-// Keep affected scopes on their filtered IPv4 path until those feeds cover IPv6.
-function restricted({custom={items:[]},groups={items:[]}}) {
+// Inbound traffic carries the upstream MAC. IPv4 reservations cannot
+// identify SLAAC clients. Apply only explicit firewall-wide source blocks.
+function incoming(wan,status) {
+  const digest=status.geoData?.digest6;
+  if (!digest) return [];
+  const custom=require('./custom-rules'),stats=require('./rule-stats');
+  const items=status.custom.items.filter(r=>r.scope==='firewall'&&custom.geo.managed(r)&&custom.direction(r)!=='outbound');
+  const rows=[];
+  for (const r of custom.orderedRules({items},{items:[]},()=>false)) {
+    const id=stats.identity({...r,scope:'firewall'});
+    for (const chain of ['FW6_HOST','FW6_ROUTE']) {
+      const rule=new Rule().fam(6).chn(chain).iif(wan).mdl('conntrack','--ctdir ORIGINAL --ctstate NEW')
+        .set(custom.geo.setName(r,digest,true),'src').mdl('comment','--comment ow_'+id);
+      rows.push('-A '+rule.jmp('DROP').essential());
+    }
+  }
+  // Leave DHCPv6 and ICMPv6 control checks to the existing host guard.
+  if (rows.length) rows.unshift('-A FW6_HOST -i '+wan+' -p udp --sport 547 --dport 546 -j RETURN',
+    '-A FW6_HOST -i '+wan+' -p ipv6-icmp -j RETURN');
+  return rows;
+}
+function restricted({geoData,custom={items:[]},groups={items:[]}}) {
   const macs=new Set();
   for (const r of custom.items) {
     if (r.disabled||r.action!=='block'||['ip','port'].includes(r.type)) continue;
-    // The firewall-wide GeoIP list is IPv4 only. It must never turn into
-    // a blanket IPv6 denial or be treated as a device MAC.
-    if ((r.scope==='firewall'||r.direction==='inbound') && ['country','region'].includes(r.type)) continue;
+    // Preserve the old device guard until the first dual-stack policy commit.
+    if ((geoData?.digest6||r.scope==='firewall'||r.direction==='inbound') && ['country','region'].includes(r.type)) continue;
     const members=r.scope.startsWith('tag:')?groups.items.find(g=>'tag:'+g.uid===r.scope)?.members||[]:[r.scope];
     for (const mac of members) macs.add(mac);
   }
@@ -72,7 +104,7 @@ function restricted({custom={items:[]},groups={items:[]}}) {
   return [...macs].map(mac=>'-A FW6_POLICY -m mac --mac-source '+mac+' -j DROP');
 }
 function firewall(plan,s,nets,access,policy,dns,upstream,status={}) {
-  const lines=restricted(status).concat(policies(policy));
+  const lines=restricted(status).concat(policies(policy,status),incoming(plan.wan,status));
   const route=spec=>lines.push('-A FW6_ROUTE '+spec);
   const host=spec=>lines.push('-A FW6_HOST '+spec);
   const macs=new Set(family.types.flatMap(t=>Object.keys(dns[t]?.devices||{})));

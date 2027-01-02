@@ -1764,11 +1764,11 @@ const geoWay=r=>r.direction||'outbound';
 function geoHelp(scope,direction) {
   const firewall=scope==='firewall';
   const help=[];
-  if (direction!=='inbound') help.push(firewall?'Outbound IPv4 destinations for all LANs and VLANs.':
-    'Outbound IPv4 destinations. The existing client policy also restricts IPv6 forwarding.');
+  if (direction!=='inbound') help.push(firewall?'Outbound IPv4 and routed IPv6 destinations for all LANs and VLANs.':
+    'Outbound IPv4 and routed IPv6 destinations for selected devices.');
   if (direction!=='outbound') help.push(firewall?
-    'New IPv4 connections from WAN sources to the router and forwarded destinations, including port forwards. The approved administrator retains SSH and web access.':
-    'New IPv4 connections from WAN sources to reserved LAN addresses, including port forwards. Each device needs a DHCP reservation under Addressing.');
+    'New IPv4 WAN connections including port forwards, plus new primary WAN IPv6 sources to the router and forwarded clients when IPv6 routing is active. The approved administrator retains SSH and web access.':
+    'New IPv4 connections from WAN sources to reserved LAN addresses, including port forwards. Each device needs an IPv4 DHCP reservation under Addressing. For inbound IPv6 choose Firewall.');
   if (direction!=='outbound') help.push('Existing replies and LAN traffic are unaffected by the inbound block.');
   return help.join(' ');
 }
@@ -1788,10 +1788,11 @@ function geoLabel(code) {
 }
 function geoRelease() {
   const db=data?.policies?.geoData;
-  return db?.release?'DB-IP Country Lite · '+db.release:'DB-IP · Waiting for policy refresh';
+  return db?.release?'DB-IP Country Lite · IPv4 '+db.release+' · IPv6 '+(db.release6||'pending'):'DB-IP · Waiting for policy refresh';
 }
 function unmapped(code) {
-  return data?.policies?.geoData?.missing?.includes(code)?' · No IPv4 ranges':'';
+  const db=data?.policies?.geoData;
+  return (db?.missing?.includes(code)?' · No IPv4 ranges':'')+(db?.missing6?.includes(code)?' · No IPv6 ranges':'');
 }
 function renderGeo() {
   el('geoRelease').textContent=geoRelease();
@@ -2093,6 +2094,7 @@ function renderRules() {
   for (const d of data.offlineDevices||[]) if (!clients.has(d.mac)) clients.set(d.mac,d.name+' · '+d.mac);
   for (const mac of [...(data.quarantined||[]),...(data.auto?.pending||[]),...(data.blocks||[])])
     if (!clients.has(mac)) clients.set(mac,mac);
+  clients.set('firewall','Firewall · Inbound IPv6 Geo-Blocking');
   select.replaceChildren(...[...clients].map(([id,name])=>new Option(name,id)));
   if (clients.has(prior)) select.value=prior;
   if (prior!==select.value) clearTrace();
@@ -4266,6 +4268,12 @@ el('applyRules').onclick=()=>{
 function clearTrace() {
   traceRequest++;
   el('traceResult').replaceChildren();
+  const inbound=el('traceMac').value==='firewall';
+  el('traceIp').placeholder=inbound?'2001:db8::10':'192.0.2.10';
+  for (const id of ['traceProto','tracePort']) {
+    el(id).disabled=inbound;
+    el(id).closest('label').hidden=inbound;
+  }
 }
 el('traceForm').oninput=clearTrace;
 el('traceForm').onsubmit=async event=>{
@@ -4273,12 +4281,16 @@ el('traceForm').onsubmit=async event=>{
   const request=++traceRequest,out=el('traceResult');
   out.textContent='Checking…';
   try {
-    const res=await api('/v1/policy/diagnose',{mac:el('traceMac').value,ip:el('traceIp').value.trim(),
-      protocol:el('traceProto').value,port:Number(el('tracePort').value)});
+    const query={mac:el('traceMac').value,ip:el('traceIp').value.trim()};
+    if (query.mac!=='firewall') {
+      query.protocol=el('traceProto').value;
+      query.port=Number(el('tracePort').value);
+    }
+    const res=await api('/v1/policy/diagnose',query);
     if (request!==traceRequest) return;
     if (res.status===401) return session(false);
     if (res.status===409) throw Error('Administrator policies changed on disk. Reload them before checking.');
-    if (!res.ok) throw Error(res.status===400?'Enter a valid IPv4 address and port.':'Policy check unavailable.');
+    if (!res.ok) throw Error(res.status===400?(el('traceMac').value==='firewall'?'Enter an IPv6 source address.':'Enter a valid IPv4 or IPv6 address and port.'):'Policy check unavailable.');
     const report=await res.json();
     if (request!==traceRequest) return;
     const heading=document.createElement('strong');

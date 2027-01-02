@@ -71,3 +71,24 @@ test('bulk edits apply once, reject stale or incomplete selections and leave dia
   fs.writeFileSync(opts.config+'policies.json',JSON.stringify([{type:'mac',action:'allow',target:mac}]));
   assert.deepEqual(query(),{mismatch:true});
 });
+
+test('IPv6 diagnostics use the applied release, direction, scope and port rules',()=>{
+  const data=rules.geo.info();
+  const geo={...rule,uid:'1',type:'country',scope:'firewall',target:'US',protocol:'any',port:'',direction:'inbound'};
+  const state={geoData:data,groups,custom:{revision:2,items:[geo,{...rule,uid:'2'}]}};
+  const dest={...q,ip:'2001:4860:4860::8888'};
+  const incoming={ip:dest.ip,mac:'firewall'};
+  assert.equal(trace(dest,state,[]).decision,'pass');
+  assert.equal(trace(incoming,state,[]).decision,'block');
+  geo.direction='bidirection';
+  geo.scope='tag:1';
+  assert.equal(trace(incoming,state,[]).decision,'pass');
+  assert.equal(trace(dest,state,[]).decision,'block');
+  assert.equal(trace({...dest,ip:'fd00::1234'},state,[]).decision,'pass');
+  assert.throws(()=>trace({...dest,ip:'fe80::1%en0'},state,[]));
+  assert.throws(()=>trace({...q,mac:'firewall'},state,[]));
+  state.custom.items.push({...rule,type:'port',uid:'3',target:'',action:'allow'});
+  assert.equal(trace(dest,state,[]).decision,'allow');
+  assert.equal(trace({...dest,port:80},state,[]).decision,'block');
+  assert.throws(()=>trace(dest,{...state,geoData:{...data,digest6:'bad'}},[]),/verified/);
+});

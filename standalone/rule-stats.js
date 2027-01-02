@@ -130,8 +130,12 @@ function collect(state,reset,execute=run,now=Date.now()/1000,dir=runtime) {
   const previous=JSON.parse(redis(['GET',key])||'{}');
   const read=(tool,chain)=>execute('/usr/sbin/'+tool,['-w','2','-nvxL',chain]);
   const sets={v4:counters(read('iptables','FIREWALLA_POLICY'))};
-  if (fs.existsSync(dir+'ipv6.json'))
-    sets.v6=counters(read('ip6tables','FW6_POLICY'),fs.statSync(dir+'ipv6.json').mtimeMs);
+  if (fs.existsSync(dir+'ipv6.json')) {
+    const chains=['FW6_POLICY'];
+    if (state.items.some(r=>!r.disabled&&r.scope==='firewall'&&['inbound','bidirection'].includes(r.direction)))
+      chains.push('FW6_HOST','FW6_ROUTE');
+    sets.v6=counters(chains.map(c=>read('ip6tables',c)).join('\n'),fs.statSync(dir+'ipv6.json').mtimeMs);
+  }
   let logs=new Map();
   if (state.items.some(r=>!r.disabled && ['inbound','bidirection'].includes(r.direction))) {
     try { sets.inbound=counters(execute('/usr/sbin/iptables',['-w','2','-t','mangle','-nvxL','FW_GEO_IN'])); }

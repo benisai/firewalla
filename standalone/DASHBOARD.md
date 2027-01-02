@@ -187,7 +187,7 @@ that list. To convert an existing rule, use **Rules → Edit → Direction**.
 Existing rules default to outbound. Changing a rule’s direction starts a fresh
 counter. A **Both directions** badge combines packets from both paths.
 
-- **Outbound** matches IPv4 destinations for forwarded traffic, including
+- **Outbound** matches IPv4 and routed IPv6 destinations for forwarded traffic, including
   routed VLANs. Device and group exceptions take priority over global rules.
   The router’s own requests stay outside this filter.
 - **Inbound** matches the source of new WAN IPv4 connections, including port
@@ -201,15 +201,17 @@ counter. A **Both directions** badge combines packets from both paths.
   WAN dashboard access must already be enabled. Keep LAN access available
   when managing the firewall from another WAN address.
 
-IPv6 country matching is pending. Global and inbound-only rules leave IPv6
-unchanged. Existing outbound device and group policies can restrict IPv6 forwarding.
-Connection diagnostics simulate outbound traffic. See **Blocked Traffic** for
-sampled inbound events.
+With **IPv6** routing active, firewall-wide inbound lists also match new
+primary WAN IPv6 sources before host and forwarded service exceptions.
+Device and group inbound rules remain IPv4-only because DHCPv4 reservations
+do not identify IPv6 privacy addresses. Choosing **Both directions** for
+a device or group adds outbound IPv6 coverage only. Use **Rules → Check
+a connection** to preview an IPv6 destination or a firewall-wide source.
 
 Router status shows the active [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite)
 release, enabled rules and live packet badges. The firewall checks daily for monthly updates.
 It keeps the last verified data if the download fails. A country marked **No IPv4 ranges**
-cannot match traffic in this release. See [update checks](../CHG-NOTES/phase-10p-geoip.md).
+can still have IPv6 allocations. See [update checks](../CHG-NOTES/phase-10p-geoip.md).
 
 ## Blocked Traffic
 
@@ -827,7 +829,7 @@ visible rows. Changing the filter clears the selection. Review the selected
 count before confirming a bulk change. Deletion is permanent.
 
 In **Rules → Check a connection**, choose a device and enter the destination
-IPv4 address, TCP or UDP, and destination port from a flow. The result shows
+IPv4 or IPv6 address, TCP or UDP, and destination port from a flow. The result shows
 which rule wins and which others also match. An allow returns control to
 FireRouter. A missing match leaves the decision to the rest of the firewall.
 Run the check again after a policy or DNS change. See the
@@ -887,7 +889,7 @@ the default. Upgrading alone leaves IPv6 forwarding off.
    match and saved rules can resume if the old prefix returns.
 
 Device pauses, schedules, enforced quota blocks and compatible service rules
-apply to IPv6. Clients with Family Protect, SafeSearch, domain, app or outbound country
+apply to IPv6. Clients with Family Protect, SafeSearch, domain or app
 blocks use IPv4 to retain filtering. Inter-LAN grants on the VLAN page also
 apply to participating IPv6 networks. WAN failover, WAN preferences and
 IPv4 threat address lists remain IPv4-specific.

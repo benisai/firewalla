@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const {execFileSync}=require('node:child_process');
 const {randomBytes}=require('node:crypto');
 const updates=require('./geo-update');
-const {eachNetwork4,countryCode4}=require('../vendor_lib/geoip-lite/countryRecord');
+const {eachNetwork4,countryCode4,eachNetwork6,countryCode6,number6,read6}=require('../vendor_lib/geoip-lite/countryRecord');
 const {getCategory}=require('../control/CountryCore');
 const countries=require('../extension/countryCodes/en.json');
 const legacy='b8ec868dc486faee0d5b3e0adc3a02df6a55425ef46e6b90859408bc6f6966c8';
@@ -29,55 +29,70 @@ const catalog={countries,regions:names,membership:Object.fromEntries(membership)
 const managed=v=>v.type==='country'||v.type==='region';
 // One immutable database per policy transaction. FireApi reports the applied
 // version from the runtime snapshot rather than assuming a download is live.
-let cached;
-function database() {
-  if (!cached) {
-    cached=updates.load();
+const cache=[];
+function database(six=false) {
+  const family=six?6:4;
+  if (!cache[family]) {
+    const db=updates.load(undefined,undefined,six);
     const codes=new Set();
-    for (let i=0;i<cached.table.length;i+=10) codes.add(countryCode4(cached.table,i));
-    cached.missing=[...membership.keys()].filter(code=>!codes.has(code));
+    for (let i=0;i<db.table.length;i+=six?34:10) codes.add((six?countryCode6:countryCode4)(db.table,i));
+    db.missing=[...membership.keys()].filter(code=>!codes.has(code));
+    cache[family]=db;
   }
-  return cached;
+  return cache[family];
 }
 function info() {
   const {release,digest,missing}=database();
-  return {release,digest,missing};
+  const {release:release6,digest:digest6,missing:missing6}=database(true);
+  return {release,digest,missing,release6,digest6,missing6};
 }
-const prefixFor=digest=>'fw_geo_'+digest.slice(0,8)+'_';
-function setName(v,digest=database().digest) {
+const prefixFor=(digest,six)=>(six?'fw_geo6_':'fw_geo_')+digest.slice(0,8)+'_';
+function setName(v,digest,six=false) {
+  digest??=database(six).digest;
   const country=v.type==='country';
   if (!managed(v) || typeof v.target!=='string' || !Object.hasOwn(country?countries:names,v.target))
     throw Error('Unknown country or region');
   const key=country?getCategory(v.target):'r:'+v.target;
-  return prefixFor(digest)+key.replace(':','_');
+  return prefixFor(digest,six)+key.replace(':','_');
 }
-// Same inclusive IPv4 records as geoip-lite lookup4 and the installed ipsets.
 function country(ip,digest) {
-  const buffer=digest && digest!==database().digest ? updates.load(undefined,digest).table : database().table;
-  const n=ip.split('.').reduce((v,octet)=>v*256+Number(octet),0);
-  let lo=0,hi=buffer.length/10-1;
+  const six=ip.includes(':'),db=database(six);
+  const buffer=digest && digest!==db.digest ? updates.load(undefined,digest,six).table : db.table;
+  const n=six?number6(ip):ip.split('.').reduce((v,octet)=>v*256+Number(octet),0);
+  const size=six?34:10,read=six?read6:(buf,i)=>buf.readUInt32BE(i);
+  let lo=0,hi=buffer.length/size-1;
   while (lo<=hi) {
-    const mid=Math.floor((lo+hi)/2);
-    if (n<buffer.readUInt32BE(mid*10)) hi=mid-1;
-    else if (n>buffer.readUInt32BE(mid*10+4)) lo=mid+1;
-    else return countryCode4(buffer,mid*10);
+    const mid=Math.floor((lo+hi)/2),i=mid*size;
+    if (n<read(buffer,i)) hi=mid-1;
+    else if (n>read(buffer,i+(six?16:4))) lo=mid+1;
+    else return (six?countryCode6:countryCode4)(buffer,i);
   }
   return null;
 }
+const is6=name=>name.startsWith('fw_geo6_');
 function networks(wanted) {
-  const buffer=database().table;
+  const records=new Map();
+  for (const six of [false,true]) {
+    const names=[...wanted].filter(name=>is6(name)===six);
+    if (names.length) for (const [name,list] of ranges(names,six)) records.set(name,list);
+  }
+  return records;
+}
+function ranges(wanted,six) {
+  const {table:buffer,digest}=database(six);
   const records=new Map([...wanted].map(name=>[name,[]]));
   const byCode=new Map([...membership].map(([code,region])=>[code,[
-    records.get(setName({type:'country',target:code})),records.get(setName({type:'region',target:region}))
+    records.get(setName({type:'country',target:code},digest,six)),records.get(setName({type:'region',target:region},digest,six))
   ].filter(Boolean)]));
-  eachNetwork4(buffer,(code,ip,prefix)=>{
+  (six?eachNetwork6:eachNetwork4)(buffer,(code,ip,prefix)=>{
     const lists=byCode.get(code);
     if (!lists) throw Error('Unmapped country');
     if (!lists.length) return;
-    const cidr=[ip>>>24,ip>>>16&255,ip>>>8&255,ip&255].join('.')+'/'+prefix;
+    const cidr=six?ip.toString(16).padStart(32,'0').match(/..../g).join(':')+'/'+prefix:
+      [ip>>>24,ip>>>16&255,ip>>>8&255,ip&255].join('.')+'/'+prefix;
     for (const list of lists) list.push(cidr);
-  });
-  // A territory may have no IPv4 allocations. Never borrow another country's ranges.
+  },code=>byCode.get(code)?.length!==0);
+  // A territory may have no allocations. Never borrow another country's ranges.
   return records;
 }
 
@@ -85,7 +100,7 @@ const ipset=(args,input)=>execFileSync('/usr/sbin/ipset',args,{input,encoding:'u
 
 function manager(runtime='/run/firewalla-network/',run=ipset) {
   const marker=name=>runtime+'owned-'+name;
-  const valid=name=>/^fw_geo_[a-f0-9]{8}_[a-zA-Z_]{2,15}$/.test(name);
+  const valid=name=>/^fw_geo6?_[a-f0-9]{8}_[a-zA-Z_]{2,15}$/.test(name);
   // Called inside the policy lock. Populate immutable sets before iptables-restore
   // and keep the previous ones until the rule and state commits both succeed.
   function prepare(wanted) {
@@ -93,7 +108,7 @@ function manager(runtime='/run/firewalla-network/',run=ipset) {
     const existing=new Set(run(['list','-name']).trim().split('\n'));
     const missing=[];
     for (const name of wanted) {
-      if (!valid(name) || !name.startsWith(prefixFor(database().digest))) throw Error('Invalid geographic set');
+      if (!valid(name) || !name.startsWith(prefixFor(database(is6(name)).digest,is6(name)))) throw Error('Invalid geographic set');
       if (!existing.has(name)) missing.push(name);
       else if (!fs.existsSync(marker(name))) throw Error('Geographic set name already in use');
     }
@@ -101,7 +116,7 @@ function manager(runtime='/run/firewalla-network/',run=ipset) {
     for (const [name,list] of networks(missing)) {
       const temp='fw_build_'+randomBytes(8).toString('hex');
       const size=Math.max(1024,2**Math.ceil(Math.log2(list.length)));
-      run(['create',temp,'hash:net','family','inet','hashsize',String(size),'maxelem',String(size)]);
+      run(['create',temp,'hash:net','family',is6(name)?'inet6':'inet','hashsize',String(size),'maxelem',String(size)]);
       try {
         if (list.length) run(['restore'],list.map(cidr=>'add '+temp+' '+cidr+'\n').join(''));
         run(['rename',temp,name]);
@@ -126,9 +141,13 @@ function manager(runtime='/run/firewalla-network/',run=ipset) {
   }
   return {prepare,prune};
 }
-function required(custom,groups,digest) {
-  return new Set(custom.items.filter(r=>managed(r) && !r.disabled &&
-    (!r.scope.startsWith('tag:') || groups.items.some(g=>'tag:'+g.uid===r.scope && g.members.length))).map(r=>setName(r,digest)));
+function required(custom,groups,digest,digest6) {
+  const active=custom.items.filter(r=>managed(r) && !r.disabled &&
+    (!r.scope.startsWith('tag:') || groups.items.some(g=>'tag:'+g.uid===r.scope && g.members.length)));
+  const names=new Set(active.map(r=>setName(r,digest)));
+  if (digest6) for (const r of active)
+    if (r.scope==='firewall'||r.direction!=='inbound') names.add(setName(r,digest6,true));
+  return names;
 }
 module.exports={legacy,info,country,catalog,managed,setName,networks,required,manager};
 
@@ -139,7 +158,10 @@ if (require.main===module && process.argv[2]==='selftest') {
   const sets=manager(dir);
   const name=setName({type:'country',target:'AD'});
   try {
-    sets.prepare(new Set([name]));
+    const name6=setName({type:'country',target:'AD'},undefined,true);
+    sets.prepare(new Set([name,name6]));
+    for (const side of ['src','dst']) execFileSync('/usr/sbin/ip6tables',['-A','FORWARD',
+      '-m','set','--match-set',name6,side,'-j','DROP']);
     execFileSync('/usr/sbin/iptables',['-A','FORWARD','-m','mac','--mac-source','02:00:00:00:00:01',
       '-m','set','--match-set',name,'dst','-j','DROP']);
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
