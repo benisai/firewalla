@@ -5926,6 +5926,7 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
       final snapshot = await api.snapshot();
       FirewallaQuality? quality;
       Map<String, dynamic>? resources;
+      Map<String, dynamic>? diagnostics;
       List<dynamic> alerts = const [];
       try {
         quality = await api.qualityData();
@@ -5936,6 +5937,11 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
         resources = await api.resources();
       } catch (error) {
         Logger.warning('Firewalla resources fetch failed: $error');
+      }
+      try {
+        diagnostics = await api.systemDiagnostics();
+      } catch (error) {
+        Logger.debug('Firewalla diagnostics fetch failed: $error');
       }
       try {
         alerts = await api.alerts();
@@ -6006,18 +6012,27 @@ ${external ? '/etc/init.d/openwalla-netify-collector stop >/dev/null 2>&1 || tru
           specificInterface: specificInterface,
         );
       }
+      final memoryTotal = resources?['memoryTotal'];
+      final memoryFree = resources?['memoryFree'];
       final sysInfo = <String, dynamic>{
         'cpuUsagePercent': resources?['cpuUsagePercent'],
         'cpuCoreCount': resources?['cpuCoreCount'],
+        // Firewalla already reports raw load averages; keep the raw values so
+        // both the dashboard gauge and System Resource page match the web UI.
         'load': resources?['load'] is List
             ? (resources!['load'] as List).map((value) {
-                final number = value is num ? value.toDouble() : 0.0;
-                return number * 65536;
+                return value is num ? value.toDouble() : 0.0;
               }).toList()
-            : <num>[0, 0, 0],
-        'memoryTotal': resources?['memoryTotal'],
-        'memoryFree': resources?['memoryFree'],
-        'uptime': resources?['uptime'],
+            : <double>[0, 0, 0],
+        'memoryTotal': memoryTotal,
+        'memoryFree': memoryFree,
+        'memory': <String, dynamic>{
+          'total': memoryTotal ?? 0,
+          'free': memoryFree ?? 0,
+          'buffered': 0,
+          'cached': 0,
+        },
+        'uptime': resources?['uptime'] ?? diagnostics?['uptime'],
       };
       final pingSamples = (quality?.samples ?? const <FirewallaQualitySample>[])
           .map(

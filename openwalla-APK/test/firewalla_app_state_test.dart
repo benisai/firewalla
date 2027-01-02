@@ -5,6 +5,7 @@ import 'package:flutter/material.dart' hide Router;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openwalla/models/router.dart' as model;
+import 'package:openwalla/models/system_resource_metrics.dart';
 import 'package:openwalla/models/usage_chart_unit.dart';
 import 'package:openwalla/modules/parental_controls/models/parental_profile.dart';
 import 'package:openwalla/services/firewalla_mock.dart';
@@ -1000,6 +1001,7 @@ void main() {
         final now = DateTime.now().millisecondsSinceEpoch;
         return json({
           'at': now,
+          'uptime': 12345,
           'redis': true,
           'zeek': 'running',
           'services': {
@@ -1165,7 +1167,21 @@ void main() {
     expect(data['deviceCount'], 1);
     expect(data['quarantinedMacs'], contains('20:6D:31:31:56:D4'));
     expect(data['pingSamples'], hasLength(48));
-    expect((data['sysInfo'] as Map)['cpuUsagePercent'], 19);
+    final sysInfo = data['sysInfo'] as Map;
+    expect(sysInfo['cpuUsagePercent'], 19);
+    expect(sysInfo['load'], [0.4, 0.3, 0.2]);
+    expect(sysInfo['memoryTotal'], 1000000000);
+    expect(sysInfo['memoryFree'], 620000000);
+    expect((sysInfo['memory'] as Map)['total'], 1000000000);
+    expect((sysInfo['memory'] as Map)['free'], 620000000);
+    expect(sysInfo['uptime'], 12345);
+    final metrics = SystemResourceMetrics.fromRouterData(
+      Map<String, dynamic>.from(sysInfo),
+    );
+    expect(metrics.cpuUsagePercent, closeTo(19, 0.01));
+    expect(metrics.memoryUsagePercent, closeTo(38, 0.01));
+    expect(metrics.load1m, closeTo(0.4, 0.001));
+    expect(metrics.uptimeSeconds, 12345);
     expect((data['interfaceDump'] as Map)['interface'], hasLength(2));
 
     final clients = await state.fetchClientsForSelectedRouter();

@@ -40,4 +40,25 @@ void main() {
 
     expect(metrics.cpuUsagePercent, 23);
   });
+
+  test('parses Firewalla flat CPU, memory and load resource fields', () {
+    final metrics = SystemResourceMetrics.fromRouterData({
+      'cpuUsagePercent': 19,
+      'cpuCoreCount': 4,
+      'load': [0.4, 0.3, 0.2],
+      'memoryTotal': 1000000000,
+      'memoryFree': 620000000,
+      'uptime': 12345,
+    });
+
+    expect(metrics.cpuUsagePercent, 19);
+    expect(metrics.load1m, closeTo(0.4, 0.001));
+    expect(metrics.load5m, closeTo(0.3, 0.001));
+    expect(metrics.load15m, closeTo(0.2, 0.001));
+    expect(metrics.totalMemoryBytes, 1000000000);
+    expect(metrics.freeMemoryBytes, 620000000);
+    expect(metrics.usedMemoryBytes, 380000000);
+    expect(metrics.memoryUsagePercent, closeTo(38, 0.01));
+    expect(metrics.uptimeSeconds, 12345);
+  });
 }

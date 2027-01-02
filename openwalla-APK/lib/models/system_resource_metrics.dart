@@ -21,6 +21,24 @@ class SystemResourceMetrics {
         directCpu ??
         _estimateCpuUsage(load.$1, _detectCpuCores(sysInfo, boardInfo));
     final memory = sysInfo?['memory'];
+    final memoryMap = memory is Map ? memory : null;
+    final totalMemory = _asInt(
+      memoryMap?['total'] ?? sysInfo?['memoryTotal'] ?? sysInfo?['mem_total'],
+    );
+    final freeMemory = _asInt(
+      memoryMap?['free'] ?? sysInfo?['memoryFree'] ?? sysInfo?['mem_free'],
+    );
+    final bufferedMemory = _asInt(
+      memoryMap?['buffered'] ??
+          sysInfo?['memoryBuffered'] ??
+          sysInfo?['mem_buffered'],
+    );
+    final cachedMemory = _asInt(
+      memoryMap?['cached'] ??
+          sysInfo?['memoryCached'] ??
+          sysInfo?['mem_cached'] ??
+          sysInfo?['cached'],
+    );
 
     return SystemResourceMetrics(
       uptimeSeconds: _asInt(sysInfo?['uptime']),
@@ -28,10 +46,10 @@ class SystemResourceMetrics {
       load1m: load.$1,
       load5m: load.$2,
       load15m: load.$3,
-      totalMemoryBytes: _asInt(memory is Map ? memory['total'] : null),
-      freeMemoryBytes: _asInt(memory is Map ? memory['free'] : null),
-      bufferedMemoryBytes: _asInt(memory is Map ? memory['buffered'] : null),
-      cachedMemoryBytes: _asInt(memory is Map ? memory['cached'] : null),
+      totalMemoryBytes: totalMemory,
+      freeMemoryBytes: freeMemory,
+      bufferedMemoryBytes: bufferedMemory,
+      cachedMemoryBytes: cachedMemory,
     );
   }
 
@@ -98,6 +116,7 @@ class SystemResourceMetrics {
 
   static double? _parseDirectCpu(Map<String, dynamic>? sysInfo) {
     final raw =
+        sysInfo?['cpuUsagePercent'] ??
         sysInfo?['cpu'] ??
         sysInfo?['cpu_usage'] ??
         sysInfo?['cpuload'] ??

@@ -145,11 +145,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     final safeIndex = index < load.length ? index : 0;
     final value = load[safeIndex];
     if (value is! num) return 0;
+    // OpenWrt's system.info reports load in 65536 fixed-point units while
+    // Firewalla reports raw load averages; normalize both like the web UI.
+    final normalized = value > 10 ? value / 65536 : value.toDouble();
     final coreCountValue = sysInfo?['cpuCoreCount'];
     final coreCount = coreCountValue is num && coreCountValue > 0
         ? coreCountValue.toDouble()
         : 1.0;
-    return ((value / 65536) / coreCount * 100).clamp(0, 100).toDouble();
+    return (normalized / coreCount * 100).clamp(0, 100).toDouble();
   }
 
   Widget _buildOpenwallaCard({
@@ -1140,7 +1143,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
 
     final cpuPercent = metrics.cpuUsagePercent;
     final memoryPercent = metrics.memoryUsagePercent;
-    final loadPercent = _loadAveragePercent(sysInfo, 2);
+    final loadPercent = _loadAveragePercent(sysInfo, 0);
 
     return _buildOpenwallaCard(
       margin: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 0),
