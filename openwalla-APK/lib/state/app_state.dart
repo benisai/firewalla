@@ -3508,6 +3508,9 @@ class AppState extends ChangeNotifier {
 
   Future<bool> hasStatisticsSupport({BuildContext? context}) async {
     if (_reviewerModeEnabled) return true;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return isFirewallaSelected;
+    }
     if (_offlineViewing) {
       return await readSnapshotSection('statistics-support') == true;
     }
@@ -13942,6 +13945,115 @@ done | sort -nr | head -n ''' +
       });
     }
 
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      final offlineSection = 'firewalla-usage:$period:${interfaceName ?? ''}';
+      Future<List<VnstatUsageSample>> offlineSamples() async {
+        final saved = await readSnapshotSection(offlineSection);
+        if (saved is! List) return const [];
+        final list = <VnstatUsageSample>[];
+        for (final raw in saved.whereType<Map>()) {
+          final at = raw['at'];
+          if (at is! num) continue;
+          list.add(
+            VnstatUsageSample(
+              timestamp: DateTime.fromMillisecondsSinceEpoch(
+                at.round() * 1000,
+                isUtc: true,
+              ),
+              downloadBytes: (raw['download'] is num)
+                  ? (raw['download'] as num).round()
+                  : int.tryParse('${raw['download']}') ?? 0,
+              uploadBytes: (raw['upload'] is num)
+                  ? (raw['upload'] as num).round()
+                  : int.tryParse('${raw['upload']}') ?? 0,
+            ),
+          );
+        }
+        return list;
+      }
+
+      if (_offlineViewing) return offlineSamples();
+      try {
+        var snapshot = _firewallaSnapshot;
+        if (snapshot == null) {
+          snapshot = await api.snapshot();
+          _firewallaSnapshot = snapshot;
+        }
+        final names = snapshot.interfaces
+            .map((iface) => iface.name)
+            .where((name) => name.isNotEmpty && name != 'lo' && name != 'loopback')
+            .toList();
+        var target = interfaceName?.trim() ?? '';
+        if (!names.contains(target)) {
+          target = names.where((name) => name.toLowerCase().startsWith('wan')).firstOrNull ??
+              (names.isNotEmpty ? names.first : 'wan0');
+        }
+        final hours = switch (period) {
+          '5min' => 1,
+          'hourly' => 24,
+          'daily' => 720,
+          'monthly' => 720,
+          _ => 720,
+        };
+        final data = await api.traffic(hours, 'interface', target);
+        final points = data['points'] is List ? data['points'] as List : const [];
+        final cutoff = limit > 0
+            ? DateTime.now().toUtc().subtract(
+                switch (period) {
+                  '5min' => Duration(minutes: limit * 5),
+                  'hourly' => Duration(hours: limit),
+                  'daily' => Duration(days: limit),
+                  'monthly' => Duration(days: limit * 31),
+                  _ => Duration(days: limit),
+                },
+              )
+            : null;
+        final samples = <VnstatUsageSample>[];
+        for (final raw in points.whereType<Map>()) {
+          final at = raw['at'];
+          if (at is! num) continue;
+          final timestamp = DateTime.fromMillisecondsSinceEpoch(
+            at.round() * 1000,
+            isUtc: true,
+          );
+          if (cutoff != null && timestamp.isBefore(cutoff)) continue;
+          final download = raw['download'];
+          final upload = raw['upload'];
+          samples.add(
+            VnstatUsageSample(
+              timestamp: timestamp,
+              downloadBytes: download is num
+                  ? download.round()
+                  : int.tryParse('${download ?? ''}') ?? 0,
+              uploadBytes: upload is num
+                  ? upload.round()
+                  : int.tryParse('${upload ?? ''}') ?? 0,
+            ),
+          );
+        }
+        samples.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+        final router = selectedRouter;
+        if (router != null && samples.isNotEmpty) {
+          unawaited(
+            _saveSnapshotSection(router, offlineSection, [
+              for (final sample in samples)
+                {
+                  'at': sample.timestamp.millisecondsSinceEpoch ~/ 1000,
+                  'download': sample.downloadBytes,
+                  'upload': sample.uploadBytes,
+                },
+            ]),
+          );
+        }
+        return samples;
+      } catch (error, stack) {
+        Logger.warning('Firewalla usage fetch failed: $error');
+        Logger.debug('Firewalla usage stack: $stack');
+        return offlineSamples();
+      }
+    }
+
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
     final section = 'usage:$period:${interfaceName ?? ''}';
@@ -14020,6 +14132,27 @@ done | sort -nr | head -n ''' +
     if (_reviewerModeEnabled) {
       return const ['br-lan'];
     }
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      try {
+        final snapshot = _firewallaSnapshot ?? await _firewallaApi?.snapshot();
+        if (snapshot != null) _firewallaSnapshot = snapshot;
+        final interfaces = snapshot?.interfaces ?? const [];
+        final names = interfaces
+            .map((iface) => iface.name)
+            .where((name) => name.isNotEmpty && name != 'lo' && name != 'loopback')
+            .toList();
+        names.sort((a, b) {
+          final aw = a.toLowerCase().startsWith('wan') ? 0 : 1;
+          final bw = b.toLowerCase().startsWith('wan') ? 0 : 1;
+          if (aw != bw) return aw - bw;
+          return a.compareTo(b);
+        });
+        return names;
+      } catch (error) {
+        Logger.warning('Firewalla interface names fetch failed: $error');
+        return const [];
+      }
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;
@@ -14087,6 +14220,36 @@ done | sort -nr | head -n ''' +
           uploadBytes: 129499136,
         ),
       ].take(safeLimit).toList();
+    }
+
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      try {
+        var clients = _clients;
+        if (clients.isEmpty && isFirewallaSelected) {
+          clients = await fetchClientsForSelectedRouter();
+        }
+        final rows = clients
+            .map(
+              (client) => NlbwDeviceUsage(
+                mac: client.macAddress,
+                label: client.displayName,
+                downloadBytes: client.totalDownloadBytes,
+                uploadBytes: client.totalUploadBytes,
+              ),
+            )
+            .where((row) => row.downloadBytes + row.uploadBytes > 0)
+            .toList()
+          ..sort(
+            (a, b) => (b.downloadBytes + b.uploadBytes).compareTo(
+              a.downloadBytes + a.uploadBytes,
+            ),
+          );
+        return rows.take(safeLimit).toList();
+      } catch (error, stack) {
+        Logger.warning('Firewalla top devices fetch failed: $error');
+        Logger.debug('Firewalla top devices stack: $stack');
+        return const [];
+      }
     }
 
     final router = _routerService?.selectedRouter;
@@ -14203,6 +14366,38 @@ done | sort -nr | head -n ''' +
           uploadBytes: 4812000,
         ),
       ].take(safeLimit).toList();
+    }
+
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      if (!isFirewallaSelected || _firewallaApi == null) return const [];
+      try {
+        final data = await _firewallaApi!.appUsage(24, 'all');
+        final apps = data['apps'] is List ? data['apps'] as List : const [];
+        final rows = <NlbwProtocolUsage>[];
+        for (final raw in apps.whereType<Map>()) {
+          final name = (raw['name'] ?? raw['id'] ?? 'Other').toString();
+          int intOf(dynamic value) => value is num
+              ? value.round()
+              : int.tryParse(value?.toString() ?? '') ?? 0;
+          rows.add(
+            NlbwProtocolUsage(
+              protocol: name,
+              downloadBytes: intOf(raw['download']),
+              uploadBytes: intOf(raw['upload']),
+            ),
+          );
+        }
+        rows.sort(
+          (a, b) => (b.downloadBytes + b.uploadBytes).compareTo(
+            a.downloadBytes + a.uploadBytes,
+          ),
+        );
+        return rows.take(safeLimit).toList();
+      } catch (error, stack) {
+        Logger.warning('Firewalla protocol usage fetch failed: $error');
+        Logger.debug('Firewalla protocol usage stack: $stack');
+        return const [];
+      }
     }
 
     final router = _routerService?.selectedRouter;
@@ -14850,6 +15045,9 @@ done | sort -nr | head -n ''' +
           )
         : defaults;
     if (_offlineViewing) return cached;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      return cached;
+    }
 
     try {
       final values = await _fetchOpenwallaUciValues(
@@ -14897,6 +15095,20 @@ done | sort -nr | head -n ''' +
     BuildContext? context,
   }) async {
     if (_reviewerModeEnabled) return;
+    if (selectedRouter?.backendType == model.RouterBackendType.firewalla) {
+      final router = selectedRouter;
+      if (router != null) {
+        await _saveSnapshotSection(router, 'monthly-usage-settings', {
+          'monthStartDay': settings.monthStartDay.clamp(1, 31),
+          'interfaceName': settings.interfaceName,
+          'monthlyLimitGb': settings.monthlyLimitGb.clamp(0, 100000),
+          'chartUnit': settings.chartUnit.name,
+        });
+      }
+      clearStatisticsPreload();
+      notifyListeners();
+      return;
+    }
 
     final router = _routerService?.selectedRouter;
     final sysauth = _authService?.sysauth;

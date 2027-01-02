@@ -5,6 +5,7 @@ import 'package:flutter/material.dart' hide Router;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openwalla/models/router.dart' as model;
+import 'package:openwalla/models/usage_chart_unit.dart';
 import 'package:openwalla/modules/parental_controls/models/parental_profile.dart';
 import 'package:openwalla/services/firewalla_mock.dart';
 import 'package:openwalla/services/interfaces/api_service_interface.dart';
@@ -110,6 +111,7 @@ void main() {
   late Map<String, List<Map<String, dynamic>>> flowsByTarget;
   late Map<String, int> flowConnectionsByTarget;
   late List<String> flowRequests;
+  late List<String> trafficRequests;
   const alertMarkHeader = 'x-firewalla';
 
   setUp(() async {
@@ -357,6 +359,7 @@ void main() {
       'self': 1,
     };
     flowRequests = [];
+    trafficRequests = [];
 
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
@@ -834,6 +837,61 @@ void main() {
           'live': true,
           'addresses': ['192.168.1.188'],
           'records': rows.length,
+        });
+      }
+      final trafficMatch = RegExp(
+        r'^/v1/traffic/(\d+)/([^/]+)/(.+)$',
+      ).firstMatch(request.uri.path);
+      if (trafficMatch != null && request.method == 'GET') {
+        final hours = int.tryParse(trafficMatch.group(1)!) ?? 24;
+        final kind = trafficMatch.group(2)!;
+        final name = Uri.decodeComponent(trafficMatch.group(3)!);
+        trafficRequests.add('$hours:$kind:$name');
+        final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        final points = [3, 2, 1].map((index) {
+          return {
+            'at': nowSec - index * 3600,
+            'upload': 100 * (4 - index),
+            'download': 1000 * (4 - index),
+          };
+        }).toList();
+        return json({
+          'start': nowSec - hours * 3600,
+          'end': nowSec,
+          'step': 3600,
+          'total': {'upload': 600, 'download': 6000},
+          'points': points,
+          'top': <dynamic>[],
+        });
+      }
+      final appUsageMatch = RegExp(
+        r'^/v1/app-usage/(\d+)/(.+)$',
+      ).firstMatch(request.uri.path);
+      if (appUsageMatch != null && request.method == 'GET') {
+        return json({
+          'start': 0,
+          'end': 0,
+          'apps': [
+            {
+              'id': 'web',
+              'name': 'Web Browsing',
+              'category': 'Web',
+              'upload': 300,
+              'download': 4000,
+              'connections': 5,
+              'minutes': 10,
+            },
+            {
+              'id': 'video',
+              'name': 'Video',
+              'category': 'Streaming',
+              'upload': 100,
+              'download': 9000,
+              'connections': 2,
+              'minutes': 30,
+            },
+          ],
+          'saved': <dynamic>[],
         });
       }
       if (request.uri.path == '/v1/vlans' && request.method == 'GET') {
@@ -2191,6 +2249,67 @@ void main() {
     final rules = await state.fetchFirewallRules();
     expect(rules.any((rule) => rule.destination == '203.0.113.9'), isTrue);
     expect(rules.any((rule) => rule.destination == 'example.com'), isTrue);
+  });
+
+  test('Firewalla usage settings, traffic samples and top usage', () async {
+    await login();
+
+    expect(await state.hasStatisticsSupport(), isTrue);
+    final names = await state.fetchVnstatInterfaceNames();
+    expect(names.first, 'wan0');
+    expect(names, containsAll(['wan0', 'lan0']));
+
+    var settings = await state.fetchMonthlyUsageSettings();
+    expect(settings.monthStartDay, 1);
+    await state.saveMonthlyUsageSettings(
+      const MonthlyUsageSettings(
+        monthStartDay: 5,
+        interfaceName: 'wan0',
+        monthlyLimitGb: 250,
+        chartUnit: UsageChartUnit.mb,
+      ),
+    );
+    settings = await state.fetchMonthlyUsageSettings();
+    expect(settings.monthStartDay, 5);
+    expect(settings.interfaceName, 'wan0');
+    expect(settings.monthlyLimitGb, 250);
+    expect(settings.chartUnit, UsageChartUnit.mb);
+
+    final samples = await state.fetchVnstatUsageSamples(
+      period: 'daily',
+      interfaceName: 'wan0',
+      limit: 62,
+    );
+    expect(samples, hasLength(3));
+    expect(samples.first.timestamp.isBefore(samples.last.timestamp), isTrue);
+    expect(
+      samples.map((sample) => sample.downloadBytes).toList(),
+      [1000, 2000, 3000],
+    );
+    expect(
+      samples.map((sample) => sample.uploadBytes).toList(),
+      [100, 200, 300],
+    );
+    expect(trafficRequests, contains('720:interface:wan0'));
+
+    final hourly = await state.fetchVnstatUsageSamples(
+      period: 'hourly',
+      interfaceName: 'wan0',
+      limit: 24,
+    );
+    expect(hourly, hasLength(3));
+    expect(trafficRequests, contains('24:interface:wan0'));
+
+    final topDevices = await state.fetchNlbwTopDevices(limit: 5);
+    expect(topDevices, isNotEmpty);
+    expect(topDevices.first.label, 'Bens-Air');
+    expect(topDevices.first.downloadBytes, 239380000);
+    expect(topDevices.first.uploadBytes, 56110000);
+
+    final protocols = await state.fetchNlbwProtocolUsage(limit: 5);
+    expect(protocols.map((row) => row.protocol), ['Video', 'Web Browsing']);
+    expect(protocols.first.downloadBytes, 9000);
+    expect(protocols.first.uploadBytes, 100);
   });
 
   test('Firewalla logout clears session and dashboard', () async {

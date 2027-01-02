@@ -395,6 +395,24 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
 - [x] CPU/Memory process screens return a clean empty list on Firewalla rather
       than attempting SSH/LuCI process commands.
 
+### Phase 14 — Usage statistics, monthly usage and app usage
+
+- [x] Reuse Monthly Usage / Usage Settings / Statistics screens with
+      Firewalla reporting:
+  - [x] `fetchVnstatInterfaceNames` lists snapshot interfaces with WAN first.
+  - [x] `fetchVnstatUsageSamples` reads `/v1/traffic/:hours/interface/:name`
+        and maps chart points into existing `VnstatUsageSample` rows, with
+        per-period time cutoff and offline snapshot cache.
+  - [x] `fetchMonthlyUsageSettings` / `saveMonthlyUsageSettings` store the
+        month start day, monitored interface, chart unit and monthly limit in
+        the per-router snapshot cache on Firewalla.
+  - [x] `hasStatisticsSupport` returns true for a connected Firewalla router.
+  - [x] `fetchNlbwTopDevices` maps snapshot client download/upload totals.
+  - [x] `fetchNlbwProtocolUsage` maps `/v1/app-usage/24/all` apps into the
+        existing protocol/application usage cards.
+- [ ] Remaining unused OpenWrt statistics helpers (vnstat/nlbw shell parsers)
+      stay in place for the dual-backend setup.
+
 ---
 
 ## Firewalla endpoint map
