@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const {spawn,execFileSync}=require('node:child_process');
 const run=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:12000,stdio:'pipe'}).trim();
-const services={time:require('./lan-time')};
+const services={mdns:require('./lan-mdns'),time:require('./lan-time')};
 const file=id=>'/etc/firewalla/service-'+id+'.json';
 const dir=id=>'/run/firewalla-extra-'+id+'/';
 const unit=id=>'firewalla-extra@'+id+'.service';
@@ -34,6 +34,8 @@ function handle(input) {
   let next;
   try {
     next={revision:revision+1,enabled,...(enabled?svc.validate(values,ctx,old,read(dir(id)+'status',{})):{})};
+    if (enabled&&id==='mdns'&&!old.enabled&&['pid','socket'].some(f=>fs.existsSync('/run/avahi-daemon/'+f)))
+      return {error:'A system Avahi instance already owns mDNS. Check its service and socket.'};
     if (enabled&&svc.binary&&!fs.existsSync(svc.binary)) return {error:svc.missing};
   } catch(e) {return {error:e.message};}
   const apply=s=>run('/usr/bin/systemctl',s.enabled?'restart':'stop',unit(id));

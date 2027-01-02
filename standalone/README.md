@@ -9,6 +9,8 @@ Use `sudo bash install-firewalla-ubuntu.sh --phase14` on a confirmed Phase 13 ro
 - [ ] 14A — Verify local records, blocked ads, family rules, exempt devices, DNSSEC rejection and reboot on Ubuntu.
 - [x] 14B — [Local network time service and optional LAN time synchronization enforcement](../CHG-NOTES/phase-14b.md)
 - [ ] 14B — Verify upstream tracking, LAN replies, redirect loss and recovery, WAN isolation and reboot.
+- [x] 14C — [Selective mDNS discovery across VLANs with separate access rules](../CHG-NOTES/phase-14c.md)
+- [ ] 14C — Verify discovery across the pair, isolation of a third VLAN and denied service connections until explicitly allowed.
 
 ## Phase 13 — Device insights, alerts and family controls
 

@@ -42,7 +42,7 @@ hardware, stability, recovery and release checks open.
 | --- | --- | --- |
 | [14A ✓](phase-14a.md) | Offer recursion as a DNS upstream alongside existing custom resolvers and DoH. Verify local records, ad blocking, family policies and DNSSEC failures. | [Unbound plugin](../sensor/UnboundPlugin.js), [resolver templates](../extension/unbound/) |
 | [14B ✓](phase-14b.md) | Provide LAN time with chrony and optional redirection. Show upstream clock health before enforcing it. | [NTPRedirectPlugin](../sensor/NTPRedirectPlugin.js), [chrony](../extension/chrony/) |
-| 14C | Reflect discovery only between selected networks. Discovery must not grant access to the advertised services. | [FireRouter mDNS reflector](../firerouter/plugins/mdns_reflector/) |
+| [14C ✓](phase-14c.md) | Reflect discovery only between selected networks. Discovery must not grant access to the advertised services. | [FireRouter mDNS reflector](../firerouter/plugins/mdns_reflector/) |
 | 14D | Configure multicast sources and downstream interfaces explicitly. Check VLAN isolation. | [IGMP proxy](../firerouter/plugins/igmp_proxy/), [multicast routes](../firerouter/plugins/mroute/) |
 | 14E | Pilot a guest VLAN with timed access on Ubuntu. Identify which upstream functions require the Firewalla AP controller before porting them. | [Captive portal](../sensor/CaptivePortalPlugin.js), [portal services](../extension/captiveportal/) |
 | 14F | Connect compatible switches or access points to local authentication and map authorized clients to existing groups. | [FreeRadiusSensor](../sensor/FreeRadiusSensor.js), [FreeRADIUS](../extension/freeradius/) |

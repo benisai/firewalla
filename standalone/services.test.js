@@ -12,3 +12,15 @@ test('NTP redirect requires a synchronized matching LAN source and falls back to
   assert.throws(()=>clock.validate({...values,lan:'wan0'},ctx,values,live));
   assert.throws(()=>clock.validate({...values,source:'a\nb'},ctx,values,live));
 });
+test('Bonjour reflects a selected pair only and never forwards service traffic',()=>{
+  const mdns=require('./lan-mdns'),s={lan:'lan0',other:'fwv30'};
+  const conf=mdns.render(s,ctx);
+  assert.match(conf,/allow-interfaces=lan0,fwv30/);
+  assert.match(conf,/enable-reflector=yes/);
+  assert.doesNotMatch(conf,/wan0|use-ipv6=yes|#ENABLED_INTERFACES#/);
+  assert.throws(()=>mdns.validate({...s,other:'lan0'},ctx));
+  assert.throws(()=>mdns.validate({...s,other:'wan0'},ctx));
+  const rules=mdns.rules(s,ctx);
+  assert.equal(rules.length,2);
+  assert.ok(rules.every(r=>r[1]==='FIREWALLA_IN'&&r.includes('5353')&&r.includes('255')));
+});
