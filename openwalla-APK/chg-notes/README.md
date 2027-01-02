@@ -27,3 +27,5 @@ The roadmap lives at [`../roadmap.md`](../roadmap.md).
 - [Phase 15 — Welcome flow, flow settings and flow usage](phase-15-welcome-flow-settings.md)
 
 - [Phase 16 — Static IP reservations and advanced API wrappers](phase-16-static-ip-addressing.md)
+
+- [Phase 17 — Final verification of APK phases 12–16](phase-17-verification.md)

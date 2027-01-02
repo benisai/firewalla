@@ -435,6 +435,16 @@ and `IApiService`/`RealApiService`. Do not rewrite screens first. Instead:
       `addressing()`, `nat()`, `ipv6()`, `wgSite()`, `openvpn()`,
       `vpnRoutes()`.
 
+### Phase 17 — Final verification of APK phases 12–16
+
+- [x] `flutter analyze` — no issues found.
+- [x] Full `flutter test` suite — all tests passing after phases 12–16.
+- [x] Debug APK rebuilt with `./scripts/build_apk_from_copy.sh debug --apk-test`
+      at version `1.0.611+513`; only the current test APK is kept in
+      `APK-TEST/`.
+- [x] Phase 10 cleanup remains ON HOLD; dual OpenWrt/Firewalla fallback is
+      intentionally preserved.
+
 ---
 
 ## Firewalla endpoint map
