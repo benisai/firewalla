@@ -20,3 +20,27 @@ test('16A requires both LAN DNS transports and assigned gateway',()=>{
   assert.throws(()=>a.verifyLan(l,rows,sockets.slice(1),[]));
   assert.throws(()=>a.verifyLan(l,rows,sockets,[{lan:'eth0',gateway:'fd01::1'}]));
 });
+const restore=require('./network-recovery');
+test('16B recovers roles, keeps secrets out and stages port forwards disabled',()=>{
+  const files={'service-vpn1.json':{enabled:true,slot:1,lan:'fwv5',resolver:'tunnel',strict:true,privateKey:'hidden'},
+    'standby.json':{name:'eth3',mac:'hidden'},'nat.json':{items:[{lan:'eth1',enabled:true}]},
+    'service-time.json':{enabled:true,lan:'eth1',source:'pool.ntp.org',redirect:true}};
+  const src={wan:'eth0',lan:'eth1',gateway:'10.0.0.1',network:'10.0.0.0/24'};
+  const dst={...src,lan:'inside',wan:'outside'};
+  const data=restore.capture(file=>files[file]||null);
+  assert.ok(!JSON.stringify(data).includes('hidden'));
+  const p=restore.plan(data,src,dst,'eth3=backup0');
+  assert.equal(p.ops[0].put.backup,'backup0');
+  assert.deepEqual(p.ops[1].put.item,{lan:'inside',enabled:false});
+  assert.equal(p.services[0].put.values.redirect,false);
+  assert.throws(()=>restore.plan(data,src,dst,'eth3=inside'));
+  assert.throws(()=>restore.plan(data,src,{...dst,gateway:'other'}));
+  assert.throws(()=>restore.check({...data,services:{bad:{}}}));
+  assert.ok(!restore.emptyTarget('nat',{items:[{}]}));
+});
+test('16B failed edit reverses completed network operations in dependency order',async()=>{
+  const actions=[];
+  await assert.rejects(restore.replay([1,2,3].map(n=>({key:'test',put:n,del:-n})),require('./backup').transaction,
+    (_,n)=>{if(n===3)throw Error('reject');actions.push(n);}),/reapplied/);
+  assert.deepEqual(actions,[1,2,-2,-1]);
+});

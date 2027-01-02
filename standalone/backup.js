@@ -69,8 +69,9 @@ function checkItems(state,max,check) {
   }
 }
 function validate(data) {
-  exact(data,['version','created','network','policy','names','quality','dns']);
-  requireValid(data.version===1 && Number.isSafeInteger(data.created) && data.created>0 &&
+  exact(data,['version','created','network','policy','names','quality','dns',...(data.version===2?['topology']:[])]);
+  if (data.version===2) require('./network-recovery').check(data.topology);
+  requireValid([1,2].includes(data.version) && Number.isSafeInteger(data.created) && data.created>0 &&
     data.created<=8640000000000000,'Unsupported backup version or date');
   const plan=require('../firerouter/core/ubuntu').render(data.network);
   const p=data.policy;
@@ -159,7 +160,7 @@ async function capture(call) {
   }
   const servers=read('adblock/servers');
   const mode=servers?.split('\n',1)[0].slice(2);
-  const data={version:1,created:Date.now(),network,policy,quality,names:await call('hgetall',hosts.names)||{},
+  const data={version:2,topology:require('./network-recovery').capture(json),created:Date.now(),network,policy,quality,names:await call('hgetall',hosts.names)||{},
     dns:servers===undefined?null:{settings:json('adblock/devices.json',fs.existsSync('/run/firewalla-dns-policy/owner.json')?dns.defaults:null),mode,provider:doh.selected(servers),
       allow:read('adblock/allow.txt',''),block:read('adblock/block.txt',''),
       subscriptions:feeds.read(root+'adblock'),normal:mode==='normal'?read('adblock/normal.txt'):''}};
@@ -328,11 +329,12 @@ function summary(data) {
     ' pending, automatic quarantine '+(p.auto.enabled?'on':'off')+', QoS '+(p.queue.enabled?'on':'off'),
     'Ad Block '+(data.dns?.mode || 'absent')+', DoH '+(data.dns?.provider || 'off')].join('\n');
 }
-async function main(action,path) {
+async function main(action,path,extra) {
+  const topology=['--network-preview','--restore-network','--restore-services'].includes(action);
   const restoring=action==='--restore'||action==='--recovery-check';
   const password=fs.readFileSync(0,'utf8');
   const next=action==='--backup'?null:load(path,password);
-  if (next) console.log(summary(next));
+  if (next) console.log(summary(next),next.version===2?'· network v2 available via --network-preview':'· v1');
   if (restoring && next.policy.intrusion.revision)
     requireValid(fs.existsSync('/opt/firewalla/standalone/intrusion.js'),'Install --intrusion before restoring IDS settings');
   if (restoring && next.policy.protect.revision)
@@ -344,7 +346,8 @@ async function main(action,path) {
   if (restoring && next.policy.rules.items.some(rules.geo.managed))
     requireValid(fs.existsSync('/opt/firewalla/standalone/geo.js'),'Install --regions before restoring geographic rules');
   if (action==='--verify-backup') return;
-  requireValid(action==='--backup' || restoring);
+  requireValid(action==='--backup' || restoring || topology);
+  if (topology&&next.version!==2) throw Error('Network recovery requires a version 2 backup');
   if (action==='--restore') {
     console.log('Replace device, policy, DNS and monitor settings? This can disconnect LAN devices.');
     const tty=fs.openSync('/dev/tty','r+');
@@ -355,13 +358,14 @@ async function main(action,path) {
     } finally { fs.closeSync(tty); }
   }
   // flock locks the shared open file description. Keep the descriptors until exit.
-  for (const file of ['/run/firewalla-policy.lock','/run/firewalla-dns.lock',root+'adblock/update.lock']) {
+  for (const file of topology?['/run/firewalla-policy.lock']:['/run/firewalla-policy.lock','/run/firewalla-dns.lock',root+'adblock/update.lock']) {
     if (file.startsWith(root) && !fs.existsSync(root+'adblock')) continue;
     const fd=fs.openSync(file,'a',0o600);
     execFileSync('/usr/bin/flock',['-w','15','3'],{stdio:['ignore','ignore','inherit',fd]});
   }
   process.on('SIGHUP',()=>{});
   process.on('SIGINT',()=>console.error('Wait for the configuration operation to finish.'));
+  if (topology) return require('./network-recovery').recover(action,next,extra,transaction);
   const {client,call}=require('./runtime').redis();
   try {
     if (!client.ready) await require('node:events').once(client,'ready',{signal:AbortSignal.timeout(8000)});
