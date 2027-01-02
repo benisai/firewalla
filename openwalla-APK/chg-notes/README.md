@@ -45,3 +45,5 @@ The roadmap lives at [`../roadmap.md`](../roadmap.md).
 - [Fix — Cleaner Firewalla Smart Queue screen with Default / Speed mode](fix-smart-queue-mode.md)
 
 - [Feature — Firewalla WireGuard Server screen](feat-firewalla-wireguard-server.md)
+
+- [Feature — Firewalla WireGuard Client staging](feat-firewalla-wireguard-client.md)

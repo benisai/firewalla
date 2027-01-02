@@ -115,6 +115,8 @@ void main() {
   late List<String> trafficRequests;
   late Map<String, dynamic> addressingState;
   late List<Map<String, dynamic>> addressingRequests;
+  late Map<String, dynamic> vpnRoutingState;
+  late List<Map<String, dynamic>> vpnRouteRequests;
   const alertMarkHeader = 'x-firewalla';
 
   setUp(() async {
@@ -297,6 +299,13 @@ void main() {
       ],
     };
     policyRouteRequests = [];
+    vpnRoutingState = {
+      'revision': 0,
+      'defaultVpn': true,
+      'strictVPN': false,
+      'rules': <dynamic>[],
+    };
+    vpnRouteRequests = [];
     standbyState = {
       'primary': 'wan0',
       'backup': 'wan1',
@@ -733,6 +742,7 @@ void main() {
         String? publicKey,
       ) {
         final peers = settings['peers'];
+        final clientKey = settings['publicKey']?.toString() ?? '';
         final stats = role == 'server' && peers is List && peers.isNotEmpty
             ? <String, dynamic>{
                 (peers.first as Map)['publicKey']: {
@@ -741,11 +751,18 @@ void main() {
                   'tx': 4096,
                 },
               }
+            : role == 'client' &&
+                  settings['enabled'] == true &&
+                  clientKey.isNotEmpty
+            ? <String, dynamic>{
+                clientKey: {'last': 1700000100, 'rx': 1234, 'tx': 5678},
+              }
             : <String, dynamic>{};
         return {
           'settings': settings,
           'publicKey': publicKey,
           'running': settings['enabled'] == true,
+          'recent': role == 'client' && settings['enabled'] == true,
           'stats': stats,
           'lan': '192.168.1.0/24',
           'dns': '192.168.1.1',
@@ -818,11 +835,42 @@ void main() {
           next.addAll(value);
         } else if (action == 'enable') {
           next['enabled'] = data['value'] == true;
+        } else if (action == 'key') {
+          // Fixture already exposes a stable router public key.
         } else {
           return json({'error': 'Invalid client change'}, status: 409);
         }
         wgClient = next;
         return json(wgList('client', wgClient, routerPublicKey));
+      }
+      if (request.uri.path == '/v1/policy/vpn-routes') {
+        if (request.method == 'GET') {
+          return json({
+            'state': vpnRoutingState,
+            'client': wgClient['enabled'] == true ? 'WireGuard' : null,
+            'prefixes': wgClient['allowedIPs'],
+            'applied': true,
+          });
+        }
+        expect(request.headers.value(alertMarkHeader), '1');
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        vpnRouteRequests.add(data);
+        if ((data['revision'] as num?)?.round() !=
+            (vpnRoutingState['revision'] as num?)?.round()) {
+          return json({'error': 'Refresh and check VPN targets'}, status: 409);
+        }
+        vpnRoutingState = {
+          'revision': (vpnRoutingState['revision'] as int) + 1,
+          'defaultVpn': data['defaultVpn'] == true,
+          'strictVPN': data['strictVPN'] == true,
+          'rules': data['rules'] is List ? data['rules'] : <dynamic>[],
+        };
+        return json({
+          'state': vpnRoutingState,
+          'client': wgClient['enabled'] == true ? 'WireGuard' : null,
+          'prefixes': wgClient['allowedIPs'],
+          'applied': true,
+        });
       }
       final flowsMatch = RegExp(
         r'^/v1/flows/([^/]+)(?:/(\d+))?$',
@@ -2157,6 +2205,15 @@ void main() {
     expect(settings.allowedIps, '0.0.0.0/0, ::/0');
     expect(settings.persistentKeepalive, 25);
     expect(settings.privateKey, 'local-display-key');
+    expect(
+      settings.clientPublicKey,
+      'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=',
+    );
+    expect(settings.running, isTrue);
+    expect(settings.recent, isTrue);
+    expect(settings.lastHandshake, 1700000100);
+    expect(settings.rxBytes, 1234);
+    expect(settings.txBytes, 5678);
 
     // Saving while enabled disconnects, edits, then reconnects.
     await state.saveWireGuardClientSettings(
@@ -2182,6 +2239,61 @@ void main() {
     expect(settings.endpointHost, 'vpn2.example.com');
     expect(settings.endpointPort, 51822);
     expect(settings.persistentKeepalive, 30);
+  });
+
+  test('Firewalla VPN client key, name and routing settings', () async {
+    await login();
+
+    expect(await state.fetchFirewallaWgClientName(), 'WireGuard Connection');
+    await state.saveFirewallaWgClientName('Provider VPN');
+    expect(await state.fetchFirewallaWgClientName(), 'Provider VPN');
+
+    expect(await state.generateWireGuardClientKey(), isNotEmpty);
+    await state.setWireGuardClientEnabled(false);
+
+    var routing = await state.fetchFirewallaVpnRouting();
+    expect(routing.defaultVpn, isTrue);
+    expect(routing.strictVPN, isFalse);
+    expect(routing.rules, isEmpty);
+
+    await state.saveFirewallaVpnRouting(
+      const VpnRoutingSettings(
+        revision: 0,
+        defaultVpn: false,
+        strictVPN: true,
+        rules: [
+          VpnRoutingRule(scope: '12:0B:E6:DE:42:35', state: true),
+          VpnRoutingRule(scope: 'tag:1', state: null),
+        ],
+      ),
+    );
+    expect(vpnRouteRequests.last['defaultVpn'], isFalse);
+    expect(vpnRouteRequests.last['strictVPN'], isTrue);
+    expect(vpnRouteRequests.last['rules'], hasLength(2));
+    routing = await state.fetchFirewallaVpnRouting();
+    expect(routing.revision, 1);
+    expect(routing.defaultVpn, isFalse);
+    expect(routing.strictVPN, isTrue);
+    expect(routing.rules, hasLength(2));
+    expect(routing.rules.first.scope, '12:0B:E6:DE:42:35');
+    expect(routing.rules.first.state, isTrue);
+    expect(routing.rules.last.state, isNull);
+
+    final targets = await state.fetchFirewallaVpnRoutingTargets();
+    expect(
+      targets.any(
+        (target) =>
+            target.scope == '12:0B:E6:DE:42:35' &&
+            target.label == 'Pixel-9a',
+      ),
+      isTrue,
+    );
+    expect(
+      targets.any(
+        (target) => target.scope == 'tag:1' && target.label.contains('Kids'),
+      ),
+      isTrue,
+    );
   });
 
   test('Firewalla network overview, VLANs and routing data', () async {

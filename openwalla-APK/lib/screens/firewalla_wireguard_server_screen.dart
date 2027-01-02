@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:openwalla/main.dart';
+import 'package:openwalla/screens/firewalla_wireguard_client_screen.dart';
 import 'package:openwalla/state/app_state.dart';
 import 'package:openwalla/widgets/luci_app_bar.dart';
 import 'package:openwalla/widgets/luci_toast.dart';
@@ -129,6 +130,15 @@ class _FirewallaVpnServerScreenState
     if (mounted) await _load();
   }
 
+  Future<void> _openClient() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const FirewallaVpnClientScreen(),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -167,9 +177,29 @@ class _FirewallaVpnServerScreenState
                   message: _error!,
                   onRetry: _load,
                 )
-              else if (_settings != null)
-                _buildWireGuardCard(_settings!)
-              else
+              else if (_settings != null) ...[
+                _buildWireGuardCard(_settings!),
+                const SizedBox(height: 12),
+                _SurfaceCard(
+                  child: ListTile(
+                    key: const ValueKey('fw-vpn-client-open'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 4,
+                    ),
+                    leading: Icon(
+                      Icons.vpn_lock_rounded,
+                      color: colors.primary,
+                    ),
+                    title: const Text('VPN Client'),
+                    subtitle: const Text(
+                      'Connect this router to external WireGuard servers',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _openClient,
+                  ),
+                ),
+              ] else
                 const SizedBox.shrink(),
             ],
           ),

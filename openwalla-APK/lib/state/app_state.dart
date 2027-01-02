@@ -1574,6 +1574,12 @@ class WireGuardClientSettings {
   final String allowedIps;
   final int persistentKeepalive;
   final bool routeAllowedIps;
+  final String clientPublicKey;
+  final bool running;
+  final bool recent;
+  final int lastHandshake;
+  final int rxBytes;
+  final int txBytes;
 
   const WireGuardClientSettings({
     required this.installed,
@@ -1590,6 +1596,12 @@ class WireGuardClientSettings {
     required this.allowedIps,
     required this.persistentKeepalive,
     required this.routeAllowedIps,
+    this.clientPublicKey = '',
+    this.running = false,
+    this.recent = false,
+    this.lastHandshake = 0,
+    this.rxBytes = 0,
+    this.txBytes = 0,
   });
 
   static const defaults = WireGuardClientSettings(
@@ -1607,6 +1619,34 @@ class WireGuardClientSettings {
     allowedIps: '0.0.0.0/0, ::/0',
     persistentKeepalive: 25,
     routeAllowedIps: true,
+  );
+}
+
+class VpnRoutingRule {
+  final String scope;
+  final bool? state;
+
+  const VpnRoutingRule({required this.scope, required this.state});
+}
+
+class VpnRoutingSettings {
+  final int revision;
+  final bool defaultVpn;
+  final bool strictVPN;
+  final List<VpnRoutingRule> rules;
+
+  const VpnRoutingSettings({
+    required this.revision,
+    required this.defaultVpn,
+    required this.strictVPN,
+    required this.rules,
+  });
+
+  static const defaults = VpnRoutingSettings(
+    revision: 0,
+    defaultVpn: true,
+    strictVPN: false,
+    rules: [],
   );
 }
 
@@ -16765,6 +16805,19 @@ done | sort -nr | head -n ''' +
             ? allowedRaw.map((value) => value.toString()).join(', ')
             : '0.0.0.0/0, ::/0';
         final localRaw = await secureRead('firewalla_wg_client_private_key');
+        final statsRaw = response['stats'];
+        final stats = statsRaw is Map
+            ? Map<String, dynamic>.from(statsRaw)
+            : <String, dynamic>{};
+        final statRaw = peerPublicKey.isEmpty ? null : stats[peerPublicKey];
+        final stat = statRaw is Map
+            ? Map<String, dynamic>.from(statRaw)
+            : <String, dynamic>{};
+        int statInt(dynamic value) {
+          if (value is num) return value.round();
+          return int.tryParse(value?.toString() ?? '') ?? 0;
+        }
+
         return WireGuardClientSettings(
           installed: true,
           configured: configured,
@@ -16784,6 +16837,12 @@ done | sort -nr | head -n ''' +
           persistentKeepalive:
               int.tryParse(settings['keepalive']?.toString() ?? '') ?? 20,
           routeAllowedIps: true,
+          clientPublicKey: response['publicKey']?.toString() ?? '',
+          running: response['running'] == true,
+          recent: response['recent'] == true,
+          lastHandshake: statInt(stat['last']),
+          rxBytes: statInt(stat['rx']),
+          txBytes: statInt(stat['tx']),
         );
       } catch (error, stack) {
         Logger.warning('Firewalla WireGuard client fetch failed: $error');
@@ -17030,6 +17089,195 @@ done | sort -nr | head -n ''' +
       },
       context: context,
     );
+  }
+
+  Future<String> generateWireGuardClientKey() async {
+    if (_reviewerModeEnabled) return '';
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      final raw = await api.get('/v1/wgClient');
+      final response = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+      final settingsRaw = response['settings'];
+      final settings = settingsRaw is Map
+          ? Map<String, dynamic>.from(settingsRaw)
+          : <String, dynamic>{};
+      final revision = settings['revision'] is num
+          ? (settings['revision'] as num).round()
+          : 0;
+      final result = await api.post('/v1/wgClient', {
+        'revision': revision,
+        'action': 'key',
+        'value': true,
+      });
+      if (result is Map && result['error'] != null) {
+        throw StateError(result['error'].toString());
+      }
+      final publicKey = result is Map
+          ? result['publicKey']?.toString() ?? ''
+          : '';
+      notifyListeners();
+      return publicKey;
+    }
+    throw StateError(
+      'WireGuard client key generation is not available for this router.',
+    );
+  }
+
+  Future<void> setWireGuardClientEnabled(bool enabled) async {
+    if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (isFirewallaSelected && _firewallaApi != null) {
+      final api = _firewallaApi!;
+      final raw = await api.get('/v1/wgClient');
+      final response = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+      final settingsRaw = response['settings'];
+      final settings = settingsRaw is Map
+          ? Map<String, dynamic>.from(settingsRaw)
+          : <String, dynamic>{};
+      final revision = settings['revision'] is num
+          ? (settings['revision'] as num).round()
+          : 0;
+      final result = await api.post('/v1/wgClient', {
+        'revision': revision,
+        'action': 'enable',
+        'value': enabled,
+      });
+      if (result is Map && result['error'] != null) {
+        throw StateError(result['error'].toString());
+      }
+      notifyListeners();
+      return;
+    }
+    throw StateError(
+      'WireGuard client controls are not available for this router.',
+    );
+  }
+
+  String _firewallaWgClientNameKey() {
+    final routerId = _routerService?.selectedRouter?.id ?? 'global';
+    return 'firewalla_wg_client_name:$routerId';
+  }
+
+  Future<String> fetchFirewallaWgClientName() async {
+    if (!isFirewallaSelected) return 'WireGuard Connection';
+    final stored = await _secureStorageService.readValue(
+      _firewallaWgClientNameKey(),
+    );
+    final name = stored?.trim() ?? '';
+    return name.isEmpty ? 'WireGuard Connection' : name;
+  }
+
+  Future<void> saveFirewallaWgClientName(String name) async {
+    if (!isFirewallaSelected) return;
+    final trimmed = name.trim();
+    await _secureStorageService.writeValue(
+      _firewallaWgClientNameKey(),
+      trimmed.isEmpty ? 'WireGuard Connection' : trimmed,
+    );
+    notifyListeners();
+  }
+
+  Future<VpnRoutingSettings> fetchFirewallaVpnRouting() async {
+    if (_reviewerModeEnabled) return VpnRoutingSettings.defaults;
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      return VpnRoutingSettings.defaults;
+    }
+    try {
+      final raw = await _firewallaApi!.vpnRoutes();
+      final stateRaw = raw['state'];
+      final state = stateRaw is Map
+          ? Map<String, dynamic>.from(stateRaw)
+          : <String, dynamic>{};
+      final rulesRaw = state['rules'];
+      final rules = <VpnRoutingRule>[];
+      if (rulesRaw is List) {
+        for (final ruleRaw in rulesRaw.whereType<Map>()) {
+          final scope = ruleRaw['scope']?.toString() ?? '';
+          if (scope.isEmpty) continue;
+          rules.add(
+            VpnRoutingRule(
+              scope: scope,
+              state: ruleRaw['state'] == true ? true : null,
+            ),
+          );
+        }
+      }
+      return VpnRoutingSettings(
+        revision: state['revision'] is num
+            ? (state['revision'] as num).round()
+            : 0,
+        defaultVpn: state['defaultVpn'] != false,
+        strictVPN: state['strictVPN'] == true,
+        rules: rules,
+      );
+    } catch (error, stack) {
+      Logger.warning('Firewalla VPN routing fetch failed: $error');
+      Logger.debug('Firewalla VPN routing stack: $stack');
+      return VpnRoutingSettings.defaults;
+    }
+  }
+
+  Future<void> saveFirewallaVpnRouting(VpnRoutingSettings settings) async {
+    if (_reviewerModeEnabled) {
+      notifyListeners();
+      return;
+    }
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      throw StateError('Firewalla session is not available.');
+    }
+    final result = await _firewallaApi!.post('/v1/policy/vpn-routes', {
+      'revision': settings.revision,
+      'defaultVpn': settings.defaultVpn,
+      'strictVPN': settings.strictVPN,
+      'rules': settings.rules
+          .map((rule) => {'scope': rule.scope, 'state': rule.state})
+          .toList(),
+    });
+    if (result is Map && result['error'] != null) {
+      throw StateError(result['error'].toString());
+    }
+    notifyListeners();
+  }
+
+  Future<List<({String scope, String label})>>
+  fetchFirewallaVpnRoutingTargets() async {
+    if (!isFirewallaSelected || _firewallaApi == null) {
+      return const <({String scope, String label})>[];
+    }
+    try {
+      final snapshot = _firewallaSnapshot ?? await _firewallaApi!.snapshot();
+      _firewallaSnapshot = snapshot;
+      final targets = <({String scope, String label})>[];
+      final seen = <String>{};
+      void add(String scope, String label) {
+        if (scope.isEmpty || !seen.add(scope)) return;
+        targets.add((scope: scope, label: label));
+      }
+
+      for (final device in snapshot.allDevices) {
+        add(device.mac.toUpperCase(), device.displayName);
+      }
+      final policies = snapshot.raw['policies'];
+      final groups = policies is Map ? policies['groups'] : null;
+      if (groups is Map && groups['items'] is List) {
+        for (final group in (groups['items'] as List).whereType<Map>()) {
+          final uid = group['uid']?.toString() ?? '';
+          final name = group['name']?.toString() ?? 'Group';
+          add('tag:$uid', 'Group · $name');
+        }
+      }
+      return targets;
+    } catch (error, stack) {
+      Logger.warning('Firewalla VPN routing targets fetch failed: $error');
+      Logger.debug('Firewalla VPN routing targets stack: $stack');
+      return const <({String scope, String label})>[];
+    }
   }
 
   String _shellQuote(String value) {

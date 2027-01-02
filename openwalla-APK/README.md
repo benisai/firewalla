@@ -206,6 +206,33 @@ lib/
 
 ---
 
+## Firewalla Standalone WireGuard Client — Staging Notes
+
+The Firewalla VPN Client screens currently stage a single WireGuard connection using the existing local API:
+
+- Create VPN Connection flow (3rd-Party VPN and Remote Access VPN share the WireGuard client form; Site to Site is staged as a note only).
+- Import Profile / Create from scratch parse a WireGuard config locally to prefill the public settings.
+- Generate the router client key (`/v1/wgClient` `action:key`), save public settings, Connect / Disconnect, and show handshake/RX/TX status.
+- Local profile display name stored per router in app secure storage.
+- **Apply To** uses the existing `/v1/policy/vpn-routes` API for default VPN/WAN routing, device/group rules, and the VPN kill switch.
+
+### Needed from the Firewalla router API later (CodeX)
+
+The APK can only stage the following until the router side exposes APIs. The current local `/v1/wgClient` API rejects private/preshared material, supports one profile, and is IPv4-only.
+
+1. **Provider config import endpoint** — import a provider `.conf` (including private key and optional preshared key) over an authenticated HTTP API with the same safe validation as the CLI `import-client` path, storing secrets root-only on the router and never returning them. Until this exists, provider configs require the router-side CLI import.
+2. **Multiple VPN profiles/connections** — list, save, delete, and activate named profiles. The current API has one client slot (`fwgc0` / `wg-client.json`), while the Firewalla app lists multiple connections and per-profile **Apply To** targets.
+3. **Provider DNS / routeDNS / MTU** — the local standalone client currently ignores profile DNS and MTU directives and keeps router DNS/VLAN/IPv6 paths.
+4. **IPv6 support** — client tunnel address and allowed destinations are IPv4-only today; `::/0` is rejected.
+5. **Preshared key manageability via HTTP** — CLI import supports an optional PSK, but HTTP save/edit does not.
+6. **Client key reset/rotate and profile delete** — `key` only generates when missing, and there is no API to remove/reset the client profile or key.
+7. **WAN binding / WAN selection** — not exposed by the current standalone client API.
+8. **QR scanning** — the current UI notes that QR scanning is unavailable in this build. It depends on the same provider import API (or can prefill public fields once router key import exists).
+
+OpenVPN, AnyConnect, and AmneziaWG client types are not staged; this build focuses on WireGuard. `/v1/wgSite` exists for site-to-site but has no APK screen yet.
+
+---
+
 ## Troubleshooting
 
 - **Cannot connect to the router** - Confirm the phone is connected to the router's LAN or Wi-Fi, verify the router address in LuCI, and include a custom port when one is configured. Openwalla supports both HTTP and HTTPS.
